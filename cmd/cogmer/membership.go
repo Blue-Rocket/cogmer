@@ -69,8 +69,9 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- one place (D-103, an address belongs to a machine and is stored in one place).
 
 -- Every identity record of any user this machine knows: machines' custody records, removals,
--- a task's records, and changes to a user's copied lists (D-219, a user is a master key that certifies each of their machines; D-228, a
--- user's lists are copied between the user's machines). body is the record's JSON,
+-- a task's records, and changes to a user's copied lists (D-219, a user is a master key that
+-- certifies each of their machines; D-228, a user's colleagues, verifications, labels and rooms
+-- belong to the user and are copied between the user's machines). body is the record's JSON,
 -- as it travels (D-238, identity records are signed over length-prefixed fields and
 -- carried as JSON), and hash is the hex of the SHA-256 of its signing bytes, which
 -- names it whoever holds it. Nothing here decides whether a record is valid: a
@@ -181,22 +182,11 @@ CREATE TABLE IF NOT EXISTS machine_cutoffs (
   PRIMARY KEY (room_id, poster, poster_sequence)
 );
 CREATE INDEX IF NOT EXISTS machine_cutoffs_user ON machine_cutoffs (user);
--- The cutoffs the user chose room by room on this machine's removal page, by the hash of the
--- notice that says so, kept before the notice so that this machine posts them however long the
--- posting waits (D-444, a notice whose user chose cutoffs has them posted by the machine that
--- served the page).
-CREATE TABLE IF NOT EXISTS chosen_cutoffs (
-  notice  TEXT NOT NULL,
-  room_id TEXT NOT NULL,
-  last    INTEGER NOT NULL,
-  PRIMARY KEY (notice, room_id)
-);
 -- The machines from which a session has joined each room, with the user each speaks
 -- for: this machine when a session here creates or joins the room, a machine whose
 -- sync request for the room passed admission, and the inviting machine when this
 -- machine joins. A room's turns are asked of these machines and of no other machine of a
--- guest, since a machine that never joined holds none of its turns (D-103, a room's
--- sync targets are the machines from which a session has joined it). The user's own
+-- guest, since a machine that never joined holds none of its turns (D-103, an address belongs to a machine and is stored in one place). The user's own
 -- machines that hold only the room's structure are in room_structure_machines.
 CREATE TABLE IF NOT EXISTS room_machines (
   room_id     TEXT NOT NULL,
@@ -313,6 +303,16 @@ CREATE TABLE IF NOT EXISTS session_rooms (
   -- The last prompt this session withheld while paused. Its answer is never sent, even when the session resumes before the
   -- answer is captured. Whether the session is paused is paused_at alone.
   withheld_prompt TEXT
+);
+
+-- Each message of a user's that completed an act on their own sharing or names, so that a
+-- message completes at most one (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A message is named by the host's record of it.
+CREATE TABLE IF NOT EXISTS spent_messages (
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  act        TEXT NOT NULL,
+  spent_at   TEXT NOT NULL,
+  PRIMARY KEY (session_id, message_id)
 );`
 
 type Membership struct{ db *sql.DB }
@@ -1232,8 +1232,7 @@ func (m *Membership) IsRoomMachine(roomID, machine string) bool {
 
 // RecordRoomMachine records that machine, which speaks for user, has joined a room:
 // a session there created or joined it, or it asked for the room and was admitted
-// (D-103, a room's sync targets are the machines from which a session has joined
-// it). A machine recorded once keeps its row, and its user is refreshed.
+// (D-103, an address belongs to a machine and is stored in one place). A machine recorded once keeps its row, and its user is refreshed.
 func (m *Membership) RecordRoomMachine(roomID, machine, user string) error {
 	if roomID == "" || machine == "" || user == "" {
 		return errors.New("a room's machine needs the room, the machine and its user")
@@ -1248,9 +1247,7 @@ func (m *Membership) RecordRoomMachine(roomID, machine, user string) error {
 // is not asked of it again. own is this machine's user, whose machines are left as they are, since
 // the user's machines that hold a room's turns ask a structure holder for the room's structure
 // (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms). The
-// machine is recorded again when its own request for the room's turns is admitted (D-103, a room's
-// sync targets are the machines from which a session has joined it and the default machine of each
-// guest).
+// machine is recorded again when its own request for the room's turns is admitted (D-103, an address belongs to a machine and is stored in one place).
 func (m *Membership) ForgetColleagueRoomMachineAt(roomID, addr, own string) error {
 	_, err := m.db.Exec(`DELETE FROM room_machines WHERE room_id = ? AND user <> ? AND machine_key IN
 		(SELECT machine_key FROM machines WHERE endpoint = ? AND user <> ?)`, roomID, own, addr, own)
@@ -1529,15 +1526,13 @@ func (m *Membership) IssuedSequenceFor(roomID, signer string) int64 {
 //
 // In a room whose list is room_guests, which is a room joined here whose events have not
 // arrived, a guest is a user, and each machine of a guest's is a target, this user's own
-// other machines included, joined on the user each machine belongs to (D-103, an address belongs to a machine; D-222,
-// any two of a user's machines exchange the events of each room both have joined).
+// other machines included, joined on the user each machine belongs to (D-103, an address belongs to a machine and is stored in one place).
 // self is this machine's own key, and the only machine left out.
 //
 // A room whose guest list is computed from its events has its sync targets in
 // room_machines instead: the machines from which a session has joined it, and each
 // guest's default machine, of users the list admits, and never another machine of a
-// guest, which holds nothing of the room (D-103, a room's sync targets are the machines
-// from which a session has joined it and the default machine of each guest). This user's
+// guest, which holds nothing of the room (D-103, an address belongs to a machine and is stored in one place) (D-222, any two of a user's machines exchange the events of each room both have joined). This user's
 // default is recorded there from the user's lists (recordDefaultInRoom), and a
 // colleague's when its own sync request is admitted. A machine of a user the list has expelled is not asked, so the room's
 // identifier is not sent to them.
@@ -1755,8 +1750,7 @@ func (m *Membership) SessionIDsInRoom(roomID string) []string {
 // this establishes whether they may (D-044, sync requests are signed).
 //
 // A room whose guest list is computed from its events asks that list, by user, and
-// nothing else: room_guests holds no admission to it (D-235, a room's one guest list
-// decides whose events count; D-045, admission is enforced).
+// nothing else: room_guests holds no admission to it (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-045, admission is enforced).
 func (m *Membership) IsGuest(roomID, peerID string) bool {
 	if m.EventListed(roomID) {
 		var admitted int
@@ -1768,6 +1762,15 @@ func (m *Membership) IsGuest(roomID, peerID string) bool {
 	err := m.db.QueryRow(`SELECT COUNT(*) FROM room_guests WHERE room_id = ? AND peer_id = ?`,
 		roomID, peerID).Scan(&n)
 	return err == nil && n > 0
+}
+
+// GuestOfAHeldRoom reports whether user is on the guest list, as its events compute it, of a room
+// this machine holds for its turns or its structure.
+func (m *Membership) GuestOfAHeldRoom(user string) bool {
+	var one int
+	err := m.db.QueryRow(`SELECT 1 FROM room_guests_cache c JOIN rooms r ON r.room_id = c.room_id
+		WHERE c.user = ? AND c.admitted = 1 LIMIT 1`, user).Scan(&one)
+	return err == nil
 }
 
 // addColumnIfMissing is the whole of a column migration. CREATE TABLE IF NOT
@@ -1924,7 +1927,7 @@ func (m *Membership) DropOffer(roomID string) error {
 
 // RoomsAdmitting lists the rooms a peer has been admitted to, which is what a host
 // owes them an invitation for. Used to deliver whatever was waiting when a
-// verification completes (D-106).
+// verification completes (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func (m *Membership) RoomsAdmitting(peerID string) []Room {
 	rows, err := m.db.Query(`
 		SELECT r.room_id, r.room_name, r.state, r.created_at, r.show_only FROM rooms r
@@ -2344,32 +2347,6 @@ func (m *Membership) cutoffsOf(user string) []RoomCutoff {
 		}
 	}
 	return out
-}
-
-// keepChosenCutoffs records the cutoffs the user chose on this machine's removal page for the
-// notice whose hash is notice, before the notice is kept.
-func (m *Membership) keepChosenCutoffs(notice [32]byte, chosen map[string]int64) error {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for room, last := range chosen {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO chosen_cutoffs (notice, room_id, last) VALUES (?,?,?)`,
-			hex.EncodeToString(notice[:]), room, last); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// chosenCutoff is the cutoff the user chose in room for the notice whose hash is notice, on this
-// machine's removal page.
-func (m *Membership) chosenCutoff(notice [32]byte, room string) (int64, bool) {
-	var last int64
-	err := m.db.QueryRow(`SELECT last FROM chosen_cutoffs WHERE notice = ? AND room_id = ?`,
-		hex.EncodeToString(notice[:]), room).Scan(&last)
-	return last, err == nil
 }
 
 // IsEnclave reports whether room's founding made it an enclave, as the room's events or an

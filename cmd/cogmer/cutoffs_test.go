@@ -13,16 +13,13 @@ import (
 
 // Cutoffs as events: each of the user's machines that holds a room posts a removed machine's cutoff
 // there, and a receiver counts the machine's turns up to the lowest cutoff that counts once each
-// notice that removes it has one (D-220, a removal is a notice, and each room's cutoff is an event
-// the user's machines post; D-444, each machine of the user that finds no cutoff following from a
-// removal notice in a room whose structure it holds posts one; D-221, an event whose removal
-// notices the receiver lacks is withheld from the assistant until fetched).
+// notice that removes it has one (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one) (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched).
 
-// removeChosen is the passkey's notice that removes machine, saying whether someone other than the
-// user could still use it and naming the machine that served a page where the user chose cutoffs.
-func (u *passkeyUser) removeChosen(t testing.TB, machine string, othersCanUse bool, servedBy string) Removal {
+// removeNamed is the passkey's notice that removes machine, saying whether someone other than the
+// user could still use it and naming the cutoffs given, room by room.
+func (u *passkeyUser) removeNamed(t testing.TB, machine string, othersCanUse bool, cutoffs map[string]int64) Removal {
 	t.Helper()
-	r, err := NewChosenRemoval(u.id(t), machine, othersCanUse, servedBy, "", 0)
+	r, err := NewNamedRemoval(u.id(t), machine, othersCanUse, cutoffs, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +66,7 @@ func TestARemovedKeysTurnsCountUpToTheLowestCutoffOnceEachNoticeHasOne(t *testin
 	// A cutoff of a key by itself, one naming a notice of another machine and one naming no
 	// notice held count for nothing.
 	other := u.remove(t, desk.id)
-	unheld := u.removeChosen(t, lost.id, false, "")
+	unheld := u.removeNamed(t, lost.id, false, nil)
 	self := RoomCutoff{Room: "r", Machine: lost.id, Notice: first.Hash(), Last: 9, Poster: lost.id, PosterSeq: 10}
 	for name, c := range map[string]RoomCutoff{
 		"a key's cutoff of itself":          self,
@@ -84,7 +81,7 @@ func TestARemovedKeysTurnsCountUpToTheLowestCutoffOnceEachNoticeHasOne(t *testin
 
 	// A later notice holds the turns again until it has a cutoff of its own, and the earlier
 	// notice's cutoff still bounds them.
-	second := u.removeChosen(t, lost.id, false, "")
+	second := u.removeNamed(t, lost.id, false, nil)
 	rs.Removals = append(rs.Removals, second)
 	s = state(cut(first, 5, desk, 10))
 	if s.Counts(lost.id, lost.id, "r", 2) || !s.PastCutoff(lost.id, "r", 6) {
@@ -241,10 +238,10 @@ func TestARemovalOfAMachineInTheUsersHandsPostsACutoffAtItsLastHeldTurn(t *testi
 	}
 }
 
-// A user who changes a proposal on the removal page has the notice say so and name the machine
-// that served the page, which posts the cutoff the user chose, and the user's other machines post
-// none in a room that machine holds (D-444).
-func TestCutoffsChosenOnTheRemovalPageArePostedByThePagesMachineAlone(t *testing.T) {
+// A user who changes a proposal on the removal page has the notice name the cutoff the user chose,
+// sealed, and every machine of the user's posts that cutoff and no other, since a receiver takes no
+// other in a room the notice names one for (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
+func TestCutoffsChosenOnTheRemovalPageAreNamedInTheNoticeAndPostedAsNamed(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "DESK ONE")
@@ -296,27 +293,70 @@ func TestCutoffsChosenOnTheRemovalPageArePostedByThePagesMachineAlone(t *testing
 	for _, r := range a.d.members.UserState(a.d.id.User, nil).Removals {
 		notice = r
 	}
-	if !notice.ChoseCutoffs || notice.ServedBy != a.d.id.PeerID || notice.OthersCanUse {
-		t.Fatalf("the notice says %+v", notice)
+	if named, ok := notice.NamedCutoff(room.RoomID); !ok || named != chosen || notice.OthersCanUse {
+		t.Fatalf("the notice names %d, %v for the room, not the chosen %d: %+v", named, ok, chosen, notice)
+	}
+	if raw, _ := json.Marshal(notice); strings.Contains(string(raw), room.RoomID) || len(notice.Cutoffs)%sealedCutoffPad != 0 {
+		t.Fatalf("the notice names the room in the clear, or is not padded: %s", raw)
 	}
 	cs := heldCutoffs(t, a, room)
 	if len(cs) != 1 || cs[0].Last != chosen {
 		t.Fatalf("the page's machine posted %+v, not the chosen cutoff %d", cs, chosen)
 	}
 
-	// The other machine holds the notice and posts nothing in the room the page's machine holds.
+	// The other machine, given the notice before the page's cutoff, posts the named cutoff, not the
+	// last turn it holds.
 	raw, _ := json.Marshal(notice)
 	if _, _, err := c.d.members.PutIdentityRecord(RecordRemoval, notice.User, raw); err != nil {
 		t.Fatal(err)
 	}
 	c.use(t)
-	if n := c.d.postCutoffs(); n != 0 {
-		t.Fatalf("another machine posted %d cutoffs for a notice whose user chose them", n)
+	if n := c.d.postCutoffs(); n != 1 {
+		t.Fatalf("another machine posted %d cutoffs for a notice naming one", n)
+	}
+	if cs := heldCutoffs(t, c, room); len(cs) != 1 || cs[0].Last != chosen || cs[0].Poster != c.d.id.PeerID {
+		t.Fatalf("the other machine posted %+v, not the named cutoff %d", cs, chosen)
 	}
 	pullOn(t, c, a.addr)
 	st := c.d.members.UserState(c.d.id.User, nil)
 	if !st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, chosen) || st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, last) {
 		t.Fatal("the other machine does not count the removed machine's turns up to the chosen cutoff")
+	}
+}
+
+// A cutoff that differs from the one the notice names in its room counts for nothing, whichever of
+// the user's machines posts it, so that a copied machine key cannot mark the removed machine's turns,
+// or put out the guests it let in, past where the user's passkey put them out; in a room the notice
+// names no cutoff for, the lowest cutoff of the user's machines applies (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
+func TestACopiedKeyCannotPostACutoffOtherThanTheOneTheNoticeNames(t *testing.T) {
+	u := newPasskeyUser(t, "named")
+	lost, desk, copied := stateKeyFrom("named/lost"), stateKeyFrom("named/desk"), stateKeyFrom("named/copied")
+	custody := []MachineCustody{*u.chain(t, lost, "lost").Custody, *u.chain(t, desk, "desk").Custody, *u.chain(t, copied, "copied").Custody}
+	n := u.removeNamed(t, lost.id, false, map[string]int64{"r": 5})
+	rs := RecordSet{Custody: custody, Removals: []Removal{n}}
+	state := func(cs ...RoomCutoff) *UserState {
+		s := Resolve(u.id(t), rs)
+		s.Cutoffs = cs
+		return s
+	}
+	cut := func(room string, last int64, poster stateKey, seq int64) RoomCutoff {
+		return RoomCutoff{Room: room, Machine: lost.id, Notice: n.Hash(), Last: last, Poster: poster.id, PosterSeq: seq}
+	}
+	if s := state(cut("r", 2, copied, 9)); s.keyStanding(lost.id, "r", 1) != keyAwaitingCutoff || s.hasCutoff("r", n.Hash()) {
+		t.Fatal("a cutoff the notice does not name counted in a room it names one for")
+	}
+	s := state(cut("r", 5, desk, 3), cut("r", 2, copied, 9))
+	if !s.Counts(lost.id, lost.id, "r", 5) || !s.PastCutoff(lost.id, "r", 6) {
+		t.Fatal("a lower cutoff the notice does not name moved the named cutoff earlier")
+	}
+	if s := state(cut("r", 5, copied, 9)); !s.Counts(lost.id, lost.id, "r", 5) {
+		t.Fatal("the named cutoff does not count whichever of the user's machines posted it")
+	}
+	if s := state(cut("other", 3, desk, 4), cut("other", 1, copied, 9)); !s.PastCutoff(lost.id, "other", 2) || !s.Counts(lost.id, lost.id, "other", 1) {
+		t.Fatal("in a room the notice names no cutoff for, the lowest of the user's machines' cutoffs does not apply")
+	}
+	if _, ok := n.NamedCutoff("other"); ok {
+		t.Fatal("the notice names a cutoff for a room it was not given")
 	}
 }
 

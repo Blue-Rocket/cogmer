@@ -50,7 +50,7 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 	}
 	room := m[1]
 	alice.turn("alice-1", "ALICE BEFORE BOB", "noted")
-	if out := alice.mustCLI("alice-1", "invite", "bob"); !strings.Contains(out, "Told them") {
+	if out := alice.invite("alice-1", "bob"); !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
 	}
 	bob.joinAs(t, "bob-1", room)
@@ -67,7 +67,7 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 	addBoxMachineHosted(t, bob, server, "bob-server")
 	server.joinAs(t, "server-1", room)
 
-	if out := alice.mustCLI("alice-1", "invite", "cal"); !strings.Contains(out, "Told them") {
+	if out := alice.invite("alice-1", "cal"); !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach cal:\n%s", out)
 	}
 	cal.joinAs(t, "cal-1", room)
@@ -91,10 +91,16 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 		t.Error("cal received a turn written before his admission")
 	}
 
-	var res guestChangeResponse
-	bob.mustPost("/room/guests", guestChangeRequest{Op: "ack", RoomID: room, User: calUser}, &res)
-	if res.Error != "" {
-		t.Fatalf("bob could not acknowledge cal: %s", res.Error)
+	// Acknowledging shares bob's turns with cal, so it completes only with bob's passkey (D-496).
+	var page passkeyPage
+	bob.mustPost("/room/ack", map[string]string{"roomId": room, "user": calUser}, &page)
+	if page.Status != "sign" || page.Error != "" {
+		t.Fatalf("bob's page was not sent to the signing page to acknowledge cal: %+v", page)
+	}
+	var done actResult
+	signOnBox(t, bob, bob.passkey, page, &done)
+	if done.Status != "act" {
+		t.Fatalf("bob could not acknowledge cal: %+v", done)
 	}
 	eventually(t, 90*time.Second, "bob's held turn reaching cal once bob acknowledged him", func() (bool, string) {
 		return cal.viewHas(room, "BOB BEFORE ACKNOWLEDGING"), "not in cal's view"
@@ -231,7 +237,7 @@ func TestContainerAnEnclaveAdmitsAMachineItsOperatorAllowsAndRefusesAnother(t *t
 	room := made.Room.RoomName
 	alice.joinAs(t, "alice-1", room)
 	for _, who := range []string{"bob", "cal"} {
-		if out := alice.mustCLI("alice-1", "invite", who); !strings.Contains(out, "Told them") {
+		if out := alice.invite("alice-1", who); !strings.Contains(out, "Told them") {
 			t.Fatalf("alice's invitation did not reach %s:\n%s", who, out)
 		}
 	}
@@ -293,7 +299,7 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 		t.Fatalf("create --enclave printed no enclave:\n%s", out)
 	}
 	room := m[1]
-	if out := bob.mustCLI("bob-1", "invite", "alice"); !strings.Contains(out, "Told them") {
+	if out := bob.invite("bob-1", "alice"); !strings.Contains(out, "Told them") {
 		t.Fatalf("bob's invitation did not reach alice:\n%s", out)
 	}
 	bob.turn("bob-1", "BOB AFTER INVITING ALICE", "noted")

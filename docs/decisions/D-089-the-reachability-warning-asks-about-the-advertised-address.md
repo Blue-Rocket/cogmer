@@ -2,44 +2,13 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** transport, pairing
 
-**Decision.** `writeLinkInvitation` asks whether the address in the pairing string an
-invitation link carries can be reached before `/cogmer:room-invite` makes the link (D-404, an
-invitation link and its reply verify two colleagues over a channel they trust, with no call),
-and when it cannot it makes no link and says why, and `/cogmer:self-status` says the same of
-this machine. It asks about `AdvertisedEndpoint()`,
-the address the machine advertises, and not the address the daemon binds. A relay address, which
-every machine advertises (D-342, a machine is reached through
-its domain's relay or at a hosted machine's certified public name), is reachable when the running
-daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
-address is reachable when a connection from outside gets through it), and otherwise the warning
-says whether no daemon answers, the daemon could not start, it runs no relay connection, it is
-attached to no relay, or the test connection failed. A machine advertises no address before a
-daemon has recorded its relay address. The warning says which of three causes leaves the
-machine with no reachable address, so that the user is sent to the right remedy: no daemon has
-recorded an address, the daemon could not start, or the address recorded is not a relay
-address, as an address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
-it prints an invitation to send by hand only when the address it would carry is a relay address,
-and otherwise says why there is none.
+**Decision.** Before an invitation link is made, whether by a command or on a page, cogmer asks whether the address the link carries for this machine can be reached, and when it cannot it makes no link and says why (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call), and the machine's status says the same of this machine. It asks about the address the machine advertises, and not the address its daemon binds. A relay address, which every machine advertises (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name), is reachable when the running daemon is attached to its relay and a connection from outside gets through it (D-196, a relay address is reachable when a connection from outside gets through it), and otherwise the warning says at which step reaching it failed. A machine advertises no address before a daemon has recorded its relay address, and the warning tells apart the causes that leave a machine with no reachable address, such as no daemon having recorded one, the daemon failing to start, or an address recorded that is not a relay address, so that the user is sent to the remedy for their cause. When an invitation cannot reach the colleague, the user is told so and invites them again once they are online.
 
-**Support.**
-- The bind address is loopback by default and remains so while the machine advertises its
-  relay address, which is the ordinary case, so a warning on it fired under every address
-  including the working ones, and a warning that is always on trains somebody to ignore the real one.
-  `cmd/cogmer/main.go`, `checkReachable`.
-- An invitation link is made only through one function, so a check kept there travels with
-  the pairing string the link carries. `cmd/cogmer/linkinvite.go`, `writeLinkInvitation`.
-- "No daemon has recorded an address" is fixed by starting a session, and "the daemon could not
-  start" is fixed by whatever holds its address, which the daemon wrote down. An address of
-  another kind, recorded by an older release, is fixed by restarting the daemon, which records
-  its relay address at every start. Sending a user to start a session that has started wastes
-  their time. `cmd/cogmer/main.go`, `checkReachable`, `daemonBlockedReason` and `runDaemon`.
-- A link with an unreachable address is useless to a colleague, and a note printed after it
-  still leaves a link to copy and send, so none is made. `cmd/cogmer/linkinvite.go`,
-  `writeLinkInvitation`.
+**Why a decision.** It governs every way an invitation link is made, every report of whether this machine can be reached, and every later address a machine advertises, which a maintainer would otherwise check against the address the daemon binds or follow with a note. The check spans the commands and pages that make a link, the status report and the daemon's record of its address, so no test, code or comment at one place could hold it.
 
 **Rejected.**
-- *A warning on the address the daemon binds.* It fired on every address, the working ones included.
-- *Making the link with a note after it.* The link goes out looking sendable.
+- *A warning on the address the daemon binds.* That address is the machine's own loopback address by default, while the machine advertises its relay address, which is the ordinary case, so the warning would fire on every address, the working ones included, and a warning that is always on trains a user to ignore the real one.
+- *Making the link with a note after it.* A link with an unreachable address is useless to a colleague, and a note printed after it still leaves a link that looks ready to copy and send.
+- *One remedy for every cause of an unreachable address.* Sending a user to start a session when a session has started, or when what blocks the daemon is something else holding its address, wastes their time.
 
-**Limits.** What a machine advertises is D-342 (a machine is reached through its domain's relay
-or at a hosted machine's certified public name).
+**Limits.** It does not decide what a machine advertises (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).

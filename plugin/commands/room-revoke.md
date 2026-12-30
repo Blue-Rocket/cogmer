@@ -21,7 +21,10 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
-Report what the output says.
+Removing a colleague from a room completes only when the user approves it with their passkey, on
+their own page, which the output says it opened or gives the address of. Say so in a line, give an
+address whole, on a line of its own, and do not say the colleague was removed: nothing has changed
+until the user approves. If the output says it was not done, relay that and stop.
 
 Be exact about the scope, because revoking is narrower than it sounds: it withdraws
 admission to **this room only**, leaves the peer known to this machine, and does not

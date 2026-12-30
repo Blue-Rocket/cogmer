@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -195,10 +196,9 @@ func (rm restoredMachine) holds(t *testing.T, text string) bool {
 // given a new key by `cogmer rekey`, and its user's passkey signs where the new key runs on
 // its page. Its new turns reach a colleague who holds the old key's turns past the copy,
 // with no sequence conflict and no turn lost; the old key's turns, before and past the copy,
-// go on counting on both machines; and the old key may no longer connect (D-367, a machine
-// restored from a copy taken while it ran is given a new key, and its old key is retired
-// with every event it signed still counting; D-373, the user's passkey attests where each of
-// their machines runs).
+// go on counting on both machines; and the old key may no longer connect (D-373, the user's
+// passkey attests where each of their machines runs; D-367, a machine restored from a copy taken
+// while it ran is given a new key, and its old key is retired).
 func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 	rm := restoreAfterLoss(t)
 	a, b, bp, room, user, old := rm.a, rm.b, rm.bp, rm.room, rm.user, rm.old
@@ -249,11 +249,127 @@ func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 			t.Errorf("the %s holds sequence conflicts %v (%v)", p.name, cs, err)
 		}
 	}
-	if seen := b.d.members.RemovalsSeen(user); len(seen) != 0 {
-		t.Errorf("the restored machine's events name the removals %v, and a retirement is to be named by none", seen)
+	if seen := b.d.members.RemovalsSeen(user); len(seen) != 1 {
+		t.Errorf("the restored machine's events name the removals %v, and are to name the retirement", seen)
 	}
 	if !b.d.members.UserState(user, nil).Counts(old, old, room.RoomID, 2) {
 		t.Error("the restored machine does not count the old key's turn past the copy, which it fetched back")
+	}
+}
+
+// A restored machine posts the retirement's cutoff in a room only once it has exchanged the room
+// with a peer, at the last of the old key's turns it then holds, so that the turn past the copy it
+// fetched back counts; and an event that whoever holds the old key signs past that, a turn or a
+// change to the guest list, never counts on the colleague who takes the cutoff (D-367, a machine
+// restored from a copy taken while it ran is given a new key, and its old key is retired).
+func TestAnEventTheRetiredKeySignsPastTheRetirementsCutoffNeverCounts(t *testing.T) {
+	rm := restoreAfterLoss(t)
+	a, b, bp, room, user, old := rm.a, rm.b, rm.bp, rm.room, rm.user, rm.old
+
+	var page passkeyPage
+	b.local(t, "/identity/custody", struct{}{}, &page)
+	var done identityResult
+	b.localSign(t, rm.pk, page.Credential, page, &done)
+	if done.Status != "attested" {
+		t.Fatalf("the passkey's signature over where the new key runs was not taken: %+v", done)
+	}
+	if n := b.d.pushIdentityRecords(time.Now()); n == 0 {
+		t.Fatal("no colleague acknowledged the restored machine's records")
+	}
+	cutoffOf := func(st *UserState) (int64, bool) {
+		for _, c := range st.Cutoffs {
+			if c.Room == room.RoomID && c.Machine == old && c.Poster == b.d.id.PeerID {
+				return c.Last, true
+			}
+		}
+		return 0, false
+	}
+	// Whoever holds the old key gets one event at a sequence far above the key's own to the
+	// colleague before the restored machine exchanges the room with it.
+	a.use(t)
+	aStore, _ := a.d.storeFor(room.RoomID)
+	held, _ := aStore.ListRoom(room.RoomID)
+	far := held[len(held)-1]
+	far.PeerSequence = 1 << 62
+	far.Content = "FAR AHEAD"
+	far.SignForUser(a.d.id.private, *a.d.id.Chain, nil)
+	if _, err := bp.store.Insert(&far); err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	b.d.postCutoffs()
+	if last, ok := cutoffOf(b.d.members.UserState(user, nil)); ok {
+		t.Fatalf("the restored machine posted the retirement's cutoff at %d from its copy, before exchanging the room", last)
+	}
+	pullOn(t, b, bp.addr)
+	b.d.postCutoffs()
+	a.use(t)
+	want, err := aStore.lastOf(room.RoomID, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	if last, ok := cutoffOf(b.d.members.UserState(user, nil)); !ok || last != want {
+		t.Fatalf("the restored machine's cutoff of the old key is %d (posted %v), want the last turn the old key wrote, %d", last, ok, want)
+	}
+	if _, err := bp.d.pullFrom(b.addr); err != nil {
+		t.Fatal(err)
+	}
+	st := bp.d.members.UserState(user, nil)
+	if _, ok := cutoffOf(st); !ok {
+		t.Fatal("the colleague does not hold the retirement's cutoff")
+	}
+	if st.Counts(old, old, room.RoomID, far.PeerSequence) || st.Counts(old, old, room.RoomID, want+1) {
+		t.Error("an event far above the old key's own sequences raised the retirement's bound")
+	}
+	for seq := int64(1); seq <= want; seq++ {
+		if !st.Counts(old, old, room.RoomID, seq) {
+			t.Errorf("the colleague does not count the old key's turn %d", seq)
+		}
+	}
+
+	// Whoever holds the old key, from the lost server's disk or a copy, signs a turn and an
+	// invitation past the cutoff.
+	eve := newTestUser(t)
+	a.use(t)
+	if err := a.d.members.Allow(eve.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.MarkVerified(eve.id); err != nil {
+		t.Fatal(err)
+	}
+	say1(t, a, room, "AFTER THE RETIREMENT")
+	inv, err := a.d.inviteUserEvent(room.RoomID, eve.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := aStore.ListRoom(room.RoomID)
+	var turn *Event
+	for i := range evs {
+		if evs[i].Content == "AFTER THE RETIREMENT" {
+			turn = &evs[i]
+		}
+	}
+	if turn == nil || turn.PeerSequence <= want || inv.PeerSequence <= want {
+		t.Fatalf("the old key's later events are not past its cutoff: %+v %+v", turn, inv)
+	}
+	for name, ev := range map[string]Event{"turn": *turn, "invitation": *inv} {
+		bp.d.mu.Lock()
+		err := bp.d.judgeEvent(&ev)
+		bp.d.mu.Unlock()
+		if !errors.Is(err, errNotCounting) {
+			t.Errorf("the colleague judges the old key's %s past the retirement's cutoff %v", name, err)
+		}
+	}
+	// Stored before the cutoff reached the colleague, the invitation still counts for nobody.
+	if _, err := bp.store.Insert(inv); err != nil {
+		t.Fatal(err)
+	}
+	bp.d.mu.Lock()
+	g, err := bp.d.refreshGuestList(bp.store, room.RoomID)
+	bp.d.mu.Unlock()
+	if err != nil || g.Admitted[eve.id] {
+		t.Errorf("the colleague lets in the stranger the old key invited past the retirement's cutoff: %+v %v", g, err)
 	}
 }
 
@@ -374,9 +490,9 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 // A restored machine that waits for its user's passkey says that it was restored, that
 // colleagues refuse it until the user signs, and where to sign: in /cogmer:self-status and each
 // Claude Code session's first hook, on its own page, and on its hosted page's reading of its chain. Once the
-// passkey signs, the mark goes and nothing says it (D-367, a machine restored from a copy taken
-// while it ran is given a new key; D-373, the user's passkey attests where each of their
-// machines runs).
+// passkey signs, the mark goes and nothing says it (D-373, the user's passkey attests where each
+// of their machines runs; D-367, a machine restored from a copy taken while it ran is given a new
+// key).
 func TestARestoredMachineSaysItWasRestoredAndWhereToSign(t *testing.T) {
 	rm := restoreAfterLoss(t)
 	b := rm.b

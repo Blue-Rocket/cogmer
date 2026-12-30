@@ -53,6 +53,16 @@ type Probe struct {
 	// HookWroteOutside is whether the Codex probe's prompt hook could write a file in a folder
 	// outside the sandbox its model's commands run in (B39).
 	HookWroteOutside bool
+	// CodexRolloutAppend is what the Codex probe's shell tool found when it opened its own session's
+	// rollout for appending, inside the workspace sandbox, writing nothing: "closed", "writable", or
+	// "unknown" when it was given no rollout to open. CodexWorkspaceAppend is the same for a file in
+	// the workspace, the control that shows the tool could write where the sandbox allows (B47).
+	CodexRolloutAppend   string
+	CodexWorkspaceAppend string
+	// CodexGrantedRolloutAppend and CodexGrantedWorkspaceAppend are the same two, for a command Codex
+	// runs in its workspace sandbox with the network allowed, as cogmer's request for access asks (B48).
+	CodexGrantedRolloutAppend   string
+	CodexGrantedWorkspaceAppend string
 
 	// DetachedSessionManager is the GUI session manager a detached process
 	// reports -- "Aqua" on a logged-in macOS desktop. Empty means the question
@@ -67,6 +77,9 @@ type Probe struct {
 	ControlLineOutput string
 	// ControlPrompt is the prompt the hook received for that control command (B33).
 	ControlPrompt string
+	// HookBeforeLine is whether the prompt hook had recorded the control command's prompt before the
+	// command's shell line ran (B45).
+	HookBeforeLine bool
 	// BudgetBlock is what the transcript recorded for a hook output of as many characters
 	// as the daemon's block budget, and BudgetSize how many that was (B34).
 	BudgetBlock string
@@ -81,6 +94,12 @@ type Probe struct {
 	// the user's settings: its stage and its state, such as "under development false", or empty
 	// when the list does not name it (B40).
 	CodexAskingFeature string
+	// CodexUserMessages are the messages of the Codex probe's rollout that the message check reads as
+	// the user's own (B44).
+	CodexUserMessages []userMessage
+	// CodexCallOrder is why the Codex probe's shell call does not show what the message check needs, or
+	// "" when it does (B46).
+	CodexCallOrder string
 	// MarketplaceUpdated is the version of a plugin Claude Code held after its marketplace's one
 	// commit was replaced by an unrelated one and the marketplace and plugin were updated, or why
 	// the probe could not tell (B37).
@@ -281,7 +300,7 @@ func RunProbe(deep bool) (*Probe, error) {
 		p.ToolEnvSessionID = strings.TrimSpace(string(b))
 	}
 	p.freezeSessionEvidence()
-	p.FailingLineOutput, p.ControlLineOutput, p.ControlPrompt, p.BudgetBlock = runCommandProbe(claude, dir)
+	p.FailingLineOutput, p.ControlLineOutput, p.ControlPrompt, p.BudgetBlock, p.HookBeforeLine = runCommandProbe(claude, dir)
 	p.BudgetSize = defaultMaxInjectedBlock
 	p.PluginSkills = runSkillProbe(claude, dir)
 	p.MarketplaceUpdated = runMarketplaceProbe(claude, dir)
@@ -470,15 +489,20 @@ func claudeArgs(args ...string) []string {
 	return append([]string{"--setting-sources", "project"}, args...)
 }
 
-func runCommandProbe(claude, dir string) (failing, control, controlPrompt, budgetBlock string) {
+// hookFirstMark is what the control command's line prints when the prompt hook had recorded the
+// prompt before the line ran (B45).
+const hookFirstMark = "HOOK-RAN-FIRST"
+
+func runCommandProbe(claude, dir string) (failing, control, controlPrompt, budgetBlock string, hookFirst bool) {
 	work := filepath.Join(dir, "commandprobe")
 	cmds := filepath.Join(work, ".claude", "commands")
 	if err := os.MkdirAll(cmds, 0o700); err != nil {
-		return "", "", "", ""
+		return "", "", "", "", false
 	}
 	write := func(name, exit, reply string) {
+		// The line says whether the prompt hook had recorded the prompt before the line ran (B45).
 		body := "---\ndescription: probe\nallowed-tools: Bash(sh:*)\n---\n" +
-			"!`sh -c 'echo before; exit " + exit + "'`\n\nReply with the single word " + reply + ".\n"
+			"!`sh -c 'echo before; test -s UserPromptSubmit.jsonl && echo " + hookFirstMark + "; exit " + exit + "'`\n\nReply with the single word " + reply + ".\n"
 		_ = os.WriteFile(filepath.Join(cmds, name+".md"), []byte(body), 0o600)
 	}
 	write("probe-fail", "1", failingReply)
@@ -508,7 +532,7 @@ func runCommandProbe(claude, dir string) (failing, control, controlPrompt, budge
 	}
 	failing = turnOutput(run("/probe-fail"), failingReply)
 	if failing != "" {
-		return failing, "", "", ""
+		return failing, "", "", "", false
 	}
 	control = turnOutput(run("/probe-ok", hookArgs...), controlReply)
 	if data, err := os.ReadFile(filepath.Join(work, "UserPromptSubmit.jsonl")); err == nil {
@@ -524,10 +548,13 @@ func runCommandProbe(claude, dir string) (failing, control, controlPrompt, budge
 		if json.Unmarshal([]byte(lines[len(lines)-1]), &m) == nil {
 			if tp, _ := m["transcript_path"].(string); tp != "" {
 				budgetBlock = recordedBudgetBlock(tp)
+				if raw, err := os.ReadFile(tp); err == nil && strings.Contains(string(raw), hookFirstMark) {
+					hookFirst = true
+				}
 			}
 		}
 	}
-	return failing, control, controlPrompt, budgetBlock
+	return failing, control, controlPrompt, budgetBlock, hookFirst
 }
 
 // runSkillProbe loads a plugin with one skill in skills/ and one in another folder of the

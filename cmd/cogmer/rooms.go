@@ -224,7 +224,7 @@ func summarize(r Room, st uiState) roomSummary {
 			continue
 		}
 		colleagues[p.PeerID] = true
-		if p.Online {
+		if p.Online || p.Through {
 			reachable[p.PeerID] = true
 		}
 	}

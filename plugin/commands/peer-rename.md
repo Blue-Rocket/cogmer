@@ -21,6 +21,9 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
+If the output says this was not done, relay what it says and stop: do not run the command
+again, and do not try another way.
+
 Report what the output says. Renaming changes only the name this user gives the
 peer: whether they are verified, and every room they are in, are as they were, and
 the user's other machines are told the new name.

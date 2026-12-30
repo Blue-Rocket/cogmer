@@ -272,7 +272,7 @@ func TestTheIdentityPageShowsTheHostedButtonInBothViewsInNode(t *testing.T) {
 // A turn that reaches this machine through another, from a machine of a passkey user that never
 // sent this machine a request, makes that machine one of the room's sync targets at the relay of its
 // user's domain by its key, so that the two exchange turns while the machine between them is off
-// (D-103, an address belongs to a machine; D-342, a machine is reached through its domain's relay).
+// (D-103, an address belongs to a machine and is stored in one place) (D-342, a machine is reached through its domain's relay).
 // An address a machine's own request gave is kept, and this machine is never its own target.
 func TestATurnRelayedFromAMachineNeverReachedMakesItASyncTarget(t *testing.T) {
 	const roomID, roomName = "room-relayed", "quiet-relay"

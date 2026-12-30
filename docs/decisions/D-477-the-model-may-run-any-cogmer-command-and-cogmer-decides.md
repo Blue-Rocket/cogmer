@@ -1,0 +1,18 @@
+# D-477 — The model may run any cogmer command, and cogmer decides whether each act happens
+
+**Date:** 2026-12-29 · **Status:** active · **Areas:** commands, trust, hosts
+
+**Decision.** A session's model reaches every cogmer command through a skill in each host, whose short description is all a session holds of cogmer until the skill is used, and every command it runs is also one a user can type. cogmer, and never the model, decides whether an act happens: an act that only reads, stops or restarts cogmer, or pauses the session's sharing runs whenever the model runs it, an act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act (D-478, an act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act), and every other act completes only when the user's own message asks for it (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A user then gets the assistant's help with their room in their own words, while a model's judgment, which an attacker who keeps trying can defeat, is never what stands between room content and an act, since a room holds untrusted text, the user's private work and a way out of the machine at once.
+
+**Why a decision.** It governs the skill in each host, every command added later, what each command checks before it acts, and every later attempt to let the model act for the user, which a maintainer would otherwise gate in the skill's own instructions or leave to the model. The rule spans the program, the skills and the pages that complete an act, so no test, code or comment at one of them could hold it.
+
+**The maintainer's words.** On 2026-12-29, "yes" to drafting this design, and "yes to both" to approving it with its choices, which included removing the older way of joining with an invitation string, asked as "should the older way of joining with an invitation string be removed?".
+
+**Rejected.**
+- *Keeping every command out of the model's reach.* The model reaches every command through its own shell whatever the command files say (D-291, a command gives the model its shell lines to run when the host did not run them), so the rule guarded the files and not the acts. It also denied the user the assistant's help with reading the room and stopping sharing, and an entry for each command would cost context in every session (§3.1, first, do no harm).
+- *Opening every command to the model and trusting it to run only what the user asked for.* Published adaptive attacks broke nearly every defense that rested on a model's judgment, and its maker measures an attacker who keeps trying as succeeding more often than not, so the model's refusal bounds nothing.
+- *Having the model decide whether the user's own words asked for the act.* Text placed beside the user's prompt was read as the user's own a measurable share of the time, and a model has been seen inventing a user's approval.
+- *A second model or a classifier judging each act.* It is the same judgment, open to the same attacks, and it spends the user's own quota on every act.
+- *The user's passkey for every act that changes anything.* A tap to resume sharing or to rename a colleague guards acts on the user's own sharing and names, which room content cannot reach through the user's own message.
+
+**Revisit when** a host marks the user's own message so that neither the model nor its shell can forge the mark, or a session is found to have completed an act its user did not ask for.

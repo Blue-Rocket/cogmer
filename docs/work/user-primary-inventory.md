@@ -39,14 +39,14 @@ Partial rewrite, once the root questions are answered:
 | D-073 (forgetting a peer changes no room's guest list) | forgetting a colleague covers all their machines; question R2 |
 | D-074 (a name means one key) | a name means one master key, and a new machine is no key change |
 | D-086 (the view is the surface) | creating and recovering a user and removing a machine are acts in the view |
-| D-103 (an address belongs to a peer) | an address belongs to a machine; sync targets are the machines of guest users; question R1 |
+| D-103 (an address belongs to a machine and is stored in one place) | an address belongs to a machine; sync targets are the machines of guest users; question R1 |
 | D-141 (a machine's key is created once) | recognition rests on the master key; a cloud session's key is per session |
 | D-159 (joining receives the room's guest list from the inviting machine) | the invitation carries the inviting user and the inviting machine's address; question R6 |
 | D-198 (the view marks only other people's turns) | "mine" is any of this user's machines; question R4 |
 | D-222 (a machine tells every machine it knows) | what passes between a user's machines besides identity records; questions R1 and R2 |
 
 Waiting on a root question before the words can be chosen: D-048 (R8), D-090 and D-095 and
-D-097 and D-099 (R5), D-096 (R9), D-105 (R6), D-112 and D-149 and D-204 (R4), D-135 (R7),
+D-097 and D-099 (R5), D-096 (R9), D-105 (an invitation is delivered to a paired guest as an offer) under R6, D-112 and D-149 and D-204 (R4), D-135 (R7),
 D-186 (R6), D-194 (R3), D-200 (R2), D-214 (R4), D-225 (R2).
 
 The machine is the right subject in the decisions on listeners, transport, addresses, TLS,

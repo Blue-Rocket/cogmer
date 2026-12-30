@@ -82,7 +82,7 @@ func TestAGuestsEventUnderAnInvitationsIdentifierLeavesTheInvitationCounting(t *
 	if target.PeerSequence <= seq {
 		t.Fatalf("the desktop has used the invitation's sequence %d, so this test shows nothing", target.PeerSequence)
 	}
-	content, _ := json.Marshal(guestContent{Format: guestFormat, User: dee.id})
+	content, _ := json.Marshal(approvedContent(t, b.d.id.User, room.RoomID, GuestInvite, dee.id, nil, nil))
 	forged := Event{PeerSequence: target.PeerSequence, RoomID: room.RoomID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		UserDisplayName: "ben", EventType: GuestInvite, Content: string(content)}
 	signFor(&forged, b.d.id)
@@ -146,7 +146,7 @@ func TestAnInvitationNamingRevocationsNotYetMadeLiftsNone(t *testing.T) {
 		t.Fatal("the tablet does not hold the room")
 	}
 	c.d.mu.Lock()
-	_, _, err = c.d.appendGuestEvent(c.store, cr, GuestInvite, guestContent{User: ben.id, Lifts: predicted})
+	_, _, err = c.d.appendGuestEvent(c.store, cr, GuestInvite, approvedContent(t, c.d.id.User, room.RoomID, GuestInvite, ben.id, predicted, nil))
 	c.d.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestTwoChangesOneMachineSignedAtOneSequenceCountForNobodyAndAreReported(t *
 	s := testStore(t)
 	inviter := testMachine(t)
 	invite := func(user, at string) *Event {
-		content, _ := json.Marshal(guestContent{Format: guestFormat, User: user})
+		content, _ := json.Marshal(approvedContent(t, inviter.User, "test", GuestInvite, user, nil, nil))
 		ev := &Event{PeerSequence: 5, RoomID: "test", Timestamp: at, EventType: GuestInvite, Content: string(content)}
 		signFor(ev, inviter)
 		return ev

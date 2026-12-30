@@ -21,7 +21,12 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
-Report what the output says. Forgetting discards the colleague's identity on every one
+Forgetting a colleague completes only when the user approves it with their passkey, on their own
+page, which the output says it opened or gives the address of. Say so in a line, give an address
+whole, on a line of its own, and do not say the colleague was forgotten: nothing has changed until
+the user approves. If the output says it was not done, relay that and stop.
+
+Once approved, forgetting discards the colleague's identity on every one
 of the user's machines, so the user's machines stop recognizing them and their turns
 stop reaching the user, since a colleague the user does not know is unverified, unless
 colleagues the user verified verified them in that room, in which case their turns still arrive

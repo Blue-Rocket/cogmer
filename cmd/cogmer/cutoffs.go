@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -24,7 +28,11 @@ import (
 // not a retirement, in each room whose structure it holds where the removed key signed an event and
 // no cutoff following from that notice counts yet, with no machine told to post it (D-444, each
 // machine of the user that finds no cutoff following from a removal notice in a room whose
-// structure it holds posts one). A machine holds a room's structure when a session there joined the
+// structure it holds posts one). For a retirement, each such machine posts a cutoff of its own in
+// every room whose structure it holds, at the last of the old key's events it holds there, once it
+// has exchanged the room with a peer since it held the retirement, and the highest of these counts
+// (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is
+// retired). A machine holds a room's structure when a session there joined the
 // room or it holds the room only for its structure (D-442, every non-cloud machine of a user holds
 // the structure of the user's ordinary rooms), and in a room it holds only for its structure the
 // cutoff counts the removed key's turns it holds as outlines.
@@ -150,15 +158,32 @@ func (d *Daemon) refreshCutoffs(store *Store, roomID string) error {
 	return d.members.CacheCutoffs(roomID, cs)
 }
 
+// cutoffStored caches room's cutoffs after one was stored and computes the room's guest list again,
+// since a change to the list signed past its machine's cutoff counts for nobody (D-220, a removal is
+// a notice, and each room's cutoff is an event the user's machines post). Called with d.mu held.
+func (d *Daemon) cutoffStored(store *Store, roomID string) error {
+	if err := d.refreshCutoffs(store, roomID); err != nil {
+		return err
+	}
+	if !d.members.EventListed(roomID) {
+		return nil
+	}
+	_, err := d.refreshGuestList(store, roomID)
+	return err
+}
+
 // hasCutoff reports whether room holds a cutoff following from the notice whose hash is notice that
-// counts, which is one whose poster is one of the user's machines and counts at the cutoff's own
-// sequence.
+// counts, which is one at the cutoff the notice names in the room, when it names one, whose poster is
+// one of the user's machines, counts at the cutoff's own sequence and is not a retired key with no
+// cutoff of its own in the room.
 func (s *UserState) hasCutoff(room string, notice [32]byte) bool {
+	n := s.Removals[notice]
 	for _, c := range s.Cutoffs {
-		if c.Room != room || c.Notice != notice {
+		if c.Room != room || c.Notice != notice || !n.takesCutoff(room, c.Last) {
 			continue
 		}
-		if _, ok := s.Machines[c.Poster]; ok && s.keyStanding(c.Poster, room, c.PosterSeq) == keyCounts {
+		if _, ok := s.Machines[c.Poster]; ok && s.keyStanding(c.Poster, room, c.PosterSeq) == keyCounts &&
+			!s.unboundedRetired(c.Poster, room, map[string]bool{}) {
 			return true
 		}
 	}
@@ -184,9 +209,7 @@ func (d *Daemon) postCutoffs() int {
 	}
 	var notices []Removal
 	for _, r := range st.Removals {
-		if !r.Retires() {
-			notices = append(notices, r)
-		}
+		notices = append(notices, r)
 	}
 	if len(notices) == 0 {
 		return 0
@@ -228,25 +251,19 @@ func (d *Daemon) postCutoffs() int {
 
 // cutoffOwed decides what this machine posts in room for notice n, whose hash is h: the cutoff to
 // post, and whether to post it. A room holding a cutoff following from n that counts is owed none.
-// A notice whose user chose cutoffs on the removal page has them posted by the machine that served
-// the page in every room whose structure it holds, so the user's other machines post none in such
-// a room (D-444, each machine of the user that finds no cutoff following from a removal notice in
-// a room whose structure it holds posts one). Otherwise the cutoff is none of the key's turns when
-// the notice says someone other than the user could still use the machine, and the last of its
-// turns this machine holds, whole or as an outline, when not (D-220, a removal is a notice, and
-// each room's cutoff is an event the user's machines post).
+// A room the notice names a cutoff for is owed that cutoff, which any of the user's machines that
+// holds the room's structure posts, since a receiver takes no other there (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Otherwise the cutoff is none of the key's turns when the notice says someone other than the
+// user could still use the machine, and the last of its turns this machine holds, whole or as an
+// outline, when not.
 func (d *Daemon) cutoffOwed(store *Store, room string, st *UserState, n Removal, h [32]byte) (last int64, post bool) {
+	if n.Retires() {
+		return d.retirementCutoffOwed(store, room, st, n, h)
+	}
 	if st.hasCutoff(room, h) {
 		return 0, false
 	}
-	if n.ChoseCutoffs {
-		if n.ServedBy == d.id.PeerID {
-			if chosen, ok := d.members.chosenCutoff(h, room); ok {
-				return chosen, true
-			}
-		} else if d.holdsStructure(n.ServedBy, room) {
-			return 0, false
-		}
+	if named, ok := n.NamedCutoff(room); ok {
+		return named, true
 	}
 	signed, err := store.signedIn(room, n.Machine)
 	if err == nil && signed && !n.OthersCanUse {
@@ -256,6 +273,110 @@ func (d *Daemon) cutoffOwed(store *Store, room string, st *UserState, n Removal,
 		return 0, false
 	}
 	return last, true
+}
+
+// retirementCutoffOwed decides what this machine posts in room for the retirement n, whose hash is
+// h: the last of the old key's events this machine holds in the room, 0 when it holds none, once it
+// has exchanged the room with a peer since it held the retirement, and nothing when it has posted
+// one already (D-367, a machine restored from a copy taken while it ran is given a new key, and its
+// old key is retired). Every machine posts its own, and the highest that counts applies, so that a
+// machine restored from a copy, which holds fewer of the old key's events than its colleagues,
+// marks none of the turns another machine of the user's holds. A room where the old key signed
+// nothing gets a cutoff at none of its events, so that an event the old key signs there later never
+// counts.
+func (d *Daemon) retirementCutoffOwed(store *Store, room string, st *UserState, n Removal, h [32]byte) (int64, bool) {
+	for _, c := range st.Cutoffs {
+		if c.Room == room && c.Notice == h && c.Poster == d.id.PeerID {
+			return 0, false
+		}
+	}
+	if !d.exchangedSince(room, h) {
+		return 0, false
+	}
+	// The cutoff is the last of the old key's sequences up to which this machine holds every one,
+	// not the highest it holds, so that one event whoever else holds the old key signs at a
+	// sequence far above the key's own cannot raise the bound over every sequence below it.
+	held, err := store.StructureState(room)
+	if err != nil {
+		return 0, false
+	}
+	return held[n.Machine], true
+}
+
+// noteRemovalsKept computes each room's cutoffs and guest list again when the removal notices this
+// machine holds, of any user, have changed since the last pass, since a change to the guest list
+// signed past its machine's cutoff counts for nobody only once the notice that cutoff follows
+// from is held (D-220, a removal is a notice, and each room's cutoff is an event the user's
+// machines post), and a notice often arrives after the room's events that name it (D-221, an
+// event whose removal notices the receiver lacks is withheld from the assistant until fetched).
+func (d *Daemon) noteRemovalsKept() {
+	var n int
+	if err := d.members.db.QueryRow(`SELECT COUNT(*) FROM identity_records WHERE kind = ?`, RecordRemoval).Scan(&n); err != nil {
+		return
+	}
+	d.exchangedMu.Lock()
+	same := d.removalsSeenCount == n
+	d.removalsSeenCount = n
+	d.exchangedMu.Unlock()
+	if same {
+		return
+	}
+	rooms, err := d.heldRooms()
+	if err != nil {
+		return
+	}
+	for _, room := range rooms {
+		store, err := d.storeFor(room.RoomID)
+		if err != nil {
+			continue
+		}
+		d.mu.Lock()
+		if err := d.cutoffStored(store, room.RoomID); err != nil {
+			log.Printf("identity: could not compute the guest list of %s again: %v", room.RoomName, err)
+		}
+		d.mu.Unlock()
+	}
+}
+
+// heldRetirements is the hashes of the retirements of this machine's user that this machine holds.
+func (d *Daemon) heldRetirements() map[[32]byte]bool {
+	out := map[[32]byte]bool{}
+	if !d.id.HasUser() {
+		return out
+	}
+	for h, r := range d.members.UserState(d.id.User, nil).Removals {
+		if r.Retires() {
+			out[h] = true
+		}
+	}
+	return out
+}
+
+// noteExchanged records that a pull of room finished with a peer's answer, begun while this
+// machine held the retirements given.
+func (d *Daemon) noteExchanged(room string, retirements map[[32]byte]bool) {
+	if len(retirements) == 0 {
+		return
+	}
+	d.exchangedMu.Lock()
+	defer d.exchangedMu.Unlock()
+	if d.exchanged == nil {
+		d.exchanged = map[string]map[[32]byte]bool{}
+	}
+	if d.exchanged[room] == nil {
+		d.exchanged[room] = map[[32]byte]bool{}
+	}
+	for h := range retirements {
+		d.exchanged[room][h] = true
+	}
+}
+
+// exchangedSince reports whether a pull of room has finished with a peer's answer since this
+// machine held the retirement whose hash is h.
+func (d *Daemon) exchangedSince(room string, h [32]byte) bool {
+	d.exchangedMu.Lock()
+	defer d.exchangedMu.Unlock()
+	return d.exchanged[room][h]
 }
 
 // holdsStructure reports whether machine, another machine of this machine's user, holds room's
@@ -289,7 +410,7 @@ func (d *Daemon) postCutoff(store *Store, room Room, notice [32]byte, machine st
 	d.mu.Lock()
 	ev, err := d.appendLocal(store, room, "", EventMachineCutoff, string(raw), nil)
 	if err == nil {
-		err = d.refreshCutoffs(store, room.RoomID)
+		err = d.cutoffStored(store, room.RoomID)
 	}
 	d.mu.Unlock()
 	if err != nil {
@@ -335,4 +456,147 @@ func (d *Daemon) structureText(e Event) string {
 		}
 		return d.members.ShownAs(u)
 	})
+}
+
+// --- the cutoffs a removal notice names ---
+//
+// A removal page sets a cutoff in each room whose structure its machine holds where the removed key
+// signed an event, and the notice the user's passkey signs names each of them, so that a receiver
+// takes in such a room only the cutoff the user approved, whichever of the user's machines posts it,
+// and a copied machine key cannot mark the turns of a removed machine, or put out the guests it let
+// in, past where the user put them out (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Each cutoff is sealed under the room's identifier,
+// which only those who hold the room know, so that a colleague, who holds every notice of a user
+// they know, learns the cutoffs of the rooms they are in and of no other, and the list is padded so
+// that its length says little of how many rooms the machine wrote in.
+
+// SealedCutoff is one cutoff a removal notice names: the room, as a tag only someone who knows its
+// identifier can compute, and the last of the removed key's sequences that counts there, hidden from
+// anyone who does not. Both are base64url of fixed lengths.
+type SealedCutoff struct {
+	Room string `json:"room"`
+	Last string `json:"last"`
+}
+
+// sealedCutoffPad is the multiple a notice's sealed cutoffs are padded to, with entries that name no
+// room.
+const sealedCutoffPad = 8
+
+// maxSealedCutoffs bounds how many sealed cutoffs a notice names, padding included.
+const maxSealedCutoffs = 4096
+
+// cutoffSeal is the tag that names room in a removal of user's machine, and the bytes its cutoff is
+// hidden under, each a hash of the room's identifier behind a purpose tag of its own.
+func cutoffSeal(user, machine, room string) (tag [32]byte, pad [8]byte) {
+	h := func(purpose string) [32]byte {
+		var b idBytes
+		b.str(protocolNamespace + purpose)
+		b.str(user)
+		b.str(machine)
+		b.str(room)
+		return sha256.Sum256(b)
+	}
+	tag = h("/removal-cutoff-room/v1")
+	p := h("/removal-cutoff-last/v1")
+	copy(pad[:], p[:8])
+	return tag, pad
+}
+
+// sealCutoffs is cutoffs, the last of machine's sequences that counts in each room, sealed for a
+// removal notice of user's, sorted by tag and padded to a multiple of sealedCutoffPad.
+func sealCutoffs(user, machine string, cutoffs map[string]int64) ([]SealedCutoff, error) {
+	if len(cutoffs) == 0 {
+		return nil, nil
+	}
+	type entry struct{ tag, last []byte }
+	var out []entry
+	for room, last := range cutoffs {
+		if last < 0 {
+			return nil, fmt.Errorf("a cutoff below 0 in %s", room)
+		}
+		tag, pad := cutoffSeal(user, machine, room)
+		var v [8]byte
+		binary.BigEndian.PutUint64(v[:], uint64(last))
+		for i := range v {
+			v[i] ^= pad[i]
+		}
+		out = append(out, entry{tag[:], v[:]})
+	}
+	for len(out)%sealedCutoffPad != 0 {
+		e := entry{make([]byte, 32), make([]byte, 8)}
+		if _, err := rand.Read(e.tag); err != nil {
+			return nil, err
+		}
+		if _, err := rand.Read(e.last); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	if len(out) > maxSealedCutoffs {
+		return nil, errors.New("the removed machine wrote in more rooms than one notice can name")
+	}
+	sort.Slice(out, func(i, j int) bool { return bytes.Compare(out[i].tag, out[j].tag) < 0 })
+	sealed := make([]SealedCutoff, len(out))
+	for i, e := range out {
+		sealed[i] = SealedCutoff{Room: b64Strict.EncodeToString(e.tag), Last: b64Strict.EncodeToString(e.last)}
+	}
+	return sealed, nil
+}
+
+// checkSealedCutoffs refuses sealed cutoffs that do not read, that name a room twice or are out of
+// order, so that a notice has one encoding and one meaning.
+func checkSealedCutoffs(cs []SealedCutoff) error {
+	if len(cs) > maxSealedCutoffs {
+		return errors.New("a removal notice names more cutoffs than any notice can")
+	}
+	var prev []byte
+	for _, c := range cs {
+		tag, err := b64Strict.DecodeString(c.Room)
+		if err != nil || len(tag) != 32 {
+			return errors.New("a removal notice names a cutoff whose room does not read")
+		}
+		last, err := b64Strict.DecodeString(c.Last)
+		if err != nil || len(last) != 8 {
+			return errors.New("a removal notice names a cutoff that does not read")
+		}
+		if prev != nil && bytes.Compare(prev, tag) >= 0 {
+			return errors.New("a removal notice names its cutoffs out of order, or a room twice")
+		}
+		prev = tag
+	}
+	return nil
+}
+
+// NamedCutoff is the cutoff r names in room, and whether it names one there. A notice that names
+// one in a room is followed there only by a cutoff at that sequence.
+func (r Removal) NamedCutoff(room string) (int64, bool) {
+	if len(r.Cutoffs) == 0 {
+		return 0, false
+	}
+	tag, pad := cutoffSeal(r.User, r.Machine, room)
+	want := b64Strict.EncodeToString(tag[:])
+	for _, c := range r.Cutoffs {
+		if c.Room != want {
+			continue
+		}
+		v, err := b64Strict.DecodeString(c.Last)
+		if err != nil || len(v) != 8 {
+			return 0, false
+		}
+		for i := range v {
+			v[i] ^= pad[i]
+		}
+		last := int64(binary.BigEndian.Uint64(v))
+		if last < 0 {
+			return 0, false
+		}
+		return last, true
+	}
+	return 0, false
+}
+
+// takesCutoff reports whether a cutoff at last in room may follow from r: any cutoff where r names
+// none, and only the one r names where it names one.
+func (r Removal) takesCutoff(room string, last int64) bool {
+	named, ok := r.NamedCutoff(room)
+	return !ok || named == last
 }

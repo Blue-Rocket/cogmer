@@ -20,8 +20,7 @@ import (
 // for other events (D-249, each key that signs in a room counts its own sequence from 1).
 // `cogmer rekey`, run by the operator on the stopped state directory before the daemon's
 // first start, gives the machine a new key, which nothing certifies until the user's passkey
-// does (D-367, a machine restored from a copy taken while it ran is given a new key, and its old
-// key is retired with every event it signed still counting). The machine keeps its name, and
+// does (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is retired). The machine keeps its name, and
 // then waits for the user's passkey (restored.go), whose one assertion signs the custody
 // record of the new key, with the next serial of the counter the copied identity.json holds
 // (D-445, a machine's certificate is the custody record its user's passkey signs), and the

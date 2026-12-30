@@ -17,10 +17,7 @@ import (
 // posts a cutoff in a room none of the user's machines keeps the turns of, such as an enclave
 // whose turns only the removed machine held, sends that cutoff to each of the room's colleagues
 // until one machine of theirs acknowledges it, as a removal notice is sent, for no more than the
-// week of attempts a removal gets (D-444, each machine of the user that finds no cutoff following
-// from a removal notice in a room whose structure it holds posts one; D-225, a machine sends each
-// removal to every colleague it knows until each acknowledges; D-268, a record is owed to no
-// removed machine and for no more than a week of failed attempts). Without it every colleague
+// week of attempts a removal gets (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one) (D-225, a machine sends each removal to every colleague it knows until each acknowledges) (D-268, a record is owed to no removed machine and for a bounded run of failed attempts). Without it every colleague
 // would hold the removed machine's turns there back from the assistant for good (D-221, an event
 // whose removal notices the receiver lacks is withheld from the assistant until fetched).
 
@@ -257,7 +254,7 @@ func (d *Daemon) handleRoomCutoff(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	res, refused, err := d.takeStructureEvent(store, &ev)
 	if err == nil && refused == nil && res == InsertStored {
-		err = d.refreshCutoffs(store, room.RoomID)
+		err = d.cutoffStored(store, room.RoomID)
 	}
 	d.mu.Unlock()
 	if err != nil {

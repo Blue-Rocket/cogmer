@@ -26,6 +26,7 @@ func newPasskeyUser(t testing.TB, name string) *passkeyUser {
 	}
 	p := newSoftPasskey(t)
 	p.key = priv
+	registerTestPasskey(p)
 	return &passkeyUser{name: name, key: p}
 }
 
@@ -113,13 +114,13 @@ func TestThePasskeysRemovalOfAMachineTakesEffect(t *testing.T) {
 	byEve.User = u.id(t)
 	unsigned := rem
 	unsigned.Assertion = nil
-	chose := rem
-	chose.ChoseCutoffs = true
+	unread := rem
+	unread.Cutoffs = []SealedCutoff{{Room: "AA", Last: "AA"}}
 	for name, r := range map[string]Removal{
-		"a notice whose answer changed after signing":                 changed,
-		"a notice signed by another passkey":                          byEve,
-		"a notice with no assertion":                                  unsigned,
-		"a notice that says cutoffs were chosen and names no machine": chose,
+		"a notice whose answer changed after signing": changed,
+		"a notice signed by another passkey":          byEve,
+		"a notice with no assertion":                  unsigned,
+		"a notice whose sealed cutoffs do not read":   unread,
 	} {
 		if err := r.Verify(); err == nil {
 			t.Errorf("%s verified", name)
@@ -127,11 +128,14 @@ func TestThePasskeysRemovalOfAMachineTakesEffect(t *testing.T) {
 	}
 }
 
-// A retirement leaves every event of the key it retires counting and refuses the key for a live
-// act, and counts only when signed through a restore record (D-367, a machine restored from a
-// copy taken while it ran is given a new key, and its old key is retired with every event it
-// signed still counting; D-397). A removal beside it limits the machine as it would alone.
-func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *testing.T) {
+// A retirement leaves the events of the key it retires counting until a cutoff following from it
+// counts, then counts them up to the highest such cutoff, so that an event the old key signs past
+// what any machine of the user's held never counts, refuses the key for a live act, and counts only
+// when signed through a restore record (D-397, a first run's records are signed by one
+// passkey assertion; D-367, a machine restored from a copy taken while it ran is
+// given a new key, and its old key is retired). A removal beside it limits the machine as it would
+// alone.
+func TestARetirementBoundsTheOldKeyAtTheHighestCutoffAndCountsOnlyThroughARestore(t *testing.T) {
 	u := newPasskeyUser(t, "ret")
 	m := stateKeyFrom("ret/old")
 	chain := u.chain(t, m, "server")
@@ -139,11 +143,63 @@ func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *test
 	rs := RecordSet{Custody: []MachineCustody{*chain.Custody}, Removals: []Removal{ret}}
 	s := Resolve(u.id(t), rs)
 	if ms := s.Machines[m.id]; ms == nil || !ms.Removed || !ms.Retired || !s.Counts(m.id, m.id, "r", 99) {
-		t.Fatalf("a retired key's events do not all count: %+v", ms)
+		t.Fatalf("a retired key's events do not count before any cutoff of its retirement: %+v", ms)
 	}
 	if _, err := s.Check(chain, m.id); err == nil {
 		t.Fatal("a retired key's live act was accepted")
 	}
+
+	// Two of the user's machines post the retirement's cutoffs, one from a copy that holds fewer
+	// of the old key's turns. The higher counts, and nothing past it does.
+	restored, laptop := stateKeyFrom("ret/new"), stateKeyFrom("ret/laptop")
+	rs.Custody = append(rs.Custody, *u.chain(t, restored, "server").Custody, *u.chain(t, laptop, "laptop").Custody)
+	s = Resolve(u.id(t), rs)
+	retH := ret.Hash()
+	s.Cutoffs = []RoomCutoff{
+		{Room: "r", Machine: m.id, Notice: retH, Last: 3, Poster: restored.id, PosterSeq: 1},
+		{Room: "r", Machine: m.id, Notice: retH, Last: 5, Poster: laptop.id, PosterSeq: 1},
+	}
+	for seq, want := range map[int64]bool{1: true, 4: true, 5: true, 6: false, 99: false} {
+		if got := s.Counts(m.id, m.id, "r", seq); got != want {
+			t.Errorf("the retired key's event %d counts: %v, want %v", seq, got, want)
+		}
+	}
+	if !s.PastCutoff(m.id, "r", 99) {
+		t.Error("an event the retired key signed past every cutoff is not past its cutoff")
+	}
+	if !s.Counts(m.id, m.id, "other", 99) {
+		t.Error("a cutoff in one room bounds the retired key in another")
+	}
+	// A cutoff the old key posts for another removed machine counts for nothing while no cutoff of
+	// its own retirement counts in the room, and counts within its bound once one does.
+	other := stateKeyFrom("ret/other")
+	rs.Custody = append(rs.Custody, *u.chain(t, other, "desk").Custody)
+	gone := u.remove(t, other.id)
+	rs.Removals = append(rs.Removals, gone)
+	byOld := RoomCutoff{Room: "q", Machine: other.id, Notice: gone.Hash(), Last: 0, Poster: m.id, PosterSeq: 2}
+	s = Resolve(u.id(t), rs)
+	s.Cutoffs = []RoomCutoff{byOld}
+	if s.keyStanding(other.id, "q", 1) != keyAwaitingCutoff || s.hasCutoff("q", gone.Hash()) {
+		t.Error("a cutoff the retired key posted with no bound of its own counted")
+	}
+	s.Cutoffs = append(s.Cutoffs, RoomCutoff{Room: "q", Machine: m.id, Notice: retH, Last: 3, Poster: laptop.id, PosterSeq: 1})
+	if !s.PastCutoff(other.id, "q", 1) || !s.hasCutoff("q", gone.Hash()) {
+		t.Error("a cutoff the retired key posted within its bound does not count")
+	}
+	rs.Removals = rs.Removals[:len(rs.Removals)-1]
+	rs.Custody = rs.Custody[:len(rs.Custody)-1]
+	s = Resolve(u.id(t), rs)
+	s.Cutoffs = []RoomCutoff{
+		{Room: "r", Machine: m.id, Notice: retH, Last: 3, Poster: restored.id, PosterSeq: 1},
+		{Room: "r", Machine: m.id, Notice: retH, Last: 5, Poster: laptop.id, PosterSeq: 1},
+	}
+
+	// A cutoff of the retirement that the old key posts itself counts for nothing.
+	s.Cutoffs = append(s.Cutoffs, RoomCutoff{Room: "r", Machine: m.id, Notice: retH, Last: 1000, Poster: m.id, PosterSeq: 2})
+	if s.Counts(m.id, m.id, "r", 99) {
+		t.Error("the retired key raised its own bound")
+	}
+
 	rs.Removals = append(rs.Removals, u.remove(t, m.id))
 	if s := Resolve(u.id(t), rs); s.Machines[m.id].Retired || s.Counts(m.id, m.id, "r", 1) {
 		t.Fatal("a removal beside a retirement left the machine's events counting")
@@ -184,7 +240,7 @@ func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *test
 			t.Errorf("%s has a shape", name)
 		}
 	}
-	if _, err := NewChosenRemoval(u.id(t), m.id, false, "", next, 2); err != nil {
+	if _, err := NewNamedRemoval(u.id(t), m.id, false, nil, next, 2); err != nil {
 		t.Errorf("a removal naming another machine as the next default: %v", err)
 	}
 }
@@ -275,20 +331,27 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if _, _, err := UserKey(user); err != nil {
 		t.Fatalf("the fixed user does not read: %v", err)
 	}
-	r13, err := NewRemoval(user, shared, true)
+	r21, err := NewRemoval(user, shared, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	chose := Removal{Scheme: removalScheme, User: user, Machine: shared, ChoseCutoffs: true, ServedBy: shared}
+	named := Removal{Scheme: removalScheme, User: user, Machine: shared, Cutoffs: []SealedCutoff{
+		{Room: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", Last: "AAECAwQFBgc"}}}
 	retire, err := NewRetirement(user, shared)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := NewChosenRemoval(user, shared, false, "", "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 7)
+	next, err := NewNamedRemoval(user, shared, false, nil, "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string][32]byte{"r13": r13.Hash(), "r13chose": chose.Hash(), "r13retire": retire.Hash(), "r13next": next.Hash()} {
+	invite := LinkInvite{Scheme: linkInviteScheme, User: user, Room: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", RoomName: "misty-canyon",
+		Invitation: "aW52aXRhdGlvbi12YWx1ZQ", At: 1767000000, Label: "Ben", Theirs: true, FromPage: true, Salt: "c2FsdA"}
+	if got, want := invite.shownDigest(), "zwZ_nkO3JW4L1jQ1Sx9AfaT6C3HeGOX5qnif-klXmkE"; got != want {
+		t.Errorf("what the signing page shows beside an invitation digests to %s, want %s", got, want)
+	}
+	invite.Shown = invite.shownDigest()
+	for name, got := range map[string][32]byte{"r21": r21.Hash(), "r21named": named.Hash(), "r21retire": retire.Hash(), "r21next": next.Hash(), "l24": invite.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -296,10 +359,11 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"r13":       "23398e69c71a6160e6cdb79088c4c286afbb0977f5c8ffd083aa6183bb87f244",
-	"r13chose":  "b5fb6891fcd414c6cb61bb3e0946d731420169285f822f4ef50f88f3212bb439",
-	"r13retire": "b532ec876c00c23b2dccc7a8fce97af156e771301a1c8b73414b082dbc026f7c",
-	"r13next":   "30e66a8a6eac29558e9396a92526fa92810b835e77a23e4a8846a9f007d34c93",
+	"r21":       "c81b3c02009b423da74383806c8ca6c1edff87f64b75a39b4478bd8a1c0cc6a0",
+	"r21named":  "c9339cff8970d685ed5ecf60b34b7378f8b41816be799755d498b3813184dd33",
+	"r21retire": "c8622254a13cdfa2c9f9217cebc539e062a7eccec3717c69632aba5aeda47905",
+	"r21next":   "6a7dd140537b155a1f2db158132eef9ee0d200085d6e1acba125169537865d27",
+	"l24":       "e9905d1dc5f3c272a32ad3f0847a3530851c0defeb3ea6a825f1c9b10dfe953b",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to

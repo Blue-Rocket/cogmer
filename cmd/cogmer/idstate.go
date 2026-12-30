@@ -49,10 +49,9 @@ type MachineState struct {
 	// serial, then to the lowest hash).
 	Custody MachineCustody
 	Removed bool
-	// Retired is set for a removed machine whose every removal is a retirement, so that
-	// every event it signed counts (D-367, a machine restored from a copy taken while it ran
-	// is given a new key, and its old key is retired with every event it signed still
-	// counting).
+	// Retired is set for a removed machine whose every removal is a retirement, whose events
+	// count up to the retirement's cutoffs (D-367, a machine restored from a copy taken while it
+	// ran is given a new key, and its old key is retired).
 	Retired bool
 }
 
@@ -99,9 +98,9 @@ type RoomCutoff struct {
 type keyStanding int
 
 const (
-	// keyCounts is an event of a key no notice removes, of a key only retirements remove, or of
-	// a removed key at or before every cutoff that counts, once each notice that removes it has
-	// a cutoff in the room.
+	// keyCounts is an event of a key no notice removes, or of a removed key at or before every
+	// cutoff that counts, once each notice that removes it and is not a retirement has a cutoff in
+	// the room.
 	keyCounts keyStanding = iota
 	// keyAwaitingCutoff is an event of a removed key at or before every cutoff that counts in
 	// the room while some notice that removes the key has none there, which is held from every
@@ -114,15 +113,14 @@ const (
 )
 
 // keyStanding is how the event with this sequence in room, signed by key, stands. Of the cutoffs
-// for key in room, each of which follows from a notice that removes key and is not a retirement,
-// the lowest applies, and a cutoff counts as any event does: when its poster, one of the user's
-// machines, counts at the cutoff's own sequence, so that a cutoff posted before its poster's
-// later removal still counts and one posted after it counts only within the poster's own cutoff
-// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post;
-// D-444, each machine of the user that finds no cutoff following from a removal notice in a room
-// whose structure it holds posts one). A retirement holds nothing back (D-367, a machine restored
-// from a copy taken while it ran is given a new key, and its old key is retired with every event
-// it signed still counting).
+// for key in room that follow from a notice removing key that is not a retirement, which where the
+// notice names a cutoff in the room is that cutoff alone, the lowest applies, and a cutoff counts as any event does: when its poster, one of the user's machines,
+// counts at the cutoff's own sequence, so that a cutoff posted before its poster's later removal
+// still counts and one posted after it counts only within the poster's own cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one). Of the cutoffs that follow from a retirement, which each of the user's machines posts
+// at the last of the old key's events it holds, the highest that counts applies, so that a turn the
+// old key wrote counts once any machine of the user's holds it, and no event the old key signs
+// later counts (D-367, a machine restored from a copy taken while it ran is given a new key, and
+// its old key is retired). A retirement holds nothing back while it has no cutoff.
 func (s *UserState) keyStanding(key, room string, sequence int64) keyStanding {
 	return s.standingOf(key, room, sequence, map[string]bool{})
 }
@@ -132,29 +130,48 @@ func (s *UserState) keyStanding(key, room string, sequence int64) keyStanding {
 // counts for nothing.
 func (s *UserState) standingOf(key, room string, sequence int64, deciding map[string]bool) keyStanding {
 	var notices [][32]byte
+	retired := false
 	for h, r := range s.Removals {
-		if r.Machine == key && !r.Retires() {
+		if r.Machine != key {
+			continue
+		}
+		if r.Retires() {
+			retired = true
+		} else {
 			notices = append(notices, h)
 		}
 	}
-	if len(notices) == 0 {
+	if len(notices) == 0 && !retired {
 		return keyCounts
 	}
 	deciding[key] = true
 	defer delete(deciding, key)
 	covered := map[[32]byte]bool{}
 	lowest, found := int64(0), false
+	highest, bounded := int64(0), false
 	for _, c := range s.Cutoffs {
 		if c.Room != room || c.Machine != key {
 			continue
 		}
-		if r, ok := s.Removals[c.Notice]; !ok || r.Machine != key || r.Retires() {
+		r, ok := s.Removals[c.Notice]
+		if !ok || r.Machine != key {
+			continue
+		}
+		// Where the notice names a cutoff, only that cutoff follows from it, whoever posts another
+		// (D-220).
+		if !r.Retires() && !r.takesCutoff(room, c.Last) {
 			continue
 		}
 		if _, ok := s.Machines[c.Poster]; !ok || deciding[c.Poster] {
 			continue
 		}
-		if s.standingOf(c.Poster, room, c.PosterSeq, deciding) != keyCounts {
+		if s.standingOf(c.Poster, room, c.PosterSeq, deciding) != keyCounts || s.unboundedRetired(c.Poster, room, deciding) {
+			continue
+		}
+		if r.Retires() {
+			if !bounded || c.Last > highest {
+				highest, bounded = c.Last, true
+			}
 			continue
 		}
 		covered[c.Notice] = true
@@ -162,7 +179,7 @@ func (s *UserState) standingOf(key, room string, sequence int64, deciding map[st
 			lowest, found = c.Last, true
 		}
 	}
-	if found && sequence > lowest {
+	if (found && sequence > lowest) || (bounded && sequence > highest) {
 		return keyPastCutoff
 	}
 	for _, h := range notices {
@@ -173,8 +190,44 @@ func (s *UserState) standingOf(key, room string, sequence int64, deciding map[st
 	return keyCounts
 }
 
+// unboundedRetired reports whether key is retired and no cutoff following from its retirement counts
+// in room yet. Such a key's events count, but a cutoff it posts counts for nothing, since whoever
+// else holds the old key could otherwise mark another removed machine's events, or stop the user's
+// machines posting a cutoff of their own for it (D-367, a machine restored from a copy taken while
+// it ran is given a new key, and its old key is retired).
+func (s *UserState) unboundedRetired(key, room string, deciding map[string]bool) bool {
+	retired := false
+	for _, r := range s.Removals {
+		if r.Machine == key && r.Retires() {
+			retired = true
+			break
+		}
+	}
+	if !retired {
+		return false
+	}
+	deciding[key] = true
+	defer delete(deciding, key)
+	for _, c := range s.Cutoffs {
+		if c.Room != room || c.Machine != key {
+			continue
+		}
+		if r, ok := s.Removals[c.Notice]; !ok || r.Machine != key || !r.Retires() {
+			continue
+		}
+		if _, ok := s.Machines[c.Poster]; !ok || deciding[c.Poster] {
+			continue
+		}
+		if s.standingOf(c.Poster, room, c.PosterSeq, deciding) == keyCounts && !s.unboundedRetired(c.Poster, room, deciding) {
+			return false
+		}
+	}
+	return true
+}
+
 // PastCutoff reports whether the event with this sequence in room, signed by key, is past a
-// cutoff that counts, which no later record can make count. An event that is not is stored, and
+// cutoff that counts, which no later record can make count unless it is a retirement's, whose
+// bound a higher cutoff that counts moves later (D-367). An event that is not is stored, and
 // one awaiting a cutoff is shown and held from every assistant until the cutoff arrives (D-221).
 func (s *UserState) PastCutoff(key, room string, sequence int64) bool {
 	return s.keyStanding(key, room, sequence) == keyPastCutoff
@@ -281,11 +334,10 @@ func assertionOrder(a *Assertion) string {
 	return a.AuthenticatorData + "." + a.ClientDataJSON + "." + a.Signature
 }
 
-// onlyRetired reports whether every removal of machine is a retirement, so that every
-// event it signed counts (D-367, a machine restored from a copy taken while it ran is
-// given a new key, and its old key is retired with every event it signed still
-// counting). A removal beside a retirement limits the machine as it would alone, since a
-// cutoff only moves earlier (D-220, a removal is a notice, and each room's cutoff is an event
+// onlyRetired reports whether every removal of machine is a retirement, whose events count up
+// to the retirement's cutoffs (D-367, a machine restored from a copy taken while it ran is given
+// a new key, and its old key is retired). A removal beside a retirement limits the machine as it
+// would alone, since a cutoff only moves earlier (D-220, a removal is a notice, and each room's cutoff is an event
 // the user's machines post).
 func onlyRetired(machine string, removals map[[32]byte]Removal) bool {
 	found := false

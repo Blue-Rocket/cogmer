@@ -179,7 +179,7 @@ func TestAnAnswerCapturedAfterThePauseIsNotSent(t *testing.T) {
 }
 
 // The commands that pause and resume are commands, so neither their prompts nor what the model
-// says about them reaches the room (D-209, a command typed in a session is no turn of the room).
+// says about them reaches the room (D-209, a command in a session is no turn of the room).
 func TestThePauseAndResumeCommandsOwnTurnsAreNeverSent(t *testing.T) {
 	r := newPauseRig(t)
 	r.prompt("c1", "/cogmer:room-pause")
@@ -372,6 +372,7 @@ func TestTheRepliesOfCreateJoinAndLeaveOfferPauseBeforeLeave(t *testing.T) {
 	bin := buildVersion(t, dir, testBuildVersion)
 	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(sid string, args ...string) string {
+		typedFor(t, env, sid, args...)
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(append([]string{}, env...), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID="+sid)
 		out, _ := cmd.CombinedOutput()
@@ -558,6 +559,7 @@ func TestCreateAndJoinSayHowToStopForTheDayAndAnEarlyJoinSaysToWait(t *testing.T
 	home := filepath.Join(dir, "home")
 	env := userDaemonProcess(t, bin, dir, home)
 	run := func(sid string, args ...string) string {
+		typedFor(t, env, sid, args...)
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(append([]string{}, env...), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID="+sid)
 		out, _ := cmd.CombinedOutput()

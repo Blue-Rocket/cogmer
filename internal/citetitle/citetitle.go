@@ -31,9 +31,11 @@ var (
 	citation    = regexp.MustCompile(`\bD-\d{3}\b`)
 	// The few words after a citation, "D-054 (verification gates synchronization)",
 	// or after the citation and a comma inside parentheses, "(D-054, verification gates
-	// synchronization)".
+	// synchronization)", which end at the parenthesis or at a semicolon that opens the
+	// next citation in it, "(D-054, verification gates synchronization; D-219, a user is a
+	// master key)".
 	glossAfter = regexp.MustCompile(`^ \(([^()]*)\)`)
-	glossComma = regexp.MustCompile(`^, ([^()]*)\)`)
+	glossComma = regexp.MustCompile(`^, ([^();]*)[);]`)
 	titleWord  = regexp.MustCompile(`[a-z0-9]+(?:['-][a-z0-9]+)*`)
 	// A line break with the comment marker that opens the next line, so that a
 	// citation wrapped across a comment's lines reads as one.
@@ -146,7 +148,7 @@ func Find(src string, spans []Span) []Citation {
 			var g []int
 			if m := glossAfter.FindStringSubmatchIndex(rest); m != nil {
 				g = m[2:4]
-			} else if m := glossComma.FindStringSubmatchIndex(rest); m != nil && at[0] > 0 && joined[at[0]-1] == '(' {
+			} else if m := glossComma.FindStringSubmatchIndex(rest); m != nil && opensParenthesis(joined[:at[0]]) {
 				g = m[2:4]
 			}
 			if g != nil {
@@ -164,6 +166,15 @@ func Find(src string, spans []Span) []Citation {
 		}
 	}
 	return found
+}
+
+// opensParenthesis reports whether a citation that follows before is the first thing in a
+// parenthesis, or follows a semicolon inside one, where the few words follow a comma.
+func opensParenthesis(before string) bool {
+	if strings.HasSuffix(before, "(") {
+		return true
+	}
+	return strings.HasSuffix(before, "; ") && strings.LastIndex(before, "(") > strings.LastIndex(before, ")")
 }
 
 // join replaces each line break, with the comment marker opening the next line,

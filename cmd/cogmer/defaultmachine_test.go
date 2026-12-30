@@ -89,8 +89,7 @@ func TestAMachineHoldingNoDesignationTakesItselfAtCounterZeroWhichAnyRecordedDes
 
 // Two of the user's machines designating defaults before either hears of the other's write the
 // same counter, and every machine settles on the designation with the lower hash once it holds
-// both (D-228, of two changes to one entry the one with the higher counter wins, then the one with
-// the lower hash).
+// both (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines).
 func TestTwoDesignationsMadeAtOnceSettleOnTheLowerHashEverywhere(t *testing.T) {
 	a, b := twoMachines(t)
 	user := a.d.id.User

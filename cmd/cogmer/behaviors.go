@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -385,7 +386,7 @@ var Behaviors = []Behavior{
 	{
 		ID:       "B35",
 		Title:    "Claude Code offers the skills in a plugin's skills/ folder and in no other folder of the plugin",
-		Reliance: "If this changes so that a skill in another folder of the plugin is offered, the Codex skill in plugin/codex-skills reaches a Claude Code session's model as a route to every command, which D-119 keeps closed, and the model can run a command nobody asked for, including one that binds a session to a room or admits a colleague. It fails silently, since nothing in a session says a skill was offered. If skills/ stops being loaded, nothing breaks.",
+		Reliance: "If this changes so that a skill in another folder of the plugin is offered, the Codex skill in plugin/codex-skills reaches a Claude Code session's model beside the cogmer skill in skills/, with instructions for Codex's sandbox that do not hold there, and its description costs every session context (D-477, the model may run any cogmer command, and cogmer decides whether each act happens). It fails silently, since nothing in a session says a skill was offered. If skills/ stops being loaded, a Claude Code user's assistant cannot run a command when asked in words, and typed commands still work.",
 		Tier:     TierSession,
 		Check: func(p *Probe) error {
 			var seen, hidden bool
@@ -394,10 +395,10 @@ var Behaviors = []Behavior{
 				hidden = hidden || strings.HasSuffix(s, ":hidden")
 			}
 			if hidden {
-				return fmt.Errorf("Claude Code offered a skill from a folder of a plugin other than skills/ (%v), so the Codex skill in plugin/codex-skills would be a route to the commands for its model; move it somewhere Claude Code does not read (D-119)", p.PluginSkills)
+				return fmt.Errorf("Claude Code offered a skill from a folder of a plugin other than skills/ (%v), so the Codex skill in plugin/codex-skills would reach Claude Code sessions beside the cogmer skill; move it somewhere Claude Code does not read", p.PluginSkills)
 			}
 			if !seen {
-				return fmt.Errorf("Claude Code offered no skill from a plugin's skills/ folder either (%v), so this check saw nothing", p.PluginSkills)
+				return fmt.Errorf("Claude Code offered no skill from a plugin's skills/ folder either (%v), so the cogmer skill in plugin/skills would not reach a Claude Code session", p.PluginSkills)
 			}
 			return nil
 		},
@@ -443,6 +444,68 @@ var Behaviors = []Behavior{
 				return nil
 			}
 			return fmt.Errorf("CLAUDE_CODE_REMOTE_SESSION_ID is %.40q, which is not cse_ followed by letters and digits, so the task's address cannot be made from it and the task's page gives no link back to the task", id)
+		},
+	},
+	{
+		ID:       "B42",
+		Title:    "A submitted prompt's transcript record carries its text as given and a source naming how it was submitted, and the context a hook adds is in no such record",
+		Reliance: "If this changes, cogmer cannot read the message the user last submitted, so it refuses every act on the user's own sharing or names that the user asks for in words, and the user sees each go to their page instead: that is loud and loses nothing. If a hook's context or a plugin's text starts arriving in a record that carries such a source, text a colleague wrote could name an act the user never asked for, and that fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).",
+		Tier:     TierSession,
+		Check: func(p *Probe) error {
+			msgs := p.userMessages()
+			var matched int
+			for _, m := range msgs {
+				if strings.Contains(m.Text, p.Sentinel) {
+					return fmt.Errorf("a record cogmer reads as the user's message holds the hook's context (%.60q), so text a colleague wrote could pass as the user's", m.Text)
+				}
+				if m.Text == probePrompt {
+					matched++
+				}
+			}
+			if matched != 1 {
+				return fmt.Errorf("the probe's prompt is in %d records cogmer reads as the user's message, want 1; the record's source or text changed, so the message check reads no message (records read: %d)", matched, len(msgs))
+			}
+			return nil
+		},
+	},
+	{
+		ID:       "B43",
+		Title:    "A turn's prompt record is written to the transcript before the turn's first tool call",
+		Reliance: "If this changes, a cogmer command the model runs in a turn reads the user's previous message instead of the one it answers, and an act the user asked for is refused and sent to their page, or an act an earlier message asked for passes again on that message once it is no longer spent (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).",
+		Tier:     TierSession,
+		Check: func(p *Probe) error {
+			prompt, tool := -1, -1
+			for i, r := range p.rawTranscript {
+				raw, _ := json.Marshal(r)
+				if m, ok := claudeMessageOf(raw); ok && m.Text == probePrompt && prompt < 0 {
+					prompt = i
+				}
+				if r["type"] == "assistant" && tool < 0 && strings.Contains(string(raw), `"tool_use"`) {
+					tool = i
+				}
+			}
+			if prompt < 0 || tool < 0 {
+				return fmt.Errorf("the transcript holds the prompt record at %d and the first tool call at %d; the probe did not record both", prompt, tool)
+			}
+			if prompt > tool {
+				return fmt.Errorf("the prompt record comes after the turn's first tool call (%d > %d), so a command the model runs reads an earlier message", prompt, tool)
+			}
+			return nil
+		},
+	},
+	{
+		ID:       "B45",
+		Title:    "A typed command reaches UserPromptSubmit before the command's shell lines run",
+		Reliance: "If this changes, a command the user typed runs before the daemon hears that the session typed it, and the host has not written the turn to its record yet either, so the command finds no message of the user's and every act the user types goes to their page instead. It is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).",
+		Tier:     TierSession,
+		Check: func(p *Probe) error {
+			if p.ControlLineOutput == "" {
+				return fmt.Errorf("the control command ran no turn, so the order of its hook and its line is unknown")
+			}
+			if !p.HookBeforeLine {
+				return fmt.Errorf("the control command's shell line ran before its prompt hook recorded the prompt, so a typed command cannot rest on what the daemon heard from the hook")
+			}
+			return nil
 		},
 	},
 	{
@@ -515,4 +578,17 @@ func MarkdownReport() string {
 		fmt.Fprintf(&b, "### %s: %s\n\n%s\n\n", bh.ID, bh.Title, bh.Reliance)
 	}
 	return b.String()
+}
+
+// userMessages are the records of the probe's transcript that the message check reads as messages
+// the user submitted (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+func (p *Probe) userMessages() []userMessage {
+	var out []userMessage
+	for _, r := range p.rawTranscript {
+		raw, _ := json.Marshal(r)
+		if m, ok := claudeMessageOf(raw); ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }

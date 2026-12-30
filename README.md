@@ -222,8 +222,11 @@ Make a room, and in a session in the room name the colleague you want to invite:
 /cogmer:room-invite Ben
 ```
 
-It prints a link to `sign.cogmer.ai/i`, which your computer's cogmer page and the room's page also
-make from the name you type there. Send it to Ben yourself, in a chat or email you already
+It opens a page where one tap of your passkey makes a link to `sign.cogmer.ai/i`, which your
+computer's cogmer page and the room's page also make, with the same one tap, from the name you type
+there. The link shows where you asked for it: on the page where you pressed the button, or, for the
+command, on the page where you tap. The link carries that tap's approval of the room, so Ben's reply can only add Ben to that
+room. Send it to Ben yourself, in a chat or email you already
 share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
 page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
 opens the same page, or prints its address in a cloud session, and confirms nothing by itself. When

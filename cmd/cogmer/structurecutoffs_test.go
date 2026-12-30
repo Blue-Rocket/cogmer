@@ -7,11 +7,8 @@ import (
 )
 
 // A machine that holds a room only for its structure posts a removed machine's cutoff there, from
-// the turns it holds as outlines, and sends no nudge for it; a notice whose user chose cutoffs is
-// left to the page's machine in every room whose structure that machine holds (D-444, each machine
-// of the user that finds no cutoff following from a removal notice in a room whose structure it
-// holds posts one; D-442, every non-cloud machine of a user holds the structure of the user's
-// ordinary rooms).
+// the turns it holds as outlines, and sends no nudge for it; a notice that names a room's cutoff has
+// that cutoff posted there by whichever of the user's machines holds the room (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one) (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms).
 
 // structureOnThird is three machines of one user: a, which founded the room; b, whose session
 // joined it and wrote say there, and which a test removes; and c, which holds the room only for its
@@ -106,11 +103,11 @@ func TestAStructureOnlyMachinePostsTheLastOutlinedTurnForAMachineInTheUsersHands
 }
 
 // A user who chooses a cutoff on the page of a machine that holds a room only for its structure,
-// where the page lists the removed machine's turns by their time, has that machine post it, and the
-// machine that holds the room's turns posts none, though no session joined the room on the page's
-// machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines
-// post).
-func TestCutoffsTheUserChoseAreLeftToThePagesMachineInEveryOrdinaryRoomWhetherOrNotASessionJoinedItThere(t *testing.T) {
+// where the page lists the removed machine's turns by their time, has the notice name it, and the
+// machine that holds the room's turns posts that cutoff rather than the last turn it holds, though no
+// session joined the room on the page's machine (D-220, a removal is a notice, and each room's cutoff
+// is an event the user's machines post).
+func TestCutoffsTheUserChoseOnAStructureHoldersPageAreTheOnesTheMachineHoldingTheTurnsPosts(t *testing.T) {
 	a, b, c, p, room := structureOnThird(t, "DESK ONE", "DESK TWO")
 	last := lastHeld(t, a, room, b.d.id.PeerID)
 
@@ -139,12 +136,15 @@ func TestCutoffsTheUserChoseAreLeftToThePagesMachineInEveryOrdinaryRoomWhetherOr
 	}
 
 	notice := giveNotice(t, c, a)
-	if !notice.ChoseCutoffs || notice.ServedBy != c.d.id.PeerID {
-		t.Fatalf("the notice says %+v", notice)
+	if named, ok := notice.NamedCutoff(room.RoomID); !ok || named != chosen {
+		t.Fatalf("the notice names %d, %v, not the chosen cutoff %d", named, ok, chosen)
 	}
 	a.use(t)
-	if n := a.d.postCutoffs(); n != 0 {
-		t.Fatalf("the machine that holds the turns posted %d cutoffs for a notice whose user chose them on the structure holder's page", n)
+	if n := a.d.postCutoffs(); n != 1 {
+		t.Fatalf("the machine that holds the turns posted %d cutoffs, not the one the notice names", n)
+	}
+	if cs := heldCutoffs(t, a, room); len(cs) != 1 || cs[0].Last != chosen {
+		t.Fatalf("the machine that holds the turns posted %+v, not the named cutoff %d", cs, chosen)
 	}
 	pullOn(t, a, c.addr)
 	st := a.d.members.UserState(a.d.id.User, nil)
@@ -153,11 +153,11 @@ func TestCutoffsTheUserChoseAreLeftToThePagesMachineInEveryOrdinaryRoomWhetherOr
 	}
 }
 
-// Under a notice whose user chose cutoffs on the page of a machine an enclave does not admit, the
-// user's other machines post the automatic cutoff in the enclave, whose structure the page's machine
-// does not hold, and none in an ordinary room, whose structure it does (D-374, an enclave is a room
-// type fixed at creation, which admits only machines on computers their users control or hosted by
-// operators it allows).
+// Under a notice made on the page of a machine an enclave does not admit, which names the cutoffs of
+// the rooms whose structure that machine holds, the user's other machines post the automatic cutoff
+// in the enclave, which the notice names none for, and the named one in the ordinary room (D-374, an
+// enclave is a room type fixed at creation, which admits only machines on computers their users
+// control or hosted by operators it allows).
 func TestAnEnclaveThatDoesNotAdmitThePagesMachineGetsTheAutomaticCutoff(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	ordinary := foundAndSay(t, a, "ORDINARY")
@@ -176,47 +176,52 @@ func TestAnEnclaveThatDoesNotAdmitThePagesMachineGetsTheAutomaticCutoff(t *testi
 		}
 	}
 
-	// A hosted machine of the user's, which no enclave without custodians admits, served the page.
+	// A hosted machine of the user's, which no enclave without custodians admits, served the page and
+	// named the ordinary room's cutoff alone.
 	u := &passkeyUser{key: p}
-	hosted := stateKeyFrom("structure-cutoffs/hosted")
-	custody := signedTestCustody(t, p, NewCustody(u.id(t), hosted.id, "hosted", 1, CustodyHosted), hosted.priv)
-	raw, _ := json.Marshal(custody)
-	if _, _, err := b.d.members.PutIdentityRecord(RecordCustody, u.id(t), raw); err != nil {
-		t.Fatal(err)
-	}
 	b.use(t)
-	if !b.d.holdsStructure(hosted.id, ordinary.RoomID) {
-		t.Fatal("the hosted machine does not count for the user, so this test shows nothing")
-	}
-	putNotice(t, b, u.removeChosen(t, a.d.id.PeerID, false, hosted.id))
+	putNotice(t, b, u.removeNamed(t, a.d.id.PeerID, false, map[string]int64{ordinary.RoomID: 1}))
 
 	b.use(t)
-	if n := b.d.postCutoffs(); n != 1 {
-		t.Fatalf("the second machine posted %d cutoffs, not one in the enclave", n)
+	if n := b.d.postCutoffs(); n != 2 {
+		t.Fatalf("the second machine posted %d cutoffs, not one in each room", n)
 	}
 	cs := heldCutoffs(t, b, enclave)
 	if want := lastHeld(t, b, enclave, a.d.id.PeerID); len(cs) != 1 || cs[0].Last != want || cs[0].Poster != b.d.id.PeerID {
 		t.Errorf("the enclave holds %+v, not the automatic cutoff at %d", cs, want)
 	}
-	if cs := heldCutoffs(t, b, ordinary); len(cs) != 0 {
-		t.Errorf("the ordinary room, whose structure the page's machine holds, holds %+v", cs)
+	if cs := heldCutoffs(t, b, ordinary); len(cs) != 1 || cs[0].Last != 1 {
+		t.Errorf("the ordinary room holds %+v, not the named cutoff", cs)
 	}
 }
 
-// A retirement of a restored machine's old key gets no cutoff from a machine that holds a room only
-// for its structure, and a removal of that key does (D-367, a machine restored from a copy taken
-// while it ran is given a new key, and its old key is retired with every event it signed still
-// counting).
-func TestARetirementGetsNoCutoffFromAStructureOnlyMachine(t *testing.T) {
-	_, b, c, p, room := structureOnThird(t, "DESK ONE")
+// A retirement of a restored machine's old key gets a cutoff from a machine that holds a room only
+// for its structure once that machine has exchanged the room with a peer, at the last of the old
+// key's turns it holds as outlines, and only one; a removal of that key then gets its own (D-367, a
+// machine restored from a copy taken while it ran is given a new key, and its old key is retired).
+func TestARetirementGetsACutoffFromAStructureOnlyMachineOnceItExchangedTheRoom(t *testing.T) {
+	a, b, c, p, room := structureOnThird(t, "DESK ONE")
 	u := &passkeyUser{key: p}
 	putNotice(t, c, u.retire(t, b.d.id.PeerID))
 	c.use(t)
 	if n := c.d.postCutoffs(); n != 0 {
-		t.Fatalf("a retirement got %d cutoffs", n)
+		t.Fatalf("a retirement got %d cutoffs before the machine exchanged the room", n)
 	}
-	if cs := heldCutoffs(t, c, room); len(cs) != 0 {
-		t.Fatalf("a retirement got the cutoffs %+v", cs)
+	pullOn(t, c, a.addr)
+	if n := c.d.postCutoffs(); n != 1 {
+		t.Fatalf("a retirement got %d cutoffs once the machine exchanged the room, not one", n)
+	}
+	store, _ := c.d.storeFor(room.RoomID)
+	want, err := store.lastOf(room.RoomID, b.d.id.PeerID)
+	if err != nil || want == 0 {
+		t.Fatalf("the structure holder holds no outline of the old key's turns: %d %v", want, err)
+	}
+	if cs := heldCutoffs(t, c, room); len(cs) != 1 || cs[0].Last != want {
+		t.Fatalf("a retirement got the cutoffs %+v, want one at %d", cs, want)
+	}
+	pullOn(t, c, a.addr)
+	if n := c.d.postCutoffs(); n != 0 {
+		t.Fatalf("a retirement got %d more cutoffs from a machine that posted one", n)
 	}
 	putNotice(t, c, u.remove(t, b.d.id.PeerID))
 	c.use(t)

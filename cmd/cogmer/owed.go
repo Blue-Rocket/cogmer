@@ -36,8 +36,9 @@ var (
 // owedPushFor is how long after it was first owed a removal or a pushed cutoff counts
 // as owed here. Attempts are made only while the machine runs, so a record owed to a
 // target that never answers, such as a cloud session that has ended, would otherwise
-// keep a machine that is mostly stopped owing for much longer than D-268's week of
-// attempts.
+// keep a machine that is mostly stopped owing for much longer than the week of attempts
+// that bound a record under D-268 (a record is owed to no removed machine and for a bounded run
+// of failed attempts).
 const owedPushFor = 7 * 24 * time.Hour
 
 // owedSettle is how long a change waits before the answer is judged again, so that a
@@ -195,8 +196,7 @@ func (d *Daemon) defaultHeld(store *Store, roomID string) (map[string]int64, boo
 }
 
 // owesAnything says whether any machine lacks something this machine holds. A record
-// owed to a target that has not acknowledged it counts until D-268 (a record is owed to
-// no removed machine and for no more than a week of failed attempts) ends it, or a week
+// owed to a target that has not acknowledged it counts until D-268 (a record is owed to no removed machine and for a bounded run of failed attempts) ends it, or a week
 // after it was first owed, whichever is sooner. An event
 // counts when this machine holds and serves the next event of a signer after what
 // every machine of a user that has polled the room said it held, since one machine of

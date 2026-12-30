@@ -221,8 +221,7 @@ func TestAMachineThatLostASimultaneousDesignationDeletesAsTheOldDefaultDoes(t *t
 // When the old default's key is retired by a restore, the restored machine signs the designation
 // that named its old key again under its new key, at the same counter, so that the default stays
 // on the machine and does not move to one designated before it (D-367, a machine restored from a
-// copy taken while it ran is given a new key, and its old key is retired with every event it
-// signed still counting).
+// copy taken while it ran is given a new key, and its old key is retired).
 func TestARestoredDefaultKeepsBeingTheDefault(t *testing.T) {
 	closedAddrs(t)
 	a := newMachine(t)
@@ -459,9 +458,7 @@ func TestADeclinedHostedMachineIsStillOfferedAsTheDefault(t *testing.T) {
 
 // A colleague's machine that learned the old default as one of a room's machines stops asking it
 // for the room once the old default handed the room over, since the old default answers that it
-// holds the room only for its structure (D-103, a room's sync targets are the machines from which a
-// session has joined it and the default machine of each guest; D-442, every non-cloud machine of a
-// user holds the structure of the user's ordinary rooms).
+// holds the room only for its structure (D-103, an address belongs to a machine and is stored in one place) (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms).
 func TestAColleagueStopsPollingAnOldDefaultThatHandedTheRoomOver(t *testing.T) {
 	a, b, c, room := structureHolder(t, "FROM THE DESK")
 	user := a.d.id.User

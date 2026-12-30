@@ -3,7 +3,7 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, hostedNotes, askOrder, openedAt, confirmation, checkAcceptance } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, confirmation, checkAcceptance, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -12,7 +12,7 @@ test('the page reads the invitation and the reply a daemon made', () => {
   const inv = readLink(frag(env.COGMER_TEST_INVITATION));
   assert.equal(inv.kind, 'i');
   assert.equal(inv.roomName, env.COGMER_TEST_ROOM);
-  assert.equal(question(inv), 'Join ' + env.COGMER_TEST_ROOM + ' from ' + env.COGMER_TEST_FROM + '?');
+  assert.equal(question(inv), 'Join ' + env.COGMER_TEST_ROOM + ' from ' + (env.COGMER_TEST_NAME ? '\u201c' + env.COGMER_TEST_NAME + '\u201d' : 'a colleague') + '?');
   assert.ok(Date.now() - inv.made < 60000);
   const reply = readLink(frag(env.COGMER_TEST_REPLY));
   assert.equal(reply.kind, 'r');
@@ -24,13 +24,18 @@ test('the page reads the invitation and the reply a daemon made', () => {
 
 test('the signing page signs with a first run only the acceptance of an invitation', () => {
   const f = frag(env.COGMER_TEST_INVITATION);
-  assert.deepEqual(checkAcceptance(confirmation('i', f, '')), { scheme: 11, kind: 'i', link: f });
+  assert.deepEqual(checkAcceptance(confirmation('i', f, '')), confirmation('i', f, ''));
+  assert.equal(confirmation('i', f, '').scheme, 25);
+  assert.equal(confirmation('i', f, '').at, undefined);
   for (const [why, r] of [
     ['a reply', confirmation('r', f, '')],
     ['one with a challenge', confirmation('i', f, 'c')],
+    ['one with a time', Object.assign(confirmation('i', f, ''), { at: 1767000000 })],
     ['one signed already', Object.assign(confirmation('i', f, ''), { assertion: {} })],
     ['another scheme', Object.assign(confirmation('i', f, ''), { scheme: 8 })],
-    ['no link', confirmation('i', 'garbage', '')],
+    ['another link\u2019s hash', Object.assign(confirmation('i', f, ''), { linkHash: 'aGFzaA' })],
+    ['another sender', Object.assign(confirmation('i', f, ''), { subject: 'p256:other@example.test' })],
+    ['no link', Object.assign(confirmation('i', f, ''), { link: 'garbage' })],
   ]) {
     assert.throws(() => checkAcceptance(r), Error, why);
   }
@@ -81,4 +86,93 @@ test('an invitation from a hosted machine has its page say so before anything is
   // Only a passkey user's identifier names a domain, so a machine key with an address names no host.
   assert.throws(() => readLink(enc(Object.assign({}, p, { p: 'ed25519:abc@relay.example:443#Bob', h: 'relay.example:443' }))), Error, 'a machine key');
   assert.equal(readLink(enc(Object.assign({}, p, { h: null }))).hostedBy, '');
+});
+
+test('a confirmation names the link by its sender and its hash, as the machine computes them', () => {
+  const f = frag(env.COGMER_TEST_REPLY);
+  const r = confirmation('r', f, 'Yw', 1767000000000);
+  assert.equal(r.at, 1767000000);
+  assert.equal(r.subject, env.COGMER_TEST_REPLY_SENDER);
+  assert.equal(r.linkHash, env.COGMER_TEST_REPLY_HASH);
+  assert.equal(r.roomHash, env.COGMER_TEST_REPLY_ROOMHASH);
+  assert.equal(r.challenge, 'Yw');
+  assert.equal(question(readLink(f)).endsWith(' to ' + env.COGMER_TEST_ROOM + '?'), true);
+});
+
+test('the page signs a reply only for a challenge that commits to adding its sender to the room it names', async () => {
+  const link = readLink(frag(env.COGMER_TEST_REPLY));
+  const a = JSON.parse(env.COGMER_TEST_ADMISSION);
+  const answer = { user: a.user, challenge: a.challenge, admission: { lifts: a.lifts, nonce: a.nonce } };
+  await checkAdmission(answer, link, a.user);
+  for (const [why, bad] of [
+    ['another room', Object.assign({}, answer, { challenge: a.elsewhere })],
+    ['half the hash', Object.assign({}, answer, { challenge: a.partial })],
+    ['other lifts', Object.assign({}, answer, { admission: { lifts: [], nonce: a.nonce } })],
+    ['another user', Object.assign({}, answer, { user: 'p256:other@example.test' })],
+    ['no random value', Object.assign({}, answer, { admission: { lifts: a.lifts, nonce: '' } })],
+  ]) {
+    await assert.rejects(() => checkAdmission(bad, link, a.user), Error, why);
+  }
+  // A machine that gives no change to check yet a challenge shaped like one that commits to a change is
+  // refused, since that challenge could commit to admitting the colleague to any room; an ordinary
+  // challenge with no change, for a room whose guest list is not kept as events, is signed.
+  await assert.rejects(() => checkAdmission({ user: a.user, challenge: a.elsewhere }, link, a.user), Error, 'a commit with no change');
+  await checkAdmission({ user: a.user, challenge: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }, link, a.user);
+  // A machine that answers for a user other than the one this browser remembers is refused, whatever
+  // it commits to.
+  await assert.rejects(() => checkAdmission(answer, link, env.COGMER_TEST_OTHER), Error, 'a user the browser does not remember');
+});
+
+test('the page asks nothing of a link whose invitation the inviting user\u2019s passkey did not approve for the room it names', async () => {
+  const enc = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const dec = (f) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+  const inviter = env.COGMER_TEST_INVITER;
+  const inv = frag(env.COGMER_TEST_INVITATION), reply = frag(env.COGMER_TEST_REPLY);
+  assert.equal(await approvedInvitation(readLink(inv), readLink(inv).sender), true);
+  assert.equal(await approvedInvitation(readLink(reply), inviter), true);
+  // A reply that names one of the user's rooms under another room's name, or the same name for another
+  // room, or answers an invitation made at another time, is not the invitation the passkey approved.
+  for (const [why, change] of [
+    ['a swapped name', { n: 'another-room' }],
+    ['another room under the same name', { r: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' }],
+    ['another time', { t: dec(reply).t + 1 }],
+    ['another invitation', { i: 'b3RoZXItaW52aXRhdGlvbg' }],
+    ['another digest of what was shown', { s: 'c2hvd24' }],
+  ]) {
+    assert.equal(await approvedInvitation(readLink(enc(Object.assign(dec(reply), change))), inviter), false, why);
+    assert.equal(await approvedInvitation(readLink(enc(Object.assign(dec(inv), change))), readLink(inv).sender), false, why);
+  }
+  // A reply checked against a user other than the one whose passkey approved the invitation is refused.
+  assert.equal(await approvedInvitation(readLink(reply), env.COGMER_TEST_OTHER), false);
+  assert.equal(await approvedInvitation(readLink(reply), ''), false);
+  // A link with no approval is no link the page reads.
+  for (const key of ['a', 's', 't']) {
+    const p = dec(reply);
+    delete p[key];
+    assert.throws(() => readLink(enc(p)), Error, key);
+  }
+});
+
+test('the page hands a confirmation only to a machine of the user whose passkey signed it', async () => {
+  const signed = JSON.parse(env.COGMER_TEST_SIGNED);
+  assert.equal(await signedBy(signed, env.COGMER_TEST_INVITER), true);
+  assert.equal(await signedBy(signed, env.COGMER_TEST_OTHER), false);
+  assert.equal(await signedBy(Object.assign({}, signed, { challenge: 'b3RoZXI' }), env.COGMER_TEST_INVITER), false);
+});
+
+test('the page tells a reply to the user\u2019s own invitation that names it otherwise from a reply to none of theirs', async () => {
+  const enc = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const dec = (f) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+  const inviter = env.COGMER_TEST_INVITER, other = env.COGMER_TEST_OTHER;
+  const swapped = readLink(enc(Object.assign(dec(frag(env.COGMER_TEST_REPLY)), { n: 'another-room' })));
+  assert.equal(await approvalIsUsers(swapped, inviter), true);
+  assert.equal(await approvalIsUsers(swapped, other), false);
+  // The record a machine gives names the room the user approved only when it is the one the passkey
+  // signed, what the signing page showed beside it included.
+  const rec = JSON.parse(env.COGMER_TEST_APPROVED);
+  assert.equal(await approvedRecord(rec, swapped, inviter), true);
+  for (const [why, change] of [['another name', { roomName: 'another-room' }], ['another room', { room: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' }],
+    ['a name a colleague chose', { theirs: !rec.theirs }], ['another label', { label: 'Mallory' }], ['no salt', { salt: '' }], ['another user', { user: other }]]) {
+    assert.equal(await approvedRecord(Object.assign({}, rec, change), swapped, inviter), false, why);
+  }
 });

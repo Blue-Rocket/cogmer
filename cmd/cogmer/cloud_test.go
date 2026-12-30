@@ -133,12 +133,7 @@ func TestATaskTakesItsUsersListsFromAMachine(t *testing.T) {
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.MarkVerified(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.d.members.RecordColleague(a.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, a.d.members, a.d.id, carol)
 	c := approvedTask(t, a, "")
 	if c.d.members.IsVerified(carol) {
 		t.Fatal("the task knows carol before it fetched anything")

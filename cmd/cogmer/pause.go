@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,8 +26,7 @@ import (
 // even when its prompt was sent, because the pause is what the user asked for at that moment and
 // a sent answer cannot be taken back, while a prompt left unanswered in the room costs colleagues
 // only the reply. Resuming therefore sends from the next turn. The commands that pause and resume
-// are commands, so their own turns never reach the room at all (D-209, a command typed in a
-// session is no turn of the room).
+// are commands, so their own turns never reach the room at all (D-209, a command in a session is no turn of the room).
 
 // AlreadyPausedError is a pause of a session that is paused.
 type AlreadyPausedError struct{ Room Room }
@@ -217,6 +217,17 @@ func runResume() {
 		return
 	}
 	withMembership(func(m *Membership, _ *Identity) {
+		room, ok := m.RoomForSession(sid)
+		if !ok || !m.SessionPaused(sid) {
+			// Nothing would change, so no message is spent on it.
+			if _, err := m.ResumeSession(sid); err != nil {
+				fmt.Printf("%v.\n", err)
+			}
+			return
+		}
+		if gateWords(m, actRequest{Act: actResume, RoomID: room.RoomID}) == refused {
+			os.Exit(1)
+		}
 		room, err := m.ResumeSession(sid)
 		if err != nil {
 			fmt.Printf("%v.\n", err)
@@ -372,6 +383,60 @@ func (d *Daemon) handleSharing(pause bool) http.HandlerFunc {
 		}
 		writeJSON(w, map[string]bool{"paused": pause})
 	}
+}
+
+// handleLocalResume is the computer's own page's resume. Any program on the computer can make the
+// page's request, so the click puts the resume before the user as a card, and only their passkey
+// completes it (D-479); pausing stays one click, since it only keeps the session's turns private.
+func (d *Daemon) handleLocalResume(w http.ResponseWriter, r *http.Request) {
+	var req sharingRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		sharingRefusal(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	sid, ok := d.sessionByHandle(req.Room, req.Session)
+	if !ok {
+		sharingRefusal(w, http.StatusNotFound, "no session on this machine is in that room by that name")
+		return
+	}
+	room, _ := d.members.RoomForSession(sid)
+	id := d.putAct(actRequest{Act: actResume, Session: sid, RoomID: room.RoomID, Asked: true, FromPage: true,
+		SessionShown: d.sessionShown(room.RoomID, sid)})
+	writeJSON(w, map[string]string{"card": id})
+}
+
+// sessionShown names session sid of room roomID as the room's page does: this machine and the start of
+// the last prompt the session shared there.
+func (d *Daemon) sessionShown(roomID, sid string) string {
+	shown := "your session on " + d.thisMachineName()
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return shown
+	}
+	evs, err := store.ListRoom(roomID)
+	if err != nil {
+		return shown
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if e := evs[i]; e.EventType == EventUserPrompt && e.OriginSessionID == sid {
+			return shown + " that last shared \u201c" + promptStart(e.Content) + "\u201d"
+		}
+	}
+	return shown + " that has shared no turn yet"
+}
+
+// resumeFromPage resumes session sid once the user's passkey approved the card a click on the page
+// made, as the click itself does on a page the passkey signed in.
+func (d *Daemon) resumeFromPage(sid string) (string, error) {
+	was := d.members.SessionPaused(sid)
+	room, err := d.members.ResumeSession(sid)
+	var sharing *NotPausedError
+	if err != nil && !errors.As(err, &sharing) {
+		return "", err
+	}
+	d.pageSharing.note(sid, was)
+	d.notify()
+	return "This session shares its turns with " + room.RoomName + " again, from its next turn.", nil
 }
 
 // sharingRefusal answers a click the daemon did not carry out, as JSON, which the page reads.

@@ -241,8 +241,13 @@ func (d *Daemon) pinTrust() pinTrust {
 	if d.id.HasUser() {
 		self = d.id.User
 	}
+	// A guest of a room this machine holds is recorded as the room's events record them, so the
+	// machines of a guest accepted through a chain of vouches reach this one directly, and so do
+	// those of a guest whose chain broke, whom the refusal of their requests then tells why (D-484,
+	// a machine completes a handshake with the machines of a guest of a room it holds). Every route
+	// past the handshake judges the asker again.
 	t := pinTrust{
-		knows: d.members.Knows,
+		knows: func(u string) bool { return d.members.Knows(u) || d.members.GuestOfAHeldRoom(u) },
 		self:  self,
 		live: func(user, signer string, c Chain) error {
 			// A task of this machine's own user connects after its certificate has run out, so

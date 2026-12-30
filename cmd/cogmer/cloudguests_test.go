@@ -11,8 +11,8 @@ import (
 // that the user's default machine fetches a room only cloud sessions wrote in from those machines,
 // after every session has ended and though the default was off while they ran (D-450, the machine
 // that answers a cloud task's fetch of the lists writes the task's rooms onto them; D-443, the
-// user's first machine is their default machine, which fetches each room's turns from the user's
-// machines that hold them or from the room's guests).
+// user's first machine is their default machine, which joins every ordinary room and keeps its turns
+// until the user designates another).
 
 // knowEachOther has a and e, machines of two users, know and verify each other's user.
 func knowEachOther(t *testing.T, a, e *machine) {

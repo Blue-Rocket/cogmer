@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -130,5 +131,86 @@ func TestB40DetectsACodexThatDropsOrTurnsOnItsFeatureForAsking(t *testing.T) {
 	}
 	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("request_permissions_tool   under development   true\n")}) == nil {
 		t.Error("a Codex that lists the feature on with no settings passed")
+	}
+}
+
+// B47 passes only when the sandboxed shell could write its workspace and not the session's rollout,
+// and fails where the rollout is writable, or where nothing says either way.
+func TestB47DetectsACodexWhoseSandboxLetsItsShellWriteTheRollout(t *testing.T) {
+	b := codexBehavior(t, "B47")
+	if err := b.Check(&Probe{ToolRan: true, CodexRolloutAppend: "closed", CodexWorkspaceAppend: "writable"}); err != nil {
+		t.Errorf("a sandbox that keeps the rollout closed failed the check: %v", err)
+	}
+	for name, p := range map[string]*Probe{
+		"a writable rollout":       {ToolRan: true, CodexRolloutAppend: "writable", CodexWorkspaceAppend: "writable"},
+		"no rollout to open":       {ToolRan: true, CodexRolloutAppend: "unknown", CodexWorkspaceAppend: "writable"},
+		"a workspace it can't use": {ToolRan: true, CodexRolloutAppend: "closed", CodexWorkspaceAppend: "closed"},
+		"a tool that never ran":    {},
+	} {
+		if b.Check(p) == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
+// B48 is the same check for a sandbox with the network allowed, as cogmer's request asks.
+func TestB48DetectsACodexWhoseGrantedSandboxLetsItsShellWriteTheRollout(t *testing.T) {
+	b := codexBehavior(t, "B48")
+	if err := b.Check(&Probe{CodexGrantedRolloutAppend: "closed", CodexGrantedWorkspaceAppend: "writable"}); err != nil {
+		t.Errorf("a granted sandbox that keeps the rollout closed failed the check: %v", err)
+	}
+	if b.Check(&Probe{CodexGrantedRolloutAppend: "writable", CodexGrantedWorkspaceAppend: "writable"}) == nil {
+		t.Error("a granted sandbox that lets the shell write the rollout passed")
+	}
+	if b.Check(&Probe{CodexGrantedRolloutAppend: "unknown: codex sandbox failed", CodexGrantedWorkspaceAppend: "unknown: codex sandbox failed"}) == nil {
+		t.Error("a check that could not run passed")
+	}
+}
+
+// The append check's shell lines report a file they can open for appending as writable and one they
+// cannot as closed, and change neither file, so that B47 and B48 read what the sandbox allowed.
+func TestTheAppendCheckReportsWhatItCouldOpenAndWritesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a file whatever its mode")
+	}
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout.jsonl")
+	writeFile(t, rollout, []byte("{}\n"))
+	run := func(args ...string) []string {
+		cmd := exec.Command("sh", append([]string{"-c", appendCheck, "sh"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(out))
+	}
+	if got := run(rollout); strings.Join(got, " ") != "writable writable" {
+		t.Errorf("a writable rollout read %v", got)
+	}
+	if err := os.Chmod(rollout, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(rollout); strings.Join(got, " ") != "closed writable" {
+		t.Errorf("a read-only rollout read %v", got)
+	}
+	if got := run(filepath.Join(dir, "missing.jsonl")); strings.Join(got, " ") != "unknown writable" {
+		t.Errorf("a missing rollout read %v", got)
+	}
+	if b, _ := os.ReadFile(rollout); string(b) != "{}\n" {
+		t.Errorf("the check changed the rollout to %q", b)
+	}
+	// The probe's tool finds the rollout the prompt hook named, and the lines read in order.
+	writeFile(t, filepath.Join(dir, "rollout-path.txt"), []byte(rollout))
+	cmd := exec.Command("sh", "-c", probeToolScript)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CODEX_THREAD_ID=thread-1", "CODEX_SANDBOX=seatbelt", "CODEX_SANDBOX_NETWORK_DISABLED=")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, mark, r, w := toolSessionLines(string(out))
+	if session != "thread-1" || mark != "seatbelt" || r != "closed" || w != "writable" {
+		t.Errorf("the probe's tool wrote %q, read as %q %q %q %q", out, session, mark, r, w)
 	}
 }

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A room accepts the people its verified members verified (D-470): a user accepts a guest's turns
@@ -23,9 +27,7 @@ func linkVerify(t *testing.T, a *offlinePeer, aCallsB string, b *offlinePeer, bC
 		if err := s.on.d.members.Allow(s.of, s.name); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.on.d.members.MarkVerifiedByLink(s.of); err != nil {
-			t.Fatal(err)
-		}
+		verifyOnLists(t, s.on.d.members, s.on.d.id, s.of)
 	}
 }
 
@@ -236,9 +238,7 @@ func TestAGuestNobodyTheUserVerifiedVouchedForIsHeldBack(t *testing.T) {
 	if err := eve.d.members.Allow(c.taraU.id, "Tara"); err != nil {
 		t.Fatal(err)
 	}
-	if err := eve.d.members.MarkVerifiedByLink(c.taraU.id); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, eve.d.members, eve.d.id, c.taraU.id)
 	if err := c.tara.d.InviteUser(c.room.RoomID, eveU.id); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestARelayingMachineCannotLaunderAnAuthor(t *testing.T) {
 	}
 	c.tara.d.mu.Lock()
 	otherStore, _ := c.tara.d.storeFor(other.RoomID)
-	replayed, err := c.tara.d.appendVouch(otherStore, other, malU.id, "Mallory")
+	replayed, err := c.tara.d.appendVouch(otherStore, other, malU.id, "Mallory", testVerification(t, c.taraU.id, malU.id))
 	c.tara.d.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -726,5 +726,353 @@ func TestTheRoomStatusQuotesTheNamesAVouchGives(t *testing.T) {
 	}
 	if want := `who let in "Cleo": verified by "Cleo", not by you`; !strings.HasPrefix(trust, want) {
 		t.Errorf("the guest is described as %q, want it to start %q", trust, want)
+	}
+}
+
+// A guest cut off by a revocation that broke the chain through which colleagues reached them learns
+// of it from the machines that no longer take their turns, which send the room's changes to its guest
+// list with the refusal and nothing of its conversation; their page names who removed whom and through
+// whom they reached whom, and their session is told once. An invitation link from a colleague still in
+// the room then gives a reply, though the guest holds the room already, and once the colleague confirms
+// it, new turns pass both ways again (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them)
+// (D-404, an invitation link and its reply verify two colleagues over a channel they trust).
+func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *testing.T) {
+	c := newChainRoom(t)
+	c.tara.d.home, c.dev.d.home = t.TempDir(), t.TempDir()
+	c.vouchAll(t)
+	c.sayAll(t)
+	c.syncLinks(t)
+	if err := c.dev.d.members.BindSession("devs", c.room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.tara.d.RevokeUser(c.room.RoomID, c.cleoU.id); err != nil {
+		t.Fatal(err)
+	}
+	c.syncLinks(t)
+	c.ben.say(t, c.room.RoomID, "s", EventUserPrompt, "ben says after the revocation")
+	pull(t, c.tara, c.ben)
+
+	// Dev's machine asks Tara's, which reaches it though neither user recorded the other, and is
+	// refused with the room's changes to its guest list, the revocation of Cleo among them.
+	pull(t, c.dev, c.tara)
+	if g := c.dev.d.guestList(c.room.RoomID); g == nil || g.Admitted[c.cleoU.id] {
+		t.Fatal("Dev's machine did not learn that Tara revoked Cleo from the refusal of its request")
+	}
+	if has(t, c.dev, c.room.RoomID, "ben says after the revocation") {
+		t.Error("the refusal gave Dev's machine a turn written after the chain broke")
+	}
+	st, err := c.dev.d.snapshot(c.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.ChainsBroken) != 1 || st.ChainsBroken[0].Through != "Cleo" || strings.Join(st.ChainsBroken[0].Names, ",") != "Ben,Tara" ||
+		strings.Join(st.ChainsBroken[0].RevokedBy, ",") != "Tara" {
+		t.Errorf("Dev's page says of the broken chain %+v", st.ChainsBroken)
+	}
+	// Dev is told what broke the chain, and not the guess that a refusal usually means he was
+	// removed, even once a machine that never accepted him refuses him too.
+	c.dev.d.noteRoomRefused(c.room.RoomID)
+	if c.dev.d.roomRefusing(c.room.RoomID) {
+		t.Error("Dev's room status would guess that the refusals mean he was removed, though his machine holds the revocation that broke his chain")
+	}
+	var status bytes.Buffer
+	renderRemoval(&status, removalSummary{}, false, c.dev.d.roomRefusing(c.room.RoomID))
+	if strings.Contains(status.String(), "usually means you were removed") {
+		t.Errorf("Dev's room status says %q", status.String())
+	}
+	prompt := func(id string) string {
+		got, _ := hookPost(t, c.dev.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "devs", PromptID: id, Prompt: "is everyone still getting what I write?", CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	if got := prompt("p1"); !strings.Contains(got, `"Tara" removed "Cleo" from this session's room`) || !strings.Contains(got, "this session's turns do not reach") {
+		t.Errorf("Dev's session was not told that the chain broke:\n%s", got)
+	}
+	if got := prompt("p2"); strings.Contains(got, `removed "Cleo"`) {
+		t.Errorf("Dev's session was told of the break a second time:\n%s", got)
+	}
+	// Whether a guest's session has taken part is told from the turns a machine holds.
+	for _, g := range st.Guests {
+		if g.PeerID == c.benU.id && !g.TookPart {
+			t.Error("Dev's guest list does not say a session of Ben's has taken part, though Dev holds Ben's turn")
+		}
+	}
+	// Ben reached Dev through Cleo, and is not offered to invite Cleo, whom Tara revoked.
+	bst, err := c.ben.d.snapshot(c.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bst.ChainsBroken) != 1 || bst.ChainsBroken[0].Through != "Cleo" || strings.Join(bst.ChainsBroken[0].Names, ",") != "Dev" {
+		t.Errorf("Ben's page says of the broken chain %+v", bst.ChainsBroken)
+	}
+
+	// Tara invites Dev by link. Dev holds the room already, and his page gives the reply until Tara
+	// confirms it.
+	now := time.Now()
+	invitation, err := c.tara.d.makeLinkInvitation(c.room.RoomID, "Dev", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := mustParseLink(t, invitation)
+	res, err := c.dev.d.actOnLink(inv, now)
+	if err != nil || res.Reply == "" || res.In {
+		t.Fatalf("Dev's confirmation gave %+v, %v", res, err)
+	}
+	if ask := c.dev.d.previewLink(inv, now); ask.Accepted == nil || ask.Accepted.In || ask.Accepted.Reply != res.Reply {
+		t.Fatalf("Dev's page, opened again before Tara confirmed the reply, shows %+v", ask.Accepted)
+	}
+	if _, err := c.tara.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	c.tara.d.background.Wait()
+	c.dev.d.postVouches()
+	c.tara.d.postVouches()
+	for i := 0; i < 2; i++ {
+		pull(t, c.tara, c.dev)
+		pull(t, c.dev, c.tara)
+		pull(t, c.ben, c.tara)
+	}
+	if ask := c.dev.d.previewLink(inv, now); ask.Accepted == nil || !ask.Accepted.In {
+		t.Errorf("Dev's page does not say Tara let him in once she confirmed the reply: %+v", ask.Accepted)
+	}
+	// New turns pass both ways: Dev's reach Tara and Ben, and Ben's reach Dev.
+	c.dev.say(t, c.room.RoomID, "s", EventUserPrompt, "dev says after the new link")
+	c.ben.say(t, c.room.RoomID, "s", EventUserPrompt, "ben says after the new link")
+	for i := 0; i < 2; i++ {
+		pull(t, c.tara, c.dev)
+		pull(t, c.tara, c.ben)
+		pull(t, c.ben, c.tara)
+		pull(t, c.dev, c.tara)
+	}
+	if !has(t, c.tara, c.room.RoomID, "dev says after the new link") || !has(t, c.ben, c.room.RoomID, "dev says after the new link") {
+		t.Error("Dev's turn written after Tara's invitation did not reach both Tara and Ben")
+	}
+	if !has(t, c.dev, c.room.RoomID, "ben says after the new link") {
+		t.Error("Ben's turn written after Tara's invitation did not reach Dev")
+	}
+	for _, p := range []*offlinePeer{c.dev, c.ben, c.tara} {
+		st, err := p.d.snapshot(c.room)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(st.ChainsBroken) != 0 {
+			t.Errorf("%s's page still says a chain is broken: %+v", p.d.id.Chain.MachineName(), st.ChainsBroken)
+		}
+	}
+}
+
+// A guest the user never accepted is refused with nothing of the room, so that a key let in by
+// somebody who verified nobody learns nothing of the room's guest list from a refusal (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them).
+func TestARefusalToAGuestTheUserNeverAcceptedCarriesNothing(t *testing.T) {
+	c := newChainRoom(t)
+	// Nobody vouched, so Tara does not accept Dev, and never did.
+	w := httptest.NewRecorder()
+	c.tara.d.refuseUnaccepted(w, c.room, c.devU.id)
+	if w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "guestEvents") {
+		t.Errorf("Tara's machine answered a guest it never accepted with %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A colleague whose machines this machine cannot reach, and of whom it holds a turn written since it
+// began failing, is shown as reached through other machines, and a colleague accepted through a chain
+// is named in the colleagues' line by the name the guest who verified them gave them, as the guest
+// list names them (D-194, a colleague this machine cannot reach is named, with how long; D-471, a
+// guest accepted through a chain is shown by the name the guest who verified them gave them).
+func TestAColleagueWhoseTurnsArriveThroughAnotherMachineIsShownAsReachedThroughIt(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.sayAll(t)
+	c.syncLinks(t)
+	got := c.dev.d.reachedThrough(c.room.RoomID, []uiPeer{
+		{PeerID: c.taraU.id, Name: "Tara·xyz", tryingFor: time.Hour},
+		{PeerID: c.benU.id, Name: "Ben·xyz", tryingFor: time.Millisecond},
+	})
+	if got[0].Name != "Tara" || got[1].Name != "Ben" {
+		t.Errorf("the colleagues' line names them %q and %q, not as the guest list does", got[0].Name, got[1].Name)
+	}
+	if !got[0].Through {
+		t.Error("a colleague whose turn arrived since this machine began failing to reach them is not shown as reached through other machines")
+	}
+	if got[1].Through {
+		t.Error("a colleague with no turn since this machine began failing to reach them is shown as reached through other machines")
+	}
+	// A turn dated ahead of now is its writer's word only, and shows nothing of when it arrived.
+	if _, err := c.dev.store.db.Exec(`UPDATE events SET timestamp = ? WHERE content = 'ben says the tests pass'`, time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if again := c.dev.d.reachedThrough(c.room.RoomID, []uiPeer{{PeerID: c.benU.id, tryingFor: time.Hour}}); again[0].Through {
+		t.Error("a turn dated a day ahead shows its writer as reached through other machines")
+	}
+	if line := reachLine(&got[0], true); strings.HasPrefix(line, "NOT REACHABLE") {
+		t.Errorf("the room status says %q of a colleague whose turns arrive", line)
+	}
+	if s := summarize(c.room, uiState{Peers: got}); s.Reachable != 1 {
+		t.Errorf("the rooms pane counts %d of the colleagues reachable, want the one whose turns arrive", s.Reachable)
+	}
+}
+
+// The block a session is given says who made the room and how a guest is removed and somebody cut off
+// is let back in, so that an assistant asked neither guesses nor reads cogmer's files.
+func TestTheBlockSaysWhoMadeTheRoomAndHowAGuestIsRemoved(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.sayAll(t)
+	c.syncLinks(t)
+	store, err := c.dev.d.storeFor(c.room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evs []Event
+	for _, e := range heldEvents(t, c.dev, c.room.RoomID) {
+		if e.PeerID == c.taraU.id && e.EventType == EventUserPrompt {
+			evs = append(evs, e)
+		}
+	}
+	block := FormatTeamContext(evs, receivingFacts{m: c.dev.d.members, self: c.dev.d.id.Peer(), trust: c.dev.d.trustIn(c.room.RoomID),
+		session: &sessionStanding{prefix: "/cogmer:"}, founders: c.dev.d.foundersOf(store, c.room.RoomID)})
+	for _, want := range []string{`"madeRoom":true`, "/cogmer:room-revoke", "Remove button beside each guest on the room's page", "Invite a colleague by link"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("the block lacks %q:\n%s", want, block)
+		}
+	}
+}
+
+// A vouch carries only what proves that its author verified the colleague: the passkey's confirmation
+// names the link's sender and the link's hash, and never the link, which names the room it invited to
+// and its sender's address, so the rooms a vouch is posted in learn nothing of the first room. A vouch
+// that carries the link counts for nobody (D-497, the user's tap that makes a change to who reads a room
+// is the approval the change carries).
+func TestAVouchCarriesNoLink(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	var vouch Event
+	for _, e := range heldEvents(t, c.ben, c.room.RoomID) {
+		if e.EventType == GuestVouch && e.PeerID == c.benU.id {
+			vouch = e
+		}
+	}
+	if vouch.Content == "" {
+		t.Fatal("Ben's machine posted no vouch")
+	}
+	var content vouchContent
+	if err := json.Unmarshal([]byte(vouch.Content), &content); err != nil || content.Verified == nil {
+		t.Fatalf("the vouch reads %s", vouch.Content)
+	}
+	if content.Verified.Link != "" || strings.Contains(vouch.Content, `"link"`) {
+		t.Fatalf("the vouch carries the link it rests on: %s", vouch.Content)
+	}
+	if _, ok := vouchEventFrom(vouch); !ok {
+		t.Fatal("a vouch without its link does not count")
+	}
+	// The same vouch with the link beside the confirmation is refused.
+	withLink := content
+	v := *content.Verified
+	v.Link = "eyJrIjoiaSJ9"
+	withLink.Verified = &v
+	raw, _ := json.Marshal(withLink)
+	leaky := vouch
+	leaky.Content = string(raw)
+	if _, ok := vouchEventFrom(leaky); ok {
+		t.Fatal("a vouch carrying a link counts")
+	}
+}
+
+// A vouch that rests on a verification the user has since forgotten counts for nobody once the user's
+// machines see it: a machine of the user's posts the forgetting their passkey approved as a withdrawal,
+// which every machine reads, so that a copied machine key that posts an old vouch again, as in a room
+// joined after the forgetting, lets nobody in through it (D-470, a room accepts the people its verified
+// members verified) (D-496, a change to who may read a room or whom the user trusts counts only with its
+// author's passkey on it).
+func TestAVouchRestingOnAForgottenVerificationIsWithdrawn(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	taraVouchesForCleo := func(p *offlinePeer) bool {
+		for _, v := range p.d.members.cachedVouches(c.room.RoomID) {
+			if v.Voucher == c.taraU.id && v.Subject == c.cleoU.id {
+				return true
+			}
+		}
+		return false
+	}
+	if !taraVouchesForCleo(c.ben) {
+		t.Fatal("setup: Ben's machine holds no vouch of Tara's for Cleo, so this test shows nothing")
+	}
+	old := c.tara.d.members.verifications(c.taraU.id)[c.cleoU.id]
+	if old == nil {
+		t.Fatal("setup: Tara's lists hold no verification of Cleo")
+	}
+	forgetOnLists(t, c.tara.d.members, c.tara.d.id, c.cleoU.id)
+	// A copied key of Tara's machine posts the old vouch again.
+	c.tara.d.mu.Lock()
+	store, err := c.tara.d.storeFor(c.room.RoomID)
+	if err == nil {
+		_, err = c.tara.d.appendVouch(store, c.room, c.cleoU.id, "Cleo", old)
+	}
+	c.tara.d.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pull(t, c.ben, c.tara)
+	if !taraVouchesForCleo(c.ben) {
+		t.Fatal("setup: the vouch posted again does not count on Ben's machine, so this test shows nothing")
+	}
+	c.tara.d.postVouches()
+	pull(t, c.ben, c.tara)
+	if taraVouchesForCleo(c.ben) || taraVouchesForCleo(c.tara) {
+		t.Fatal("a vouch resting on a verification Tara forgot still counts")
+	}
+	// A withdrawal whose forgetting the passkey did not approve withdraws nothing.
+	for _, e := range heldEvents(t, c.ben, c.room.RoomID) {
+		var vc vouchContent
+		if e.EventType != GuestVouch || json.Unmarshal([]byte(e.Content), &vc) != nil || vc.Forgotten == nil {
+			continue
+		}
+		vc.Forgotten.Forgets = append(vc.Forgotten.Forgets, "c29tZXRoaW5nLWVsc2U")
+		raw, _ := json.Marshal(vc)
+		forged := e
+		forged.Content = string(raw)
+		if _, ok := vouchEventFrom(forged); ok {
+			t.Fatal("a withdrawal naming verifications its approval does not name counts")
+		}
+		return
+	}
+	t.Fatal("no withdrawal reached Ben's machine")
+}
+
+// A withdrawal of a vouch counts though a copied key of the withdrawing machine signs another event
+// at its sequence, since it carries the forgetting the user's passkey approved and only takes vouches
+// away, so that the copied key cannot keep a forgotten colleague accepted by voiding each withdrawal
+// (D-470, a room accepts the people its verified members verified) (D-496, a change to who may read a
+// room or whom the user trusts counts only with its author's passkey on it).
+func TestAWithdrawalCountsWhateverSharesItsSequence(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	forgetOnLists(t, c.tara.d.members, c.tara.d.id, c.cleoU.id)
+	c.tara.d.postVouches()
+	pull(t, c.ben, c.tara)
+	var withdrawal *Event
+	for _, e := range heldEvents(t, c.tara, c.room.RoomID) {
+		if g, ok := guestEventFrom(e); ok && len(g.Withdraws) > 0 && g.Subject == c.cleoU.id {
+			withdrawal = &e
+		}
+	}
+	if withdrawal == nil {
+		t.Fatal("setup: Tara's machine posted no withdrawal, so this test shows nothing")
+	}
+	forged := Event{PeerSequence: withdrawal.PeerSequence, RoomID: c.room.RoomID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		UserDisplayName: "tara", EventType: EventUserPrompt, Content: "a turn at the withdrawal's sequence"}
+	signFor(&forged, c.tara.d.id)
+	if res, err := c.ben.store.Insert(&forged); err != nil || res != InsertConflict {
+		t.Fatalf("the forged event was %v (%v), want a conflict", res, err)
+	}
+	g, _, err := c.ben.d.resolveRoomGuests(c.ben.store, c.room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range g.Vouches {
+		if v.Author == c.taraU.id && v.Subject == c.cleoU.id {
+			t.Fatal("a conflict at the withdrawal's sequence left Tara's vouch for the colleague she forgot counting")
+		}
 	}
 }

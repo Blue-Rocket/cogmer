@@ -239,7 +239,7 @@ func TestNoInvitationLinkIsMadeForARelayAddressNobodyCanReach(t *testing.T) {
 	}
 	overlayAnswers(t, SelfCheck{Overlay: true}, true)
 	var out bytes.Buffer
-	writeLinkInvitation(&out, Room{RoomID: "r", RoomName: "misty-canyon"}, "Bob")
+	writeLinkInvitation(&out, Room{RoomID: "r", RoomName: "misty-canyon"}, "Bob", []string{"Bob"})
 	if !strings.Contains(out.String(), "No invitation link was made") || !strings.Contains(out.String(), "not attached to a relay") {
 		t.Errorf("a link was made, or no reason given, for a daemon that is not attached to a relay:\n%s", out.String())
 	}

@@ -10,9 +10,7 @@ import (
 // A hosted user removes another of their machines on the hosted page in Chrome: the page signs in
 // with the passkey, the machines card lists the machine, the user says it was wiped, the signing page
 // shows the removal and the passkey signs it, and the page, sent back with the signature, gives it to
-// its machine in its session, which makes the removal (D-220, a removal is a notice, and every removal
-// is made from a machine's page; D-231, a user's machines are managed from one command that opens the
-// view).
+// its machine in its session, which makes the removal (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-231, a user's machines are managed from one command that opens the view).
 func TestChromeHostedPageRemovesAMachine(t *testing.T) {
 	h := newHostedMachine(t)
 	if err := h.d.members.StoreChain(*h.d.id.Chain); err != nil {

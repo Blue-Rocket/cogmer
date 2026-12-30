@@ -110,8 +110,7 @@ const (
 // learns of the record from a machine that is ahead of it when it returns (D-221, an event
 // whose removal notices the receiver lacks is withheld from the assistant until fetched),
 // and a record owed to a machine that can never answer, such as a cloud session that ended,
-// would otherwise be sent every ten minutes for good (D-268, a record is owed to no removed
-// machine and for no more than a week of failed attempts).
+// would otherwise be sent every ten minutes for good (D-268, a record is owed to no removed machine and for a bounded run of failed attempts).
 const pushAttemptLimit = 7 * 24 * 6
 
 // propagationBackoff is the wait after the nth failed attempt to fetch or to push,
@@ -352,6 +351,7 @@ func (d *Daemon) RunIdentity(every time.Duration) {
 		d.reloadHosting(false)
 		d.scanWithheld()
 		d.fetchIdentityWants(now)
+		d.noteRemovalsKept()
 		d.postCutoffs()
 		d.postVouches()
 		d.pushIdentityRecords(now)

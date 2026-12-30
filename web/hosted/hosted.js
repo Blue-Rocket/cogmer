@@ -123,6 +123,17 @@ const machinesKept = {
   clear() { try { sessionStorage.removeItem('cogmer.machines'); } catch { /* nothing kept */ } },
 };
 let machinesSigned = null;
+// An invitation by link asked for on this page sends the user to the signing page with the invitation's
+// record, and the passkey's answer comes back with mode=signed while inviteKept holds the room and the
+// name the invitation is for, and the page where the user clicked hands it to the machine, which makes
+// the link, and shows the link there (D-499, making an invitation link takes the user's passkey, which
+// signs the room the link invites to).
+const inviteKept = {
+  get() { try { return JSON.parse(sessionStorage.getItem('cogmer.invite') || 'null'); } catch { return null; } },
+  set(v) { try { sessionStorage.setItem('cogmer.invite', JSON.stringify(v)); } catch { /* the answer is then taken for a sign-in's */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.invite'); } catch { /* nothing kept */ } },
+};
+let inviteSigned = null;
 if (params.get('mode') === 'signed' && custodyKept.get()) {
   custodySigned = Object.fromEntries(params);
   custodyKept.clear();
@@ -130,6 +141,12 @@ if (params.get('mode') === 'signed' && custodyKept.get()) {
 } else if (params.get('mode') === 'signed' && machinesKept.get()) {
   machinesSigned = Object.fromEntries(params);
   machinesKept.clear();
+  history.replaceState(null, '', location.pathname);
+} else if (params.get('mode') === 'signed' && inviteKept.get()) {
+  const kept = inviteKept.get();
+  inviteSigned = { room: String(kept.room || ''), roomName: String(kept.roomName || ''), name: String(kept.name || ''), fields: {
+    id: params.get('id'), authenticatorData: params.get('authenticatorData'), clientDataJSON: params.get('clientDataJSON'), signature: params.get('signature') } };
+  inviteKept.clear();
   history.replaceState(null, '', location.pathname);
 } else if (params.get('mode') === 'signed') {
   signed = Object.fromEntries(params);
@@ -194,7 +211,7 @@ let claiming = claimKept.get();
 let machineError = null;
 const machineKnown = pageMachine(location.origin, location.host).catch((err) => { machineError = err; throw err; });
 machineKnown.catch(() => { /* open() and the page's message say why */ });
-const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
+const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (inviteSigned ? inviteSigned.roomName : '');
 
 // ---- what the page says ----------------------------------------------------------------------
 
@@ -424,6 +441,7 @@ const machinesAPI = {
   post,
   toSigningPage(res) {
     machinesKept.set();
+    inviteKept.clear();
     location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/', res.retires));
   },
 };
@@ -444,6 +462,7 @@ async function signIn() {
     const record = signInRecord(ch, location.origin, await pageKey());
     pending.set({ record, room });
     machinesKept.clear();
+    inviteKept.clear();
     location.assign(signURL(signPage(record.user), record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
@@ -547,6 +566,7 @@ async function signCustody() {
     if (a.error) { say('Could not ask your machine what to sign: ' + a.error, 'custody'); return; }
     if (!a.needed) { custodyOffer = null; say('Your passkey has already signed where your machine runs.'); setTimeout(() => say(''), 5000); return; }
     custodyKept.set();
+    inviteKept.clear();
     location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/', a.retires));
   } finally {
     custodyButton.disabled = false;
@@ -817,24 +837,24 @@ function machineDistribution() {
 // Claude account from the marketplace the user's domain publishes, named with a button that copies
 // it, or, while the page has no marketplace from its machine, in the words of the start page of the
 // operator's domain, which names it; and the operator's domain allowed in the network access of a
-// Claude Code environment. It
-// says that the session a button opens asks for the user's passkey before it joins, and what the user
-// sees once it has. It is a section that closes, open until the
-// user says it is done in this browser, which is the only place the page can tell, since nothing it
-// reads says whether the plugin is added.
-// The room's page draws its standing again at each update, so the section is made once and drawn
-// again as it is, and keeps whether the user opened or closed it.
+// Claude Code environment. It says that the session a button opens asks for the user's passkey before
+// it joins, and what the user sees once it has. It is a closed section under the buttons, which the
+// user opens the first time, and it is gone once the user says it is done in this browser, which is
+// the only place the page can tell, since nothing it reads says whether the plugin is added; it is
+// null then. The room's page draws its standing again at each update, so the section is made once
+// and drawn again as it is, and keeps whether the user opened or closed it.
 const PLUGIN_DONE = 'cogmer.pluginAdded';
 let pluginSection = null;
+function pluginDone() {
+  try { return localStorage.getItem(PLUGIN_DONE) === '1'; } catch { return false; }
+}
 function pluginStep() {
+  if (pluginDone()) return null;
   if (pluginSection) return pluginSection;
   const d = pluginSection = document.createElement('details');
   d.className = 'pluginStep';
-  let done = false;
-  try { done = localStorage.getItem(PLUGIN_DONE) === '1'; } catch { /* shown open */ }
-  d.open = !done;
   const summary = document.createElement('summary');
-  summary.textContent = 'Once, before the buttons work: add cogmer to Claude';
+  summary.textContent = 'First time? Add cogmer to Claude first';
   const add = document.createElement('p');
   const start = 'https://' + DOMAIN + '/start#claude-account';
   addCogmerStep(add, null, start);
@@ -842,35 +862,39 @@ function pluginStep() {
   const net = document.createElement('p');
   networkStep(net, DOMAIN);
   const then = document.createElement('p');
-  then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this page says a session of yours is in this room, and that session\u2019s turns appear here.';
+  then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this card is gone and that session\u2019s turns appear here.';
   const ok = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Done, hide this' });
   ok.addEventListener('click', () => {
-    try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it opens again next time */ }
-    d.open = false;
+    try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it shows again next time */ }
+    d.remove();
   });
   d.append(summary, add, net, then, ok);
   return d;
 }
 
-// bringClaude is how a room on this page, which a hosted machine serves and which runs no sessions,
-// brings Claude in: after lead, which says where the user stands, the one-time step of adding cogmer
-// to Claude, then buttons that open a new Claude Code session on the web and a new Cowork session
-// with the join command filled in and unsent, after the sentence that says Claude may show a caution
-// (D-406, a next step a cogmer page asks of the user opens Claude with the command filled in). The
-// room's page shows them when no session of the user's is in the room (D-464, accepting an invitation
-// by link is a pending join). The page says it sends nothing to the room, since it only shows it.
-function bringClaude(line, lead) {
+// bringClaude is what a room's card on this page, which a hosted machine serves and which runs no
+// sessions, asks the user to do to bring Claude in, under the card's heading and the line that says
+// where the user stands, in the order the user reads it: the line that says Claude may show a caution
+// and that a Claude Code session needs an environment that reaches the user's domain, directly before
+// the buttons that open a new Claude Code session on the web and a new Cowork session with the join
+// command filled in and unsent (D-406, a next step a cogmer page asks of the user opens Claude with the
+// command filled in); the one-time step of adding cogmer to Claude, closed; and last the command to
+// send by hand. The room's page shows the card when no session of the user's is in the room (D-464,
+// accepting an invitation by link is a pending join).
+function bringClaude(line) {
   const q = encodeURIComponent(line);
-  const p = document.createElement('p');
-  p.append((lead ? lead + ' ' : '') + 'To bring Claude in, open a new session with ',
-    Object.assign(document.createElement('code'), { textContent: line }),
-    ' filled in, and send it. Claude may show a caution about running a prompt from a link. This page shows the room and sends nothing to it.');
+  const small = (cls) => Object.assign(document.createElement('p'), { className: 'small ' + cls });
+  const caution = small('caution');
+  caution.append('Claude may show a caution about running a prompt from a link. In Claude Code, use an environment that can reach ',
+    Object.assign(document.createElement('code'), { textContent: '*.' + DOMAIN }), '.');
   const buttons = document.createElement('p');
   buttons.className = 'buttons';
-  const web = Object.assign(document.createElement('a'), { textContent: 'Open in Claude Code on the web', href: 'https://claude.ai/code/new?q=' + q, target: '_blank', rel: 'noopener' });
+  const web = Object.assign(document.createElement('a'), { className: 'primary', textContent: 'Open in Claude Code on the web', href: 'https://claude.ai/code/new?q=' + q, target: '_blank', rel: 'noopener' });
   const cowork = Object.assign(document.createElement('a'), { textContent: 'Open in Cowork', href: 'claude://cowork/new?q=' + q });
   buttons.append(web, cowork);
-  return [p, pluginStep(), buttons];
+  const manual = small('manual');
+  manual.append('Or send ', Object.assign(document.createElement('code'), { textContent: line }), ' in a new session yourself.');
+  return [caution, buttons, pluginStep(), manual].filter(Boolean);
 }
 
 window.cogmerView = {
@@ -885,6 +909,15 @@ window.cogmerView = {
   connDown,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
+  },
+  inviteSigned,
+  // inviteReturn keeps the room and the name an invitation is for while the user is on the signing
+  // page, and is where that page brings them back.
+  inviteReturn(kept) {
+    inviteKept.set(kept);
+    machinesKept.clear();
+    custodyKept.clear();
+    return location.origin + '/';
   },
 };
 

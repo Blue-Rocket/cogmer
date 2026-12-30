@@ -390,8 +390,7 @@ func TestARecordThatNeverSettlesKeepsOutEveryoneNotAdmittedInEveryState(t *testi
 }
 
 // A guest who is revoked and then revokes every guest who remains, from past the
-// cutoff, with cutoffs that show they saw the revocation, changes nothing (D-235, an
-// invitation or a revocation by a revoked user counts only within that user's cutoff).
+// cutoff, with cutoffs that show they saw the revocation, changes nothing (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count).
 func TestARevokedGuestsRevengeRevocationsChangeNothing(t *testing.T) {
 	g := newGuestRoom("alice")
 	g.invite("alice", 2, "bob")
@@ -448,6 +447,17 @@ func TestAChangeSharingItsMachinesSequenceCountsForNobody(t *testing.T) {
 	}
 	wantGuestDiscarded(t, l, honest, "shares its machine's sequence")
 	wantGuestDiscarded(t, l, forged, "shares its machine's sequence")
+}
+
+// A room's founding counts though another change shares its machine's sequence, so that whoever
+// holds the founding machine's key cannot empty the room's list by signing a second change there
+// (D-490, a room's founding counts whatever the cutoff of the machine that signed it).
+func TestARoomsFoundingCountsThoughAnotherChangeSharesItsSequence(t *testing.T) {
+	g := newGuestRoom("alice")
+	g.invite("alice", 2, "bob")
+	g.revoke("alice", 1, "bob", map[string]int64{"bob/laptop": 0})
+	g.add(GuestEvent{Author: "alice", Machine: "alice/laptop", Sequence: 1, Kind: GuestInvite, Subject: "alice", Nonce: g.nonce, At: "later"})
+	wantOnList(t, g.resolve(), map[string]bool{"alice": true, "bob": true})
 }
 
 // settleRounds stops at its cap, and judges the rounds by their later half, when

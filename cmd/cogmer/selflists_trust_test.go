@@ -58,7 +58,7 @@ func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 
 	at := time.Now().UTC().Format(time.RFC3339)
 	putChange(t, m, old, entryColleague+colleague+":"+fieldLabel, "my manager", 1)
-	putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, at, 1)
+	putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, verifiedFor(t, old.User, colleague, at), 1)
 	putChange(t, m, old, entryRoom+room+":"+fieldName, "misty-canyon", 1)
 	putChange(t, m, old, entryRoom+room+":"+fieldOffer, roomOffer{OfferedBy: colleague, Endpoint: "127.0.0.1:1"}, 1)
 	if err := m.ApplyUserLists(here); err != nil {
@@ -78,8 +78,10 @@ func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 	if err := m.ApplyUserLists(here); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsVerified(colleague) {
-		t.Error("the removed machine's verification still stands here")
+	// The verification carries the user's passkey's confirmation, which counts whichever machine
+	// carried it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+	if !m.IsVerified(colleague) {
+		t.Error("a verification the user's passkey confirmed was taken back with the machine that carried it")
 	}
 	if m.Label(colleague) == "my manager" {
 		t.Error("the removed machine's label still stands here")

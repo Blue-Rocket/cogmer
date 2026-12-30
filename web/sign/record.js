@@ -18,6 +18,51 @@ export function unb64u(s) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
+// sha256 is the SHA-256 of bytes, computed in place, for a record field the page fills in before it
+// can wait on the browser's own digest, such as the hash of the link a confirmation names.
+const K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+export function sha256(bytes) {
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const len = bytes.length;
+  const padded = new Uint8Array(((len + 9 + 63) >> 6) << 6);
+  padded.set(bytes);
+  padded[len] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(len / 0x20000000));
+  view.setUint32(padded.length - 4, (len << 3) >>> 0);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      k = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + k) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]);
+  return out;
+}
+
 export class Bytes {
   constructor() { this.parts = []; }
   str(v) {
@@ -46,26 +91,68 @@ function hashField(s) {
   return b;
 }
 
+// sealedCutoffs is the cutoffs a removal notice names, each its room's tag and its sealed cutoff as
+// bytes, or null for a list that does not read, repeats a room or is out of order, as the daemon
+// refuses it.
+function sealedCutoffs(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > 4096) return null;
+  const out = [];
+  let prev = null;
+  for (const c of list) {
+    let room, last;
+    try { room = unb64u(c.room); last = unb64u(c.last); } catch { return null; }
+    if (room.length !== 32 || last.length !== 8) return null;
+    if (prev) {
+      let cmp = 0;
+      for (let i = 0; i < 32 && cmp === 0; i++) cmp = prev[i] - room[i];
+      if (cmp >= 0) return null;
+    }
+    prev = room;
+    out.push([room, last]);
+  }
+  return out;
+}
+
 // signingBytes is the bytes of a record under one of the passkey's schemes, or throws
 // for any other record, which the page refuses to sign.
+// ACTS are the acts an approval names, each as the card says what it does.
+const ACTS = {
+  invite: "Letting a colleague in to a room",
+  revoke: "Removing a colleague from a room",
+  forget: "Forgetting a colleague on every machine of yours",
+  ack: "Sharing your turns in an enclave with a newcomer, those held back since they joined included",
+  create: "Putting this session in a new room",
+  join: "Putting this session in a room",
+  resume: "Sharing this session's turns again",
+  leave: "Taking this session out of its room",
+  rename: "Renaming a colleague",
+  name: "Changing the name colleagues see for you",
+};
+
 export function signingBytes(r) {
   const b = new Bytes();
   switch (r.scheme) {
-    case 13:
+    case 21: {
       // A removal notice: the machine it removes, whether someone other than the user could still
-      // use it, whether the user chose cutoffs and the machine that served the page, the machine
-      // that becomes the default in place of a removed default and the counter it settles at
-      // (D-443), and whether it retires a restored machine's old key, each yes or no as the number
-      // 1 or 0 (D-220).
-      if (typeof r.machine !== "string" || !r.machine || !!r.choseCutoffs !== !!r.servedBy) break;
+      // use it, the cutoff the page set in each room it names, each sealed under the room's
+      // identifier and sorted, the machine that becomes the default in place of a removed default and
+      // the counter it settles at (D-443), and whether it retires a restored machine's old key, each
+      // yes or no as the number 1 or 0 (D-220).
+      if (typeof r.machine !== "string" || !r.machine) break;
       if (r.nextDefault !== undefined && typeof r.nextDefault !== "string") break;
       if (r.nextDefaultCounter !== undefined && !Number.isSafeInteger(r.nextDefaultCounter)) break;
-      b.str(NS + "/removal-notice/v13");
-      b.num(13);
-      b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0); b.num(r.choseCutoffs ? 1 : 0);
-      b.str(r.servedBy || ""); b.str(r.nextDefault || ""); b.num(r.nextDefaultCounter || 0);
+      const cutoffs = sealedCutoffs(r.cutoffs);
+      if (!cutoffs) break;
+      b.str(NS + "/removal-notice/v21");
+      b.num(21);
+      b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0);
+      b.num(cutoffs.length);
+      for (const [room, last] of cutoffs) { b.str(room); b.str(last); }
+      b.str(r.nextDefault || ""); b.num(r.nextDefaultCounter || 0);
       b.num(r.retirement ? 1 : 0);
       return b.done();
+    }
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
       b.str(NS + "/page-sign-in/v5");
@@ -94,13 +181,41 @@ export function signingBytes(r) {
       b.num(8);
       b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
       return b.done();
-    case 11:
-      // The user's confirmation of an invitation link or its reply (D-404).
-      if (r.kind !== "i" && r.kind !== "r") break;
-      b.str(NS + "/link-confirm/v11");
-      b.num(11);
-      b.str(r.kind); b.str(r.link); b.str(r.challenge || "");
+    case 25:
+      // The user's confirmation of an invitation link or its reply (D-404): who sent the link, the
+      // hash of its fragment, a hash of the room it names with that, the machine's challenge and the
+      // time on the link's page, so that the record proves the verification without the link (D-497),
+      // approves an invitation to that room alone (D-499) and is ordered against the user's forgettings
+      // (D-498).
+      if ((r.kind !== "i" && r.kind !== "r") || typeof r.subject !== "string" || !r.subject || typeof r.linkHash !== "string") break;
+      if (typeof r.roomHash !== "string" || !r.roomHash) break;
+      if (r.at !== undefined && (!Number.isSafeInteger(r.at) || r.at < 0)) break;
+      b.str(NS + "/link-confirm/v25");
+      b.num(25);
+      b.str(r.kind); b.str(r.subject); b.str(r.linkHash); b.str(r.roomHash); b.str(r.challenge || ""); b.num(r.at || 0);
       return b.done();
+    case 23:
+      // The user's approval of one act an assistant asked for, which completes it: what the act is,
+      // the user, the room it changes, what it names, a challenge from the user's machine and when the
+      // machine made it (D-478, an act that changes who may read a room or whom the user knows
+      // completes only on the user's passkey or a colleague's own act).
+      // What the page shows beside the record, its names and whether the user asked, is signed through
+      // a digest the page computes from what it shows and the machine's salt, so that whoever hands the
+      // page the record cannot change what it shows and have the approval count.
+      if (!ACTS[r.act] || typeof r.user !== "string" || !r.user || typeof r.challenge !== "string" || !r.challenge) break;
+      if (typeof r.salt !== "string" || !r.salt) break;
+      if (!Number.isSafeInteger(r.at) || r.at < 0) break;
+      b.str(NS + "/act-approval/v23");
+      b.num(23);
+      b.str(r.act); b.str(r.user); b.str(r.room || ""); b.str(r.subject || ""); b.str(r.challenge); b.str(shownDigest(r)); b.num(r.at);
+      return b.done();
+    case 24:
+      // The user's approval of making an invitation link (D-499, making an invitation link takes the
+      // user's passkey, which signs the room the link invites to). The page that shows it computes the
+      // digest of what it shows from what it shows, with the machine's salt, so a record with no salt
+      // is one the page refuses, since it could show nothing beside the record and keep the hash.
+      if (typeof r.salt !== "string" || !r.salt) break;
+      return inviteBytes(r, inviteShownDigest(r)) || bytesRefused(r);
     case 15:
       // A user's first run: the hashes of the records one assertion signs together, the first
       // machine's custody record and, when there is one, a cloud task's certificate and the
@@ -140,6 +255,79 @@ export function signingBytes(r) {
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
 
+// shownDigest is the digest of what the page shows beside an act's approval, with the machine's salt.
+function shownDigest(r) {
+  const b = new Bytes();
+  b.str(NS + "/act-shown/v20");
+  b.str(r.salt); b.str(typeof r.roomName === "string" ? r.roomName : ""); b.str(typeof r.subjectName === "string" ? r.subjectName : "");
+  b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  return b64u(sha256(b.done()));
+}
+
+// inviteBytes is the bytes of the user's approval of making an invitation link, with shown as the
+// digest of what the signing page showed beside it, or null for a record that is not one: the user, the
+// room the link invites to by its identifier and its name, the invitation's random value and when it
+// was made, so that the link carries the room the user's passkey named and the page that confirms the
+// reply checks it.
+function inviteBytes(r, shown) {
+  if (typeof r.user !== "string" || !r.user || typeof r.room !== "string" || !r.room || typeof r.roomName !== "string" || !r.roomName) return null;
+  if (typeof r.invitation !== "string" || !r.invitation || !Number.isSafeInteger(r.at) || r.at <= 0) return null;
+  if (typeof shown !== "string" || !shown) return null;
+  const b = new Bytes();
+  b.str(NS + "/link-invite/v24");
+  b.num(24);
+  b.str(r.user); b.str(r.room); b.str(r.roomName); b.str(r.invitation); b.num(r.at); b.str(shown);
+  return b.done();
+}
+
+// roomCommit is how a link's confirmation names the room the link names: a hash of the room's
+// identifier with the link's hash, as the machine computes it.
+export function roomCommit(room, linkHash) {
+  const b = new Bytes();
+  b.str(NS + "/link-confirm-room/v25");
+  b.str(room); b.str(linkHash);
+  return b64u(sha256(b.done()));
+}
+
+// invitationHash is the hash the inviting user's passkey signed to make the invitation a link names or a
+// reply answers, from what the link carries, the digest of what the signing page showed among it, or
+// throws for a link that carries no invitation.
+export async function invitationHash(r) {
+  const bytes = inviteBytes(r, r.shown);
+  if (!bytes) throw new Error("the link carries no invitation the passkey could sign");
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+function bytesRefused(r) {
+  throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
+}
+
+// inviteShownDigest is the digest of what the page shows beside an invitation's approval: the name the
+// user calls the colleague, whether a colleague chose the room's name, and whether the user's message
+// asked or a page's click did, with the machine's salt.
+export function inviteShownDigest(r) {
+  const b = new Bytes();
+  b.str(NS + "/link-invite-shown/v24");
+  b.str(r.salt); b.str(typeof r.label === "string" ? r.label : "");
+  b.num(r.theirs ? 1 : 0); b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  return b64u(sha256(b.done()));
+}
+
+// timeAllowed reports whether the page signs r at now: a forgetting's approval only while the time
+// the machine put on it is no more than an hour behind the page's clock and not ahead of it, since a forgetting undoes every
+// verification of the colleague confirmed before that time (D-498, a colleague is verified on the
+// user's lists while a verification the passkey confirmed stands that no forgetting names). Every
+// other record is allowed.
+export function timeAllowed(r, now = Date.now()) {
+  // An invitation's approval names when the invitation was made, from which it can be answered for a
+  // while, so it is signed only near the page's clock, as a forgetting is.
+  if (r && r.scheme === 24) return Number.isSafeInteger(r.at) && r.at * 1000 >= now - 3600 * 1000 && r.at * 1000 <= now + 120 * 1000;
+  if (!r || r.scheme !== 23 || r.act !== "forget") return true;
+  // A forgetting dated ahead of the page's clock would undo verifications the user makes after it, so
+  // it may be ahead by no more than two minutes of clock drift.
+  return Number.isSafeInteger(r.at) && r.at * 1000 >= now - 3600 * 1000 && r.at * 1000 <= now + 120 * 1000;
+}
+
 export async function recordHash(r) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes(r)));
 }
@@ -156,14 +344,14 @@ export async function recordHash(r) {
 export async function describe(r, site) {
   const lines = [];
   const tech = (k, v) => lines.push([k, v, true]);
-  if (r.scheme === 13) {
+  if (r.scheme === 21) {
     lines.push(["What", r.retirement
       ? "Retiring the old key of your restored machine, whose turns all still count"
       : "Removing one of your machines"]);
     if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
     tech("You", r.user);
     tech(r.retirement ? "Old key" : "Machine it removes", r.machine);
-    if (!r.retirement) tech("You chose where its turns stop counting", r.choseCutoffs ? "yes, on the page of " + r.servedBy : "no");
+    if (!r.retirement) tech("Where its turns stop counting", r.cutoffs && r.cutoffs.length ? "set on the page that asked, in each room that page's machine holds" : "decided by each of your machines");
     if (r.nextDefault) tech("Your default machine from now on", r.nextDefault + " (counter " + (r.nextDefaultCounter || 0) + ")");
   } else if (r.scheme === 14) {
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
@@ -191,14 +379,43 @@ export async function describe(r, site) {
     tech("Approved until", r.expires + ", and your machines renew it while the session runs");
     if (r.room) tech("Room's identifier", r.room);
     if (r.founds) tech("New room's random value", r.founds);
-  } else if (r.scheme === 11) {
+  } else if (r.scheme === 25) {
     lines.push(["What", r.kind === "i"
       ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
       : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
-    tech("Link", r.link);
+    tech("Sent by", r.subject);
+    tech("Link's hash", r.linkHash);
     if (r.challenge) tech("Challenge", r.challenge);
+  } else if (r.scheme === 23) {
+    // An act an assistant asked for and the user's own message did not is said so first, since the
+    // tap is the last moment the user can refuse it (D-482, a request the user's message did not make
+    // is put to the user as a question whose safe answer is the easier one).
+    // A click on the computer's own page, which any program on that computer can also make, is said
+    // so too.
+    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
+    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    // An invitation by link names the colleague by the name the user gave, never by a key.
+    const byLink = r.act === "invite" && !/^(p256|ed25519):/.test(r.subject || "");
+    lines.push(["What", byLink ? "Making a link that invites a colleague" : ACTS[r.act]]);
+    if (r.subjectName) lines.push([r.act === "join" ? "Room" : r.act === "name" ? "Name" : "Who", r.subjectName]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("You", r.user);
+    if (r.room) tech("Room's identifier", r.room);
+    if (r.subject && r.subject !== r.subjectName) tech("What it names", r.subject);
+    tech("Challenge", r.challenge);
+  } else if (r.scheme === 24) {
+    // The card says what making the link is for, with the room as the user's own records name it,
+    // quoted when a colleague chose its name, and the same warning an act's approval carries when the
+    // user's message did not ask for it or a page's click did (D-482).
+    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
+    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    lines.push(["What", "Invite someone to " + (r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName)]);
+    if (r.label) lines.push(["For", r.label]);
+    tech("You", r.user);
+    tech("Room's identifier", r.room);
+    tech("Invitation", r.invitation);
   } else if (r.scheme === 18) {
     lines.push(["What", "This browser shows your cloud session\u2019s rooms, with no tap of its own"]);
     tech("Page", r.page);
@@ -236,7 +453,14 @@ export function signedElsewhere(record) {
   if (record.scheme === 16) {
     return "Nothing to do: a restore is signed only from the records it names, which this page shows.";
   }
-  if (record.scheme === 13 && record.retirement) {
+  // A link's confirmation carries the time on the link's page and is checked there against the link it
+  // names, so it is signed only on that page and a first run, never as a record another page hands
+  // this one (D-498, a colleague is verified on the user's lists while a verification the passkey
+  // confirmed stands that no forgetting undoes).
+  if (record.scheme === 25) {
+    return "Nothing to do: a link is confirmed only on the page the link itself opens.";
+  }
+  if (record.scheme === 21 && record.retirement) {
     return "Nothing to do: the retirement of a restored machine's old key is signed only with the record of where its new key runs.";
   }
   return "";
@@ -353,8 +577,8 @@ export function completeTemplate(t, user) {
 // a machine restored from a copy taken while it ran is given a new key, and its old key is retired
 // with every event it signed still counting). It throws for any other pair.
 export async function restore(custody, retirement) {
-  if (!custody || custody.scheme !== 14 || !custody.user || !retirement || retirement.scheme !== 13 || retirement.retirement !== true ||
-    retirement.othersCanUse || retirement.choseCutoffs || retirement.user !== custody.user || retirement.machine === custody.machine) {
+  if (!custody || custody.scheme !== 14 || !custody.user || !retirement || retirement.scheme !== 21 || retirement.retirement !== true ||
+    retirement.othersCanUse || (retirement.cutoffs && retirement.cutoffs.length) || retirement.user !== custody.user || retirement.machine === custody.machine) {
     throw new Error("the page that sent you here asked to sign a restore that is not a custody record and the retirement of another key");
   }
   return { scheme: 16, custody: b64u(await recordHash(custody)), retires: b64u(await recordHash(retirement)) };

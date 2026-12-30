@@ -247,9 +247,7 @@ func (c *Chain) taskJoined(user, room string) bool {
 
 // CountsTask reports whether the event with this sequence in room, signed by the task key signer,
 // counts: every one does until a removal of the key, and after it those up to the room's cutoff,
-// an event the user's machines post as they do for a machine (D-220, a removal is a notice, and
-// each room's cutoff is an event the user's machines post; D-444, a removal of a cloud task's key
-// gets its cutoffs the same way).
+// an event the user's machines post as they do for a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one).
 func (s *UserState) CountsTask(signer, room string, sequence int64) bool {
 	return s.keyStanding(signer, room, sequence) == keyCounts
 }

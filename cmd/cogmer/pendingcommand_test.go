@@ -268,14 +268,14 @@ func TestAKeptCreateIsNotRunWhenTheFirstRunAcceptsAnInvitation(t *testing.T) {
 // The gate's words for a kept create send a user a colleague invited to the invitation's join command,
 // whose session joins by itself once they are let in, as the start page does (D-466, a session whose
 // user sent the join with an invitation before being let in joins the room once let in), and say that
-// no room is made when the tap that signs for the identity accepts the invitation anyway; they never
+// no room is made when the passkey accepts a colleague's invitation as it makes the identity; they never
 // tell the user to send the room's name once let in. A kept join's words speak of no room.
 func TestTheKeptCreatesWordsSendAnInvitedUserToTheInvitationsJoin(t *testing.T) {
 	t.Setenv("COGMER_HOST", "claude")
 	create := strings.Join(strings.Fields(keptWords("create")), " ")
 	for _, want := range []string{"runs by itself for this session", "If a colleague invited you, you are joining their room rather than making one",
 		"paste the join command from their invitation's page, /cogmer:room-join with the invitation link, into the session you want in the room",
-		"That session joins by itself once they let you in", "accepts their invitation anyway, no room is made here"} {
+		"That session joins once they let you in", "If your passkey accepts a colleague's invitation while it makes your identity, this command makes no room"} {
 		if !strings.Contains(create, want) {
 			t.Errorf("a kept create's words are %q, want %q", create, want)
 		}

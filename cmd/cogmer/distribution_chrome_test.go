@@ -106,7 +106,7 @@ func TestChromeAHostedRoomNamesTheMarketplaceItsMachineReadFromItsDomain(t *test
 		t.Helper()
 		b.open("about:blank")
 		b.open(roomPage)
-		b.waitFor("the step before the Claude buttons", `(() => { const d = document.querySelector("#standing details.pluginStep"); return !!d && d.innerText.includes("Cogmer from it."); })()`)
+		b.waitFor("the one-time step under the Claude buttons", `(() => { const d = document.querySelector("#standing details.pluginStep"); return !!d && d.textContent.includes("Cogmer from it."); })()`)
 		time.Sleep(1500 * time.Millisecond)
 		marketplace, _ = eval[string](b, `(() => { const c = document.querySelector("#standing details.pluginStep code.marketplace"); return c ? c.textContent : ""; })()`)
 		start, _ = eval[string](b, `(() => { const a = document.querySelector("#standing details.pluginStep a"); return a ? a.href : ""; })()`)
@@ -144,6 +144,9 @@ func TestChromeAHostedRoomNamesTheMarketplaceItsMachineReadFromItsDomain(t *test
 		t.Errorf("with the domain's document, the step names %q and links %q, want %s and no link", m, s, testMarketplace)
 	}
 	if _, err := eval[bool](b, `navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; true`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eval[bool](b, `(() => { document.querySelector("#standing details.pluginStep").open = true; return true; })()`); err != nil {
 		t.Fatal(err)
 	}
 	b.click("the button that copies the marketplace", `//*[@id="standing"]//details[contains(@class,"pluginStep")]//button[normalize-space()="Copy"]`)

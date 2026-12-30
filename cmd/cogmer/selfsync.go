@@ -151,8 +151,7 @@ func (d *Daemon) ownMachineAddrs() []machineAddr {
 // machines that count here, a custody record of each verifying and no removal naming it (D-445, a
 // machine's certificate is the custody record its user's passkey signs, and a user has no shared
 // key). An address is kept for a machine this machine has none for, since the sender's knowledge is
-// no fresher than this machine's own (D-108, pairing is not how an address is updated; each
-// exchange of machine lists repairs the addresses it carries).
+// no fresher than this machine's own (D-108, pairing is not how an address is updated).
 func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
 	counting := d.members.countingMachines(d.id.User)
 	for _, a := range addrs {
@@ -445,9 +444,7 @@ func (d *Daemon) RunSelfLists(every time.Duration) {
 // designation of a machine that counts, and sign again a designation of itself that another
 // machine made (D-443, the user's first machine is their default machine until the user designates
 // another). The default then keeps every ordinary room it holds only for its structure, and every
-// machine and cloud session records the default as one of each ordinary room's machines (D-103, an
-// address belongs to a machine, and a room's sync targets include the default machine of each
-// guest).
+// machine and cloud session records the default as one of each ordinary room's machines (D-103, an address belongs to a machine and is stored in one place).
 func (d *Daemon) settleDefault() {
 	if err := d.members.settleDefault(d.id); err != nil {
 		log.Printf("lists: the default machine was not settled: %v", err)

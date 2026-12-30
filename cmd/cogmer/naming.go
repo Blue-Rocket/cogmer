@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -519,6 +520,45 @@ func (d *Daemon) handleNamesName(w http.ResponseWriter, r *http.Request) {
 	}
 	d.notify()
 	writeJSON(w, map[string]string{"status": "named", "name": name})
+}
+
+// handleLocalNamesName is handleNamesName for a click on the computer's own page, which any program
+// running as the user can make as the page does. It names nobody: the name waits as a card on the
+// user's page until their passkey approves it (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+func (d *Daemon) handleLocalNamesName(w http.ResponseWriter, r *http.Request) {
+	var req namesRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !d.members.Knows(req.Peer) || d.members.Label(req.Peer) != "" {
+		writeJSON(w, map[string]string{"error": "that colleague has a name already"})
+		return
+	}
+	name := sanitizeName(req.Name)
+	if name == "" {
+		writeJSON(w, map[string]string{"error": "give them a name"})
+		return
+	}
+	id := d.putAct(actRequest{Act: actRename, Peer: req.Peer, Operand2: name, Asked: true, FromPage: true})
+	writeJSON(w, map[string]string{"status": "card", "card": id})
+}
+
+// nameFromPage gives the colleague peer the name name once the user's passkey approved the card a
+// click on the page made, as the click itself does on a page the passkey signed in.
+func (d *Daemon) nameFromPage(peer, name string) (string, error) {
+	if !d.members.Knows(peer) || d.members.Label(peer) != "" {
+		return "", errors.New("That colleague has a name already, or you do not know them any more.")
+	}
+	if err := d.members.Allow(peer, name); err != nil {
+		return "", err
+	}
+	_ = d.members.MarkNamingAsked(peer)
+	if err := d.members.RecordColleague(d.id, peer); err != nil {
+		log.Printf("names: the name of %s was not written to your lists: %v", peer, err)
+	}
+	d.notify()
+	return "You call " + PeerName(peer) + " " + quotedName(name) + " now, on every machine of yours.", nil
 }
 
 func (d *Daemon) handleNamesLater(w http.ResponseWriter, r *http.Request) {

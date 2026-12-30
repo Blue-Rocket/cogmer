@@ -42,6 +42,7 @@ func TestCreateFromASessionWithARoomIsRefusedUnlessAnotherIsGiven(t *testing.T) 
 	bin := buildVersion(t, dir, testBuildVersion)
 	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(sid string, args ...string) (string, int) {
+		typedFor(t, env, sid, args...)
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(append([]string{}, env...), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID="+sid)
 		out, err := cmd.CombinedOutput()

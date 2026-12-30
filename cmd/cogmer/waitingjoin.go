@@ -481,7 +481,7 @@ func runJoinByLink(link string) {
 		}
 	})
 	if letIn && (!bound || was.RoomID == p.Room) {
-		runJoin([]string{p.Room})
+		joinNamed(p.Room, false, []string{p.Room}, false)
 		return
 	}
 	waiting := false
@@ -514,7 +514,7 @@ func runJoinByLink(link string) {
 // let in.
 func waitingWords(from, room string) string {
 	return fmt.Sprintf("Once your passkey accepts the invitation, the page gives you the reply to send back to %s.\n", from) +
-		fmt.Sprintf("When %s lets you in, this session joins %s by itself, at your next message here, and your\n", from, room) +
+		fmt.Sprintf("When %s lets you in, this session joins %s at your next message here, and your\n", from, room) +
 		"other sessions stay out of it. If you close this session before then, nothing joins: send\n" +
 		fmt.Sprintf("/cogmer:room-join %s in the session you want once you are let in.\n", room)
 }

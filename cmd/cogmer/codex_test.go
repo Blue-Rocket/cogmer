@@ -322,6 +322,7 @@ func TestCodexCommandWrapperRequiresItsOwnSessionAndRendersItsCommands(t *testin
 	if out := run("", "create"); !strings.Contains(out, "No Codex session") {
 		t.Fatalf("borrowed a Claude session: %s", out)
 	}
+	writeCodexRollout(t, filepath.Join(dir, ".codex"), "codex-one", "$cogmer room-create --show-only", "create")
 	if out := run("codex-one", "create", "--show-only"); !strings.Contains(out, "this session is now in") || !strings.Contains(out, "your agent") {
 		t.Fatalf("create: %s", out)
 	}

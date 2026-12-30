@@ -50,7 +50,7 @@ func TestChromeAnAcceptedInvitationSaysWhereTheSessionThatSentTheJoinStands(t *t
 	br.click("the confirmation", `//button[normalize-space()="Yes, it is from them, with my passkey"]`)
 	br.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
 	later, _ := eval[string](br, `document.getElementById("later").innerText`)
-	if !strings.Contains(later, "The session where you sent the join command joins "+room.RoomName+" by itself") || strings.Contains(later, "No session joins by itself") {
+	if !strings.Contains(later, "The session where you sent the join command joins "+room.RoomName+" once") || strings.Contains(later, "No session joins by itself") {
 		t.Errorf("the step for later reads %q", later)
 	}
 	reply, _ := eval[string](br, `document.getElementById("replyLink").textContent`)

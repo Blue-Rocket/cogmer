@@ -51,7 +51,7 @@ func fakeClaude(t *testing.T, failingRunsATurn bool) string {
 }
 
 func TestTheCommandProbeRunsTheControlWhenAFailedLineOnlyPrintsAnError(t *testing.T) {
-	failing, control, _, _ := runCommandProbe(fakeClaude(t, false), t.TempDir())
+	failing, control, _, _, _ := runCommandProbe(fakeClaude(t, false), t.TempDir())
 	if failing != "" {
 		t.Errorf("a failed line that printed an error and no reply was taken for a turn: %q", failing)
 	}
@@ -61,7 +61,7 @@ func TestTheCommandProbeRunsTheControlWhenAFailedLineOnlyPrintsAnError(t *testin
 }
 
 func TestTheCommandProbeStillSeesATurnAfterAFailedLine(t *testing.T) {
-	failing, control, _, _ := runCommandProbe(fakeClaude(t, true), t.TempDir())
+	failing, control, _, _, _ := runCommandProbe(fakeClaude(t, true), t.TempDir())
 	if !strings.Contains(failing, "TURN-RAN-AFTER-FAILURE") {
 		t.Errorf("a turn after a failed line was not seen: %q", failing)
 	}

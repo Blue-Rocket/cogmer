@@ -31,6 +31,8 @@ func TestCheckCatchesEachKind(t *testing.T) {
 	}{
 		{"words of the title", "See D-054 (verification gates sync).", nil},
 		{"after a comma", "As decided (D-054, gates sync on a live exchange).", nil},
+		{"two after commas in one parenthesis", "As decided (D-054, gates sync; D-900, desktop app installs cogmer).", nil},
+		{"the second of two in one parenthesis is read", "As decided (D-054, gates sync; D-900, an old title).", []string{KindWords}},
 		{"wrapped across comment lines", "// as D-054 (verification\n// gates sync) says", nil},
 		{"a word the title lacks", "See D-054 (verification gates every sync).", []string{KindWords}},
 		{"words out of order", "See D-054 (sync gates verification).", []string{KindWords}},
@@ -63,6 +65,9 @@ func TestFixRewritesEachKindTheCheckReports(t *testing.T) {
 	}{
 		{"wrong words", "See D-054 (an old title).", "See D-054 (verification gates sync on a live exchange).", 0},
 		{"wrong words after a comma", "As decided (D-054, an old title).", "As decided (D-054, verification gates sync on a live exchange).", 0},
+		{"wrong words in two citations in one parenthesis", "As decided (D-054, an old title; D-900, another).",
+			"As decided (D-054, verification gates sync on a live exchange; D-900, Claude's desktop app installs cogmer).", 0},
+		{"a semicolon outside a parenthesis ends nothing", "See D-054; D-900, an aside (not a title).", "See D-054; D-900, an aside (not a title).", 0},
 		{"wrong words wrapped across comment lines", "// as D-054 (an old\n// title) says", "// as D-054 (verification gates sync on a live exchange) says", 0},
 		{"wrong words in a new-form entry", newFormEntry("See D-001 (the language)."), newFormEntry("See D-001 (Go, not TypeScript/Node or Python)."), 0},
 		{"missing words in a new-form entry", newFormEntry("See D-054."), newFormEntry("See D-054 (verification gates sync on a live exchange)."), 0},

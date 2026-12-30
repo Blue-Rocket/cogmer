@@ -153,10 +153,11 @@ func TestAColleagueWithNoLabelIsShownWithTheFingerprint(t *testing.T) {
 	}
 }
 
-// Joining from an invitation sent by somebody not yet recorded asks for a name before
-// writing anything, offering the name they claim when this machine has seen one, since
-// a colleague has a name only when the user gives one (D-313).
-func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
+// An invitation string, the room's name and identifier with an address and the inviting user, joins
+// nothing and records nothing, even when the user typed the command with it: a colleague is recorded
+// and let in only through an invitation link and its reply, which the user confirms with their
+// passkey (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
+func TestAnInvitationStringJoinsNothingAndRecordsNoOne(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
@@ -165,6 +166,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	home := filepath.Join(dir, "home")
 	env := userDaemonProcess(t, bin, dir, home)
 	run := func(session string, args ...string) (string, int) {
+		typedFor(t, env, session, args...)
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(append([]string{}, env...), "CLAUDE_CODE_SESSION_ID="+session)
 		out, err := cmd.CombinedOutput()
@@ -174,65 +176,19 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 		}
 		return string(out), code
 	}
-	invitation := func(room, host string) string {
-		return room + "/" + uuidV4() + "@127.0.0.1:9#" + host
-	}
-	stranger, iris := newTestUser(t).id, newTestUser(t).id
-
-	out, code := run("s1", "join", invitation("misty-canyon", stranger))
-	if code == 0 || !strings.Contains(out, "needs a name") {
-		t.Fatalf("joining from an unknown inviter with no name: exit %d\n%s", code, out)
+	stranger := newTestUser(t).id
+	invitation := "misty-canyon/" + uuidV4() + "@127.0.0.1:9#" + stranger
+	for _, args := range [][]string{{"join", invitation}, {"join", invitation, "Hal"}} {
+		out, code := run("s1", args...)
+		if code == 0 || !strings.Contains(out, "neither the name of a room") {
+			t.Errorf("%v: exit %d\n%s", args, code, out)
+		}
 	}
 	if out, _ := run("s1", "peers"); !strings.Contains(out, "No colleagues yet") {
-		t.Errorf("a refused join recorded a peer:\n%s", out)
+		t.Errorf("an invitation string recorded a colleague:\n%s", out)
 	}
-	if out, code := run("s1", "join", invitation("misty-canyon", stranger), "Hal"); code != 0 || !strings.Contains(out, `with "Hal", who invited you`) {
-		t.Errorf("joining with a name: exit %d\n%s", code, out)
-	}
-
-	// Iris's turn is in a room here, so her claim is known, and offered as the name to
-	// give; nothing is written until the user gives it.
-	t.Setenv("COGMER_HOME", home)
-	s, err := OpenStore("room-iris")
-	if err != nil {
-		t.Fatal(err)
-	}
-	insertNamedEvent(t, s, iris, 1, "2026-11-01T10:00:00Z", "Iris")
-	s.Close()
-	out, code = run("s2", "join", invitation("brisk-harbor", iris))
-	if code == 0 || !strings.Contains(out, `They call themselves "Iris"`) || !strings.Contains(out, "brisk-harbor") {
-		t.Errorf("joining from an inviter whose claim is known: exit %d\n%s", code, out)
-	}
-	if out, code := run("s2", "join", invitation("brisk-harbor", iris), "Iris"); code != 0 || !strings.Contains(out, `with "Iris", who invited you`) {
-		t.Errorf("joining with the name given: exit %d\n%s", code, out)
-	}
-
-	// An inviter recorded with no name takes the name given with the invitation, and a
-	// name another key has is refused before anything is written (D-313).
-	quiet := newTestUser(t).id
-	if out, code := run("s3", "allow", quiet); code != 0 {
-		t.Fatalf("allow with no name: exit %d\n%s", code, out)
-	}
-	if out, code := run("s3", "join", invitation("still-pond", quiet), "Hal"); code == 0 || !strings.Contains(out, "Hal") {
-		t.Errorf("a name another key has was given to a known inviter: exit %d\n%s", code, out)
-	}
-	if out, code := run("s3", "join", invitation("still-pond", quiet), "Quinn"); code != 0 || !strings.Contains(out, `with "Quinn", who invited you`) {
-		t.Errorf("a known inviter with no name was not named: exit %d\n%s", code, out)
-	}
-
-	// A machine's own key is no passkey user, so it is neither recorded nor taken a room from
-	// (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
-	bare := bareMachine(t).PeerID
-	if out, code := run("s4", "allow", bare, "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
-		t.Errorf("a machine's key was allowed: exit %d\n%s", code, out)
-	}
-	if out, code := run("s4", "join", invitation("misty-canyon", bare), "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
-		t.Errorf("a room was taken from a machine's key: exit %d\n%s", code, out)
-	}
-	// The listing prints each peer's random key, which can hold the letters "Bo", so the
-	// name is looked for as a word and the key in full.
-	if out, _ := run("s4", "peers"); strings.Contains(out, " Bo ") || strings.Contains(out, bare) {
-		t.Errorf("a refused machine's key was recorded:\n%s", out)
+	if out, _ := run("s1", "rooms"); !strings.Contains(out, "no rooms") {
+		t.Errorf("an invitation string recorded a room:\n%s", out)
 	}
 }
 
@@ -439,12 +395,7 @@ func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if err := a.d.members.MarkVerified(x); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.d.members.RecordColleague(a.d.id, x); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, a.d.members, a.d.id, x)
 	for i := 0; i < 3; i++ {
 		a.d.exchangeSelfLists()
 		b.d.exchangeSelfLists()

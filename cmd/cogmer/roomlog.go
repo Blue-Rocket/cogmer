@@ -15,9 +15,7 @@ import (
 // holds, and each turn as JSON, so that no value can end the block or pass for
 // cogmer's own words (D-081, untrusted turns in the injected block are JSON). A turn of a
 // machine no custody record held here certifies is left out and a turn past a cutoff is
-// marked, as the view shows them (D-220, a removal is a notice, and each room's cutoff is an
-// event the user's machines post; D-236, a revocation names the last turn of each of the
-// revoked user's machines that counts).
+// marked, as the view shows them (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-236, a revocation names the last turn of each of the revoked user's machines that counts).
 
 // roomLogTurn is one turn as room-log prints it.
 type roomLogTurn struct {

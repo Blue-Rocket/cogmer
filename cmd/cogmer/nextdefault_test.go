@@ -69,9 +69,7 @@ func removeDefaultOn(t *testing.T, m *machine, p *softPasskey, machine, answer, 
 // Removing the default with the next default chosen puts the next default in the notice the passkey
 // signs, so that a notice whose next default is changed after the tap does not verify, and records
 // no designation beside it, and the default is then the chosen machine. A removal of the default
-// that names no next default is refused while another machine could be the default (D-220, a
-// removal is a notice, and each room's cutoff is an event the user's machines post; D-443, the
-// user's first machine is their default machine until the user designates another).
+// that names no next default is refused while another machine could be the default (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func TestRemovingTheDefaultCarriesTheNextDefaultInTheSignedNotice(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keepAddresses(t, a, b)

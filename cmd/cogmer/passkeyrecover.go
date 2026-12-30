@@ -136,8 +136,7 @@ func (d *Daemon) publishChain() {
 // domain's copy of chains, so that the operator of the user's domain learns that the machine is
 // removed and leaves it out of every lookup (D-402, every machine's custody record is filed with
 // the domain's copy of chains). The notice is sent at the intervals, and for no more than the week
-// of failed attempts, that bound every record (D-268, a record is owed to no removed machine and
-// for no more than a week of failed attempts). A machine that files nothing, having no copy or no
+// of failed attempts, that bound every record (D-268, a record is owed to no removed machine and for a bounded run of failed attempts). A machine that files nothing, having no copy or no
 // passkey's credential, owes nothing.
 func (d *Daemon) oweFiling(h [32]byte) error {
 	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {

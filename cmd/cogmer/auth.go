@@ -221,11 +221,21 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	// members verified).
 	if roomID != "" && !d.trustIn(roomID).accepts(req.PeerID) {
 		d.held.note(roomID, req.PeerID)
-		return fmt.Errorf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs, "+
-			"and nobody this user verified vouched for them; "+
-			"only an invitation link and its reply verify a colleague", PeerName(req.PeerID))
+		return &unacceptedError{peer: req.PeerID}
 	}
 	return nil
+}
+
+// unacceptedError is a request whose asker is a guest of the room whom this machine's user does
+// not accept. It is a type of its own because the refusal says more to a guest whom the user
+// accepted until a chain of vouches broke: it carries the room's changes to its guest list, which
+// hold the revocation that broke it (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them).
+type unacceptedError struct{ peer string }
+
+func (e *unacceptedError) Error() string {
+	return fmt.Sprintf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs, "+
+		"and nobody this user verified vouched for them; "+
+		"only an invitation link and its reply verify a colleague", PeerName(e.peer))
 }
 
 // notGuestError is a request whose asker is established and is not on the room's
