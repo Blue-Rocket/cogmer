@@ -385,13 +385,15 @@ type linkInvitation struct {
 	// Shown is the digest of what the signing page showed beside the invitation's record, which the
 	// passkey's approval signs, so that a reply is checked against the record the passkey signed.
 	Shown string `json:"shown,omitempty"`
-	// Salt, Theirs, Unasked and FromPage are, with Label, what the signing page showed beside the
+	// Salt, Theirs, Unasked, FromPage, ByWords and Typed are, with Label, what the signing page showed beside the
 	// record, from which a reply's page can check that a record this machine gives it is the one the
 	// passkey signed, and name its room as the user approved it.
 	Salt     string `json:"salt,omitempty"`
 	Theirs   bool   `json:"theirs,omitempty"`
 	Unasked  bool   `json:"unasked,omitempty"`
 	FromPage bool   `json:"fromPage,omitempty"`
+	ByWords  bool   `json:"byWords,omitempty"`
+	Typed    bool   `json:"typed,omitempty"`
 	// Unapproved is an invitation whose record went to the signing page, which shows the link itself
 	// once the passkey signs, and whose approval this machine has not seen yet: it waits for no reply
 	// on the room's page, and a reply that carries its approval, or the signing page's answer, approves
@@ -405,13 +407,14 @@ type linkInvitation struct {
 // page showed beside it, for user.
 func (inv linkInvitation) record(user string) LinkInvite {
 	return LinkInvite{Scheme: linkInviteScheme, User: user, Room: inv.Room, RoomName: inv.RoomName, Invitation: inv.ID, At: inv.Made.Unix(),
-		Shown: inv.Shown, Label: inv.Label, Theirs: inv.Theirs, Unasked: inv.Unasked, FromPage: inv.FromPage, Salt: inv.Salt}
+		Shown: inv.Shown, Label: inv.Label, Theirs: inv.Theirs, Unasked: inv.Unasked, FromPage: inv.FromPage,
+		ByWords: inv.ByWords, Typed: inv.Typed, Salt: inv.Salt}
 }
 
 // invitationOf is what this machine keeps of the invitation rec makes.
 func invitationOf(rec LinkInvite) linkInvitation {
 	return linkInvitation{ID: rec.Invitation, Room: rec.Room, RoomName: rec.RoomName, Label: rec.Label, Made: time.Unix(rec.At, 0).UTC(), Shown: rec.Shown,
-		Salt: rec.Salt, Theirs: rec.Theirs, Unasked: rec.Unasked, FromPage: rec.FromPage}
+		Salt: rec.Salt, Theirs: rec.Theirs, Unasked: rec.Unasked, FromPage: rec.FromPage, ByWords: rec.ByWords, Typed: rec.Typed}
 }
 
 // linkReply is a reply the user confirmed for an invitation.
