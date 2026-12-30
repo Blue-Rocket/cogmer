@@ -218,7 +218,7 @@ func (d *Daemon) forgetFacts(colleague string) []string {
 			out = append(out, fmt.Sprintf("%s was removed from %s, and forgetting them changes nothing there.", who, quotedName(r.RoomName)))
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s is a guest of %s, and stays one: forgetting changes no room's guest list.", who, quotedName(r.RoomName)))
+		out = append(out, fmt.Sprintf("%s is in %s, and stays in it: forgetting takes nobody out of a room.", who, quotedName(r.RoomName)))
 		trust := d.trustIn(r.RoomID)
 		names, _ := d.members.vouchNames(trust)
 		var through []string
@@ -236,6 +236,26 @@ func (d *Daemon) forgetFacts(colleague string) []string {
 			out = append(out, fmt.Sprintf("In %s you reach %s only through %s, so their turns stop reaching you too.", quotedName(r.RoomName), andWords(through), who))
 		}
 	}
+	return out
+}
+
+// reachedOnlyThroughIn is each colleague the user reaches in a room only through colleague, as the
+// user knows them, whom removing colleague from the room cuts the user off from.
+func (d *Daemon) reachedOnlyThroughIn(roomID, colleague string) []string {
+	trust := d.trustIn(roomID)
+	names, _ := d.members.vouchNames(trust)
+	var out []string
+	for u := range trust.via {
+		if u == colleague || !reachedOnlyThrough(trust, u, colleague) {
+			continue
+		}
+		n := d.knownAs(u)
+		if d.members.Label(u) == "" && names[u] != "" {
+			n = peerNameText(u, names[u])
+		}
+		out = append(out, n)
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -844,7 +864,7 @@ func (d *Daemon) handleRoomRevoke(w http.ResponseWriter, r *http.Request) {
 			return "You leave a room by leaving it, not by removing yourself."
 		}
 		if g := d.guestList(room.RoomID); g == nil || !g.Admitted[user] {
-			return "Nobody of that key is a guest of " + room.RoomName + "."
+			return "Nobody of that key is in " + room.RoomName + "."
 		}
 		return ""
 	})
@@ -917,13 +937,14 @@ func (d *Daemon) pageActPage(req actRequest) (passkeyPage, error) {
 	return page, nil
 }
 
-// knownAs is how a card names a colleague: by the name the user's records hold for them, in quotation
-// marks, since an accepted invitation records the name its sender chose, with the name derived from
-// their key beside it, or by the derived name alone. The derived name tells the user which key the
-// name belongs to.
+// knownAs is how a card names a colleague: by the name the user's records hold for them, as the room's
+// page shows it, with the end of their key only where two colleagues share the name, so that one
+// colleague has one name on the page and the card, in quotation marks, since an accepted invitation
+// records the name its sender chose; or, for a key the user's records do not name, by the name derived
+// from it.
 func (d *Daemon) knownAs(peer string) string {
-	if l := d.members.Label(peer); l != "" {
-		return quotedName(l) + " (" + PeerName(peer) + ")"
+	if d.members.Label(peer) != "" {
+		return quotedName(d.members.ShownAs(peer))
 	}
 	return PeerName(peer)
 }
@@ -1138,6 +1159,11 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 	}
 	q := actQuestion(act, who, room, req.Operand, req.Operand2, req.Asked)
 	c.Heading, c.Stakes = q.heading, q.stakes
+	if act == actRevoke && req.Peer != "" {
+		if cut := d.reachedOnlyThroughIn(req.RoomID, req.Peer); len(cut) > 0 {
+			c.Stakes = append(c.Stakes, "You reach "+andWords(cut)+" in "+room+" only through "+who+", so you would be cut off from them too.")
+		}
+	}
 	// A click on this computer's page goes straight to the signing page and is shown as no card.
 	if req.Asked {
 		// The user's message asked in their own words, and the assistant ran the command: the card says

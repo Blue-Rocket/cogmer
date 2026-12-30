@@ -323,6 +323,20 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		st.Removed = &s
 	}
 	labels, shown := d.members.Labels(), d.members.ShownNames()
+	// A key this machine does not know, such as a colleague the user forgot, is shown on their turns
+	// by the name the guest list and the room's changes show them by, their claim with the end of
+	// their key, so that one colleague has one name on the page (D-316, a colleague the user has not
+	// named is shown by their claim with the end of their key).
+	var unknown []string
+	for _, e := range evs {
+		if _, ok := shown[e.PeerID]; !ok && e.PeerID != self {
+			shown[e.PeerID] = ""
+			unknown = append(unknown, e.PeerID)
+		}
+	}
+	for p, n := range d.members.shownAs(unknown) {
+		shown[p] = n
+	}
 	judge := d.standingsFor(cur.RoomID)
 	latest := map[string]sharedTurn{}
 	var imageEvents []Event

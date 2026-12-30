@@ -181,7 +181,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
 			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), RoomHash: "cm9vbQ", Challenge: "Y2hhbGxlbmdl", At: 1767000000},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), RoomHash: "cm9vbQ", Challenge: "Y2hhbGxlbmdl", At: 1767000000}.Hash()),
-				Shows: []string{"Accepting an invitation link"}},
+				Shows: []string{"Accepting this invitation"}},
 			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9"), RoomHash: "cm9vbQ"},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9"), RoomHash: "cm9vbQ"}.Hash()),
 				Shows: []string{"Accepting a reply to your invitation link"}},

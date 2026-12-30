@@ -1040,8 +1040,9 @@ sends the passkey's answer back only to a page on the user's own computer or to 
 user's own hosted page, so that no other site can obtain a signature through it.
 
 The signing page names the page that sent the user there in words, such as their cogmer page on
-this computer, or a hosted machine's page by its host, and shows that page's address among the details behind
-its control, since the address is where the passkey's answer goes.
+this computer or a hosted machine's page, and never by an address the user would not recognize, and
+shows that page's address among the details behind its control, since the address is where the
+passkey's answer goes.
 
 The signing page opens with a heading and one sentence saying what the user is asked to do, then
 the records the passkey is to sign, each on a card of its own, and then the choices or the button. Who serves the page and who sees the
@@ -1329,6 +1330,9 @@ The user who creates an enclave chooses which operators it allows from the domai
 operators cogmer certified that their machine knows, their own domain first, none chosen
 unless they choose it, and never by typing a name, so that a hosted machine is admitted only when its
 operator is one cogmer can check.
+
+Where a page offers the choice between a room and an enclave, each says in a line what the user gets
+from it, so that a user who has never heard the word enclave can choose.
 
 Whether a room is an enclave, and which operators it allows, is set when the room is created
 and never changes, and the invitation and the view say both, so that no guest can later open
@@ -2422,7 +2426,8 @@ that the colleague was invited by link, an invitation made from a session includ
 invitation is open until a reply is confirmed or the invitation is cancelled, which stays true after the user declines a reply, the page with a button
 that cancels the invitation, and the colleague's room list shows the room as waiting for the inviting user to open
 the reply, with the reply to copy again, so that neither wonders whether the other has acted and
-the inviting user can withdraw a link sent to the wrong place. A user may also cancel an invitation
+the inviting user can withdraw a link sent to the wrong place. A session the user asks which
+invitations are open answers from the room status, so that it never has to guess. A user may also cancel an invitation
 from a session, by typing the command that cancels it or asking in their own words. Once cancelled,
 the room's page shows the link no more and says that it adds nobody now.
 
@@ -3834,7 +3839,13 @@ put calmly, and still says that the user did not type the command and what of th
 matches, so that every question about an act tells the user whether it is one they typed.
 
 A command the user typed for an act that waits for their passkey opens the passkey's page at once,
-with no question first, since the user asked for that act by name.
+with no question on the user's own page first, since the user asked for that act by name.
+
+The passkey's page puts every act and every invitation link the same way, however it was asked for:
+its heading asks whether the user means the act, naming it, provocatively when no message of theirs
+asked for it and calmly otherwise; a calm line says how it was asked for; No is the large answer that
+signs nothing; and approving is a small answer beneath it, so that the user meets one pattern and the
+safe answer is always the easy one.
 
 When an act waits for the user, the assistant names the page where it waits: the room's page for an
 act on a room, and the user's own cogmer page otherwise, and the passkey's page brings the user back to
@@ -3899,9 +3910,15 @@ given to the user's assistant, as do the revoked guest's turns up to the revocat
 that a revocation never takes back what a user has read.
 
 A user whose chain a revocation broke so that they reach nobody in the room is told first on the
-room's page, in a box of its own, that they are cut off, and that to get back in they ask a colleague
-still in the room, in a chat or email they already share, to invite them by link; their sessions are
-told that no turn of theirs since then reaches anyone, so that the assistant claims no delivery. A
+room's page, in a box of its own, that their turns reach nobody in the room and whom they no longer
+reach, and that an invitation link between them and any of those colleagues puts it right, made by
+either of them, so that the user who made the removal and the one it cut off are each told the same
+two ways back; their sessions are told the same, and that no turn of theirs since then reaches anyone,
+so that the assistant claims no delivery.
+
+Before a user removes a colleague, the room's list of who is in it says, beside that colleague, whom
+the user reaches only through them, and the question about removing them names those colleagues
+too, so that nobody is cut off by a removal the user did not know would do it. A
 colleague reached only through a broken chain counts as unreachable in every count of colleagues
 reachable, so that the count agrees with the room's list.
 

@@ -532,7 +532,7 @@ func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool,
 	if label == "" {
 		return LinkInvite{}, errors.New("say what you call the colleague the invitation is for")
 	}
-	if err := d.linkLabelFree(label); err != nil {
+	if err := d.linkLabelFree(label, fromPage); err != nil {
 		return LinkInvite{}, err
 	}
 	room, ok := d.members.RoomByID(roomID)
@@ -551,9 +551,14 @@ func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool,
 }
 
 // linkLabelFree refuses a name the user already calls a colleague by, whom they invite with no link.
-func (d *Daemon) linkLabelFree(label string) error {
+// A click on a page, which may be a hosted page whose user has no terminal, is told what to ask in a
+// session, and a command is told the command.
+func (d *Daemon) linkLabelFree(label string, fromPage bool) error {
 	if err := d.members.NameFree(label, ""); err != nil {
 		var taken *NameTakenError
+		if errors.As(err, &taken) && fromPage {
+			return fmt.Errorf("you already call a colleague %s, so they need no link: ask Claude in a session in this room to invite %s. To invite someone new, give them another name", label, label)
+		}
 		if errors.As(err, &taken) {
 			return fmt.Errorf("you already call a colleague %s; to invite them, which needs no link, run %s", label, inEachHost("room-invite "+label))
 		}
@@ -592,7 +597,7 @@ func (d *Daemon) makeSignedLinkInvitation(rec LinkInvite) (string, error) {
 	if at := time.Unix(rec.At, 0); at.Before(time.Now().Add(-linkClockSkew)) || at.After(time.Now().Add(linkClockSkew)) {
 		return "", errors.New("the invitation's time is far from this machine's clock")
 	}
-	if err := d.linkLabelFree(rec.Label); err != nil {
+	if err := d.linkLabelFree(rec.Label, rec.FromPage); err != nil {
 		return "", err
 	}
 	room, ok := d.members.RoomByID(rec.Room)
@@ -1423,7 +1428,7 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 		err = d.members.Invite(inv.Room, peer)
 	}
 	if err != nil {
-		return linkResult{}, fmt.Errorf("%s is verified, and could not be put on the guest list of %s: %w", inv.Label, inv.RoomName, err)
+		return linkResult{}, fmt.Errorf("%s is verified, and could not be let in to %s: %w", inv.Label, inv.RoomName, err)
 	}
 	if len(inv.Replies) == 0 {
 		inv.Replies = append(inv.Replies, linkReply{Peer: peer, Name: claimed, At: now.UTC()})

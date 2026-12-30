@@ -191,10 +191,10 @@ trust. A link never takes a new key for a colleague you have: forget the old one
 Admitting a peer to a room says that its key may enter. Verifying the peer, by an
 invitation link and its reply, says that the key is your colleague's. A key substituted in
 transit passes every check except that confirmation, so a room exchanges turns only with
-guests you verified, and with guests a chain of the room's guests who verified each other
-joins to someone you verified. Such a guest is shown by the name the colleague who verified
-them gave them, with how they came in, such as "Ben, let in by Tara". A guest nobody you
-trust verified is held back: the room's page names them, and `room-status` marks them as
+colleagues you verified, and with colleagues joined to someone you verified by a chain of
+people in the room who verified each other. Such a colleague is shown by the name the colleague
+who verified them gave them, with how they came in, such as "Ben, let in by Tara". A colleague
+nobody you trust verified is held back: the room's page names them, and `room-status` marks them as
 unverified with their turns held back.
 
 ## Where the hooks look for the binary
@@ -226,7 +226,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   deleted. With no file, as on a
   computer of your own, your machine keeps every turn and says nothing of it.
 - A machine of yours on which no session has joined a room asks only your other machines for the
-  room, and asks them for its guest list and an outline of each turn, without the turn's text, so
+  room, and asks them for who is in it and an outline of each turn, without the turn's text, so
   that they learn it holds the room only that way. It never asks a colleague's machine for such
   a room, and answers a colleague's machine that asks for it with no turn and a statement that it
   holds none of the room's turns, so that the colleague's machine stops asking it. When it marks

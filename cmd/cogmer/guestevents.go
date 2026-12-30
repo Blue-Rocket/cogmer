@@ -513,7 +513,7 @@ func (d *Daemon) foundRoom(showOnly, enclave bool, nonce []byte, custodians []st
 // change to the list. Called with d.mu held.
 func (d *Daemon) eventListedRoom(roomID string) (Room, *Store, error) {
 	if !d.id.HasUser() {
-		return Room{}, nil, errors.New("this machine has no user yet, so it cannot change a guest list")
+		return Room{}, nil, errors.New("this machine has no user yet, so it cannot change who is in a room")
 	}
 	room, ok := d.members.RoomByID(roomID)
 	if !ok {
@@ -550,14 +550,14 @@ func (d *Daemon) prepareChange(kind, roomID, user string) (memberChange, error) 
 	switch kind {
 	case GuestInvite:
 		if user == d.id.User {
-			return memberChange{}, errors.New("you cannot invite yourself; another guest can invite you back")
+			return memberChange{}, errors.New("you cannot invite yourself; another colleague in the room can invite you back")
 		}
 		g, _, err := d.resolveRoomGuests(store, roomID)
 		if err != nil {
 			return memberChange{}, err
 		}
 		if !g.Admitted[d.id.User] {
-			return memberChange{}, fmt.Errorf("you are not on the guest list of %s, so an invitation of yours would not count", room.RoomName)
+			return memberChange{}, fmt.Errorf("you are not in %s, so an invitation of yours would not count", room.RoomName)
 		}
 		for _, ch := range g.Changes {
 			if ch.Kind == GuestRevoke && ch.Subject == user {
@@ -578,7 +578,7 @@ func (d *Daemon) prepareChange(kind, roomID, user string) (memberChange, error) 
 		}
 		g := d.guestList(roomID)
 		if g == nil || !g.Admitted[user] {
-			return memberChange{}, fmt.Errorf("%s is not on the guest list of %s", PeerName(user), room.RoomName)
+			return memberChange{}, fmt.Errorf("%s is not in %s", PeerName(user), room.RoomName)
 		}
 	default:
 		return memberChange{}, fmt.Errorf("%q is not a change the passkey approves", kind)
@@ -618,7 +618,7 @@ func (d *Daemon) appendApproved(c memberChange, p memberProof) (*Event, error) {
 func guestChangeText(e Event, shownAs func(string) string) string {
 	g, ok := guestEventFrom(e)
 	if !ok {
-		return "a change to the guest list this build cannot read"
+		return "a change to who is in the room that this build cannot read"
 	}
 	who := shownAs(g.Subject)
 	switch {
@@ -636,7 +636,7 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 	case g.Kind == GuestVouch:
 		return "vouched for " + who
 	default:
-		return "revoked " + who
+		return "removed " + who
 	}
 }
 

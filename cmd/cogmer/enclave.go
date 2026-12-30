@@ -199,9 +199,9 @@ func enclaveRefusalOf(id *Identity, cloud bool, custodians []string) string {
 	}
 	if err := admitsToEnclave(link, custodians); err != nil {
 		if link.Custody != nil && link.Custody.Where == CustodyHosted {
-			return fmt.Sprintf("This machine runs on %s, and this enclave keeps its turns only on computers its guests control or hosted by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Text(link.User), custodianText(custodians))
+			return fmt.Sprintf("This machine runs on %s, and this enclave keeps its turns only on computers the people in it control or hosted by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Text(link.User), custodianText(custodians))
 		}
-		return "This machine has not said where it runs, and an enclave keeps its turns only on computers its guests control. Say where it runs on its identity page first."
+		return "This machine has not said where it runs, and an enclave keeps its turns only on computers the people in it control. Say where it runs on its identity page first."
 	}
 	return ""
 }
@@ -475,8 +475,8 @@ func (d *Daemon) newcomerNotice(room Room, session string) string {
 // enclaveNote is what creating an enclave tells the user.
 const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns are kept only on machines whose users\n" +
 	"said, with their passkey, that they control the computer, on machines hosted by an operator the\n" +
-	"enclave allows, and in cloud sessions. A guest you invite receives its turns from their admission on, and the other guests'\n" +
-	"turns reach them once each guest acknowledges them.\n"
+	"enclave allows, and in cloud sessions. A colleague you invite receives its turns from their admission on, and the others'\n" +
+	"turns reach them once each of the others acknowledges them.\n"
 
 // enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
 // none of it; on a machine of the user's that holds it, which removed machines it waits for a
@@ -587,7 +587,7 @@ func (m *Membership) offerEnclaveNote(user string, f *EnclaveFounding) string {
 	if f == nil {
 		return ""
 	}
-	note := "This room is an enclave: its turns are kept only on computers its guests control"
+	note := "This room is an enclave: its turns are kept only on computers the people in it control"
 	if len(f.Custodians) > 0 {
 		note += ", or by " + strings.Join(f.Custodians, " or ")
 	}

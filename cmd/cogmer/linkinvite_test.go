@@ -242,6 +242,39 @@ func TestAReplyToACancelledInvitationSaysSoAndWhatToDoNext(t *testing.T) {
 	}
 }
 
+// An invitation cancelled before its colleague accepted it makes nobody the inviting user's colleague:
+// the colleague's machine records the inviting user as verified, since the link reached them from the
+// inviting user, but the inviting user's machine neither learns nor verifies the colleague, does not
+// let them in, and so refuses any offer of a room from them, which only a verified colleague can make
+// (D-404, an invitation link and its reply verify two colleagues over a channel they trust).
+func TestACancelledInvitationMakesNobodyTheInvitersColleague(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.cancelLinkInvitation(mustParseLink(t, invitation).Invitation); err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err == nil {
+		t.Fatal("a reply to a cancelled invitation was confirmed")
+	}
+	ben := b.d.id.User
+	if a.d.members.Knows(ben) || a.d.members.IsVerified(ben) {
+		t.Error("the inviting user's machine recorded the colleague of a cancelled invitation")
+	}
+	if a.d.members.IsGuest(room.RoomID, ben) {
+		t.Error("the colleague of a cancelled invitation was let in to the room")
+	}
+}
+
 // On the link's page, the opener's passkey confirms the link on one of their machines through the
 // relay: the machine says what to ask and gives a challenge, and acts only on a confirmation the
 // user's passkey signed over the link and that challenge, once (D-404).
@@ -777,5 +810,21 @@ func TestAConfirmedReplyOpenedAgainSaysTheColleagueWasAdded(t *testing.T) {
 	ask := a.d.previewLink(reply, now)
 	if !ask.Done || ask.Ask != "Nothing to confirm" || !strings.Contains(ask.Refused, "You added Dev to "+room.RoomName+" with this reply") {
 		t.Fatalf("the confirmed reply, opened again, is asked %+v", ask)
+	}
+}
+
+// The room status lists the invitations by link to the session's room that wait for a reply, so that a
+// session asked which invitations are open answers from it, and says when none is open.
+func TestTheRoomStatusListsTheRoomsOpenInvitations(t *testing.T) {
+	r := Room{RoomID: "r1", RoomName: "solar-wildwood"}
+	var b strings.Builder
+	renderOpenInvitations(&b, r, []linkWaiting{{Room: "r1", For: "Pia"}, {Room: "r2", For: "Zoe"}, {Room: "r1", For: "Kit"}})
+	if got := b.String(); !strings.Contains(got, `waiting for a reply: "Kit", "Pia".`) || strings.Contains(got, "Zoe") || !strings.Contains(got, "room-cancel-invite") {
+		t.Errorf("the room status says %q", got)
+	}
+	b.Reset()
+	renderOpenInvitations(&b, r, []linkWaiting{{Room: "r2", For: "Zoe"}})
+	if got := b.String(); !strings.Contains(got, "No invitation by link to solar-wildwood made on this machine is open.") {
+		t.Errorf("the room status with none open says %q", got)
 	}
 }

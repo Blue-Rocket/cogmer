@@ -1,6 +1,6 @@
 ---
 description: Show the room this session is in, and who is in it
-allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rooms:*), Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" guests:*), Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" where:*)
+allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rooms:*), Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" people:*), Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" where:*)
 disable-model-invocation: true
 ---
 
@@ -8,9 +8,9 @@ disable-model-invocation: true
 
 !`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rooms`
 
-## Guests of this session's room
+## Who is in this session's room
 
-!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" guests`
+!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" people`
 
 ## Where to watch it
 
@@ -25,7 +25,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rooms
 ```
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" guests
+bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" people
 ```
 
 ```
@@ -41,12 +41,15 @@ write it to the user plainly, without the marks.
 
 Summarize in a few lines: which room this session is in, who may enter it, and whether this
 session is sharing its turns or is paused, as the output's last line says.
-Say who made the room, as the output's "(made the room)" mark gives it. Say for each guest what the
+Say who made the room, as the output's "(made the room)" mark gives it. Say for each colleague what the
 output says of them: verified by the user; accepted through a colleague, by the name and the "let in
 by", "who let in" or "vouched for by" words the output gives, which is how to answer the user asking
-who that person is; reached through a guest who was removed, whose new turns no longer pass either
+who that person is; reached through a colleague who was removed, whose new turns no longer pass either
 way until an invitation link puts it right; or UNVERIFIED, with their turns held back, which
 inviting them by link clears.
+
+Name the invitations by link the output lists as open, which wait for a reply, or say that none is
+open when it says so.
 
 If the user asks how to remove someone from the room, give the room page's Remove button first,
 from the watch address below: a question asked in this session is shared with the room, the person

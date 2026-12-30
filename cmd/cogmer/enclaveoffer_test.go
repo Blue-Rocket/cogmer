@@ -35,15 +35,15 @@ func TestAnEnclavesOfferTellsTheInvitedUserBeforeJoining(t *testing.T) {
 	if !ok || !got.Enclave.founds(room.RoomID) {
 		t.Fatalf("the offer kept is %+v", got)
 	}
-	want := "This room is an enclave: its turns are kept only on computers its guests control. Your ‘server’, hosted by example.test, won't keep a copy. Your cloud sessions get the room's history from your colleagues' computers and your own, so a new session sees earlier turns only while one of those is on."
+	want := "This room is an enclave: its turns are kept only on computers the people in it control. Your ‘server’, hosted by example.test, won't keep a copy. Your cloud sessions get the room's history from your colleagues' computers and your own, so a new session sees earlier turns only while one of those is on."
 	if note := m.offerEnclaveNote(bo.id, got.Enclave); note != want {
 		t.Errorf("the user with a hosted machine is told %q", note)
 	}
-	if note := m.offerEnclaveNote(ana.id, got.Enclave); note != "This room is an enclave: its turns are kept only on computers its guests control." {
+	if note := m.offerEnclaveNote(ana.id, got.Enclave); note != "This room is an enclave: its turns are kept only on computers the people in it control." {
 		t.Errorf("a user with no hosted machine is told %q", note)
 	}
 	allowing := EnclaveFounding{Custodians: []string{"acme.example"}}
-	want = "This room is an enclave: its turns are kept only on computers its guests control, or by acme.example. Your ‘server’, hosted by example.test, won't keep a copy. Your cloud sessions get the room's history from the machines the enclave allows, so a new session sees earlier turns only while one of those is on."
+	want = "This room is an enclave: its turns are kept only on computers the people in it control, or by acme.example. Your ‘server’, hosted by example.test, won't keep a copy. Your cloud sessions get the room's history from the machines the enclave allows, so a new session sees earlier turns only while one of those is on."
 	if note := m.offerEnclaveNote(bo.id, &allowing); note != want {
 		t.Errorf("the user is told of an enclave that allows an operator %q", note)
 	}

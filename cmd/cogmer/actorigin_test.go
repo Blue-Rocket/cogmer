@@ -45,7 +45,7 @@ func TestACardForAnActAskedInWordsSaysTheUserDidNotTypeIt(t *testing.T) {
 	if len(cards) != 1 || !cards[0].Asked || cards[0].Unasked != "" || len(cards[0].Stakes) < 2 {
 		t.Fatalf("the card for an act asked for in words reads %+v", cards)
 	}
-	want := "You did not type this command. Your assistant ran it after a message of yours that names \"Sam\" (" + PeerName(sam) + ")."
+	want := "You did not type this command. Your assistant ran it after a message of yours that names \"Sam\"."
 	if cards[0].Stakes[0] != want {
 		t.Fatalf("the card opens %q, want %q", cards[0].Stakes[0], want)
 	}
@@ -124,7 +124,7 @@ func TestACardForAnUnaskedActSaysWhichColleaguesTurnsNamedIt(t *testing.T) {
 		t.Fatalf("cards: %+v", cards)
 	}
 	zed, yan := cards[0], cards[1]
-	want := "A turn from \"Sam\" (" + PeerName(sam) + ") that reached this session names \"Zed\"."
+	want := "A turn from \"Sam\" that reached this session names \"Zed\"."
 	if zed.Asked || zed.Heading != "Did you really invite \"Zed\"?" || len(zed.Stakes) == 0 || zed.Stakes[0] != want {
 		t.Fatalf("the card for an invitation a colleague's turn named reads %+v, want first %q", zed, want)
 	}
@@ -179,7 +179,7 @@ func TestAForgettingSaysWhatIsTrueNowOfTheColleagueInEachRoom(t *testing.T) {
 	}
 	approve(actInvite)
 	facts := m.d.forgetFacts(sam)
-	if len(facts) != 1 || !strings.Contains(facts[0], "is a guest of \""+room.RoomName+"\", and stays one") {
+	if len(facts) != 1 || !strings.Contains(facts[0], "is in \""+room.RoomName+"\", and stays in it") {
 		t.Fatalf("a guest's facts read %q", facts)
 	}
 	approve(actRevoke)
