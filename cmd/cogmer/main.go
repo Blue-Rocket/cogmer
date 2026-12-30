@@ -130,7 +130,10 @@ func main() {
 		runPause()
 	case "resume":
 		runResume()
+	case "people":
+		runGuests()
 	case "guests":
+		// The name the room status ran by before "people", which an older copy of the skill still runs.
 		runGuests()
 	case "invite":
 		runInvite(os.Args[2:])
@@ -1020,7 +1023,7 @@ func explainNameTaken(err error) {
 	fmt.Println("That is what an interception looks like after the fact, so check with them on")
 	fmt.Println("a call before recording it.")
 	fmt.Print(commandText("\nIf they really do have a new key, /cogmer:peer-forget the old one first.\n"))
-	fmt.Println("Forgetting leaves every room's guest list as it is, so invite the new key to")
+	fmt.Println("Forgetting takes nobody out of a room, so invite the new key to")
 	fmt.Println("their rooms on purpose; the old key stays on the lists it was on.")
 	fmt.Println("A colleague who made a user identity in cogmer does not come here: their machine")
 	fmt.Println("proves the new identity with the key you verified, and keeps the name you gave them.")
@@ -1377,7 +1380,7 @@ func roomListText(m *Membership, id *Identity, cur string, confirmed []linkWaiti
 		if r.ShowOnly {
 			note = "  show-only"
 		}
-		fmt.Fprintf(&b, "%s %-24s joined  %d guest(s)  %d session(s)%s\n",
+		fmt.Fprintf(&b, "%s %-24s joined  %d in the room  %d session(s)%s\n",
 			mark, r.RoomName, len(g), m.SessionsInRoom(r.RoomID), note)
 	}
 	type row struct{ name, says, note string }
@@ -1459,7 +1462,7 @@ func runCreateRoom(args []string) {
 		if enclave {
 			fmt.Printf("created the enclave %s\n  %s\n", r.RoomName, r.RoomID)
 			fmt.Print(enclaveNote)
-			fmt.Printf("Machines on computers your guests control are always allowed. Hosted machines allowed: %s.\n", allowedText(allow))
+			fmt.Printf("Machines on computers the people in the room control are always allowed. Hosted machines allowed: %s.\n", allowedText(allow))
 		} else {
 			fmt.Printf("created %s\n  %s\n", r.RoomName, r.RoomID)
 		}
@@ -1485,7 +1488,7 @@ func printCustodians() {
 	if err := postLocal("/room/guests", guestChangeRequest{Op: "custodians"}, &res); err != nil {
 		log.Fatalf("the daemon did not answer: %v", err)
 	}
-	fmt.Println("Machines on computers your guests control are always allowed.")
+	fmt.Println("Machines on computers the people in the room control are always allowed.")
 	if len(res.Custodians) == 0 {
 		fmt.Println("No operator's certificate is held here, so an enclave can allow no hosted machine.")
 		return
@@ -1839,15 +1842,42 @@ func runGuests() {
 		}
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
 		renderRemoval(os.Stdout, removal, removed, refusing)
+		// The invitations by link to the room that wait for a reply are listed with who is in it, so
+		// that a session asked which invitations are open answers from them.
+		var waiting struct {
+			Made []linkWaiting `json:"made"`
+		}
+		if up && postLocal("/link/waiting", struct{}{}, &waiting) == nil {
+			renderOpenInvitations(os.Stdout, r, waiting.Made)
+		}
 		// Removing a guest is asked for in a session, where the question is shared with the room, so
 		// the status names the page's way first (D-235, a room's one guest list, changed by any guest).
 		if !removed {
-			fmt.Print("\n" + commandText("To remove a guest from the room for everyone, use the Remove button beside them on the room's page, or\n"+
+			fmt.Print("\n" + commandText("To remove a colleague from the room for everyone, use the Remove button beside them on the room's page, or\n"+
 				"send /cogmer:room-revoke <name> in a session in the room. To let back in someone reached through a\n"+
-				"guest who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
+				"colleague who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
 		}
 		fmt.Print("\n" + sharingStatus(m, sessionID()))
 	})
+}
+
+// renderOpenInvitations lists the invitations by link to r, made on this machine, that no reply has
+// answered and nobody cancelled, with the command that cancels one.
+func renderOpenInvitations(w io.Writer, r Room, made []linkWaiting) {
+	var open []string
+	for _, l := range made {
+		if l.Room == r.RoomID {
+			open = append(open, quotedName(l.For))
+		}
+	}
+	sort.Strings(open)
+	fmt.Fprintln(w)
+	if len(open) == 0 {
+		fmt.Fprintf(w, "No invitation by link to %s made on this machine is open.\n", r.RoomName)
+		return
+	}
+	fmt.Fprintf(w, "Open invitations by link to %s, made on this machine and waiting for a reply: %s.\n", r.RoomName, strings.Join(open, ", "))
+	fmt.Fprint(w, commandText("To cancel one, send /cogmer:room-cancel-invite <name> in a session in the room, or use Cancel the invitation on the room's page.\n"))
 }
 
 // roomFounders is the users whose own invitation of themselves founded the room, as its events hold
@@ -1893,13 +1923,13 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "YOU WERE REMOVED FROM THIS ROOM. "+s.sentence())
 		fmt.Fprintln(w, "The room up to then stays readable here. Your sessions in it keep recording your turns on this")
-		fmt.Fprintln(w, "machine, and they reach the room if a guest invites you back.")
+		fmt.Fprintln(w, "machine, and they reach the room if a colleague in it invites you back.")
 		if s.Resuming {
-			fmt.Fprintln(w, "A guest has offered the room to you again, so it is coming back once their invitation arrives.")
+			fmt.Fprintln(w, "A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.")
 		}
 	case refusing:
 		fmt.Fprintln(w)
-		fmt.Fprintln(w, "The room's guests are refusing this machine, which usually means you were removed from the room.")
+		fmt.Fprintln(w, "The people in the room are refusing this machine, which usually means you were removed from the room.")
 	}
 }
 

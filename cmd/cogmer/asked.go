@@ -729,7 +729,7 @@ func takeCommandRan(home, sid string) bool {
 var commandsThatRunInASession = map[string]bool{
 	"whoami": true, "machines": true, "allow": true, "name": true, "conflicts": true, "peers": true, "pair": true,
 	"forget": true, "rename": true, "rooms": true, "start": true, "create": true, "join": true,
-	"link": true, "leave": true, "pause": true, "resume": true, "guests": true, "invite": true,
+	"link": true, "leave": true, "pause": true, "resume": true, "guests": true, "people": true, "invite": true,
 	"revoke": true, "cancel-invite": true, "doctor": true, "health": true, "log": true, "stop": true, "where": true,
 }
 

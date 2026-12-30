@@ -324,7 +324,7 @@ function read(path){
     // Tara", and is not marked unverified (D-471, a guest accepted through a chain is shown by the
     // name the guest who verified them gave them).
     const ident = mine ? ''
-      : (e.peerName&&!derived?'<span class="peer">'+esc(e.peerName)+'</span>':'')
+      : (e.peerName&&!derived?'<span class="peer" title="The name computed from their key, which nobody chose">key '+esc(e.peerName)+'</span>':'')
         +(e.vouched?'<span class="peer">'+esc(e.vouched)+'</span>':'')
         +(e.verified||e.vouched?'':'<span class="unverified">unverified</span>');
     // A turn shown here that no session has been given is the one difference between
@@ -367,8 +367,8 @@ function read(path){
     const p=document.createElement('p');
     const b=document.createElement('b'); b.textContent='You were removed from this room';
     p.append(b,' by '+(s.by||[]).join(' and ')+'. '+(s.stays||'')+' You can still read the room up to then here. Your new turns no longer reach the room, and its new turns no longer reach you. '
-      +'Your sessions in it keep your new turns on this machine, and they reach the room if a guest invites you back.'
-      +(s.resuming?' A guest has offered the room to you again, so it is coming back once their invitation arrives.':''));
+      +'Your sessions in it keep your new turns on this machine, and they reach the room if a colleague in it invites you back.'
+      +(s.resuming?' A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.':''));
     removed.replaceChildren(p);
   }
 
@@ -663,9 +663,10 @@ function read(path){
       // Whether a session of theirs has taken part is what every guest's machine can tell alike, from
       // the turns it holds, so the list says that and not which machines hold the room.
       if(!g.self&&!g.founder&&g.state==='guest'&&!g.chainBroke) how.push(g.tookPart?'has taken part':'no session of theirs has taken part yet');
-      if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
+      if(g.revokedBy&&g.revokedBy.length) how.push('removed by '+g.revokedBy.map(esc).join(', '));
       if(g.unconfirmed) how.push('said their machine is hosted by '+esc(g.unconfirmed)+', which no certificate confirms');
-      if(g.state==='removed') how.push('not a guest now');
+      if(g.state==='removed') how.push('not in the room now');
+      if(g.cutsOff&&g.cutsOff.length&&g.state==='guest') how.push('removing them also cuts you off from '+g.cutsOff.map(esc).join(' and ')+', whom you reach only through them');
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
       // Each other guest has a small button that takes them out of the room for everyone, which asks
       // first (removeGuest).
@@ -699,7 +700,7 @@ function read(path){
     });
     if(state.enclave){
       const p=document.createElement('p'); p.style.margin='0';
-      p.textContent='This is an enclave. Machines on computers your guests control are always allowed. Hosted machines allowed: '+((state.custodians||[]).length?'the operators of '+state.custodians.join(', '):'none')+'.';
+      p.textContent='This is an enclave. Machines on computers the people in the room control are always allowed. Hosted machines allowed: '+((state.custodians||[]).length?'the operators of '+state.custodians.join(', '):'none')+'.';
       nc.appendChild(p);
     }
     if(state.enclaveNote){
@@ -737,20 +738,20 @@ function read(path){
     let broken=0;
     const andList=l=>l.length>1?l.slice(0,-1).join(', ')+' and '+l[l.length-1]:l[0];
     // A user every colleague of whose is beyond a broken link reaches nobody in the room, so the page
-    // says so first, in a box of its own, with what gets them back in: a colleague still in the room
-    // inviting them by link (D-483, a guest whose chain a revocation broke is told why by the machines
-    // that refuse them).
+    // says so first, in a box of its own, with what puts it right: an invitation link between the user
+    // and any of those colleagues, made by either of them, since either one's link verifies the two
+    // (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them).
     const orList=l=>l.length>1?l.slice(0,-1).join(', ')+' or '+l[l.length-1]:l[0];
     if(state.cutOff&&(state.chainsBroken||[]).length){
       const all=[].concat(...state.chainsBroken.map(b=>b.names));
       const box=document.createElement('div'); box.className='cutOff'; box.setAttribute('role','alert');
-      box.appendChild(Object.assign(document.createElement('h3'),{textContent:'You are cut off from this room'}));
+      box.appendChild(Object.assign(document.createElement('h3'),{textContent:'Your turns reach nobody in this room'}));
       state.chainsBroken.forEach(b=>{
-        const by=(b.revokedBy||[]).length?andList(b.revokedBy)+' removed '+b.through+', and you':'You';
+        const by=(b.revokedBy||[]).length?(b.revokedByYou&&b.revokedBy.length===1?'You':andList(b.revokedBy))+' removed '+b.through+', and you':'You';
         box.appendChild(Object.assign(document.createElement('p'),{textContent:by+' reached '+andList(b.names)+' only through '+b.through+'.'}));
       });
-      box.appendChild(Object.assign(document.createElement('p'),{textContent:'Your new turns reach nobody in the room, and theirs no longer reach you. What was written before stays here.'}));
-      box.appendChild(Object.assign(document.createElement('p'),{textContent:'To get back in, ask '+orList(all)+', in a chat or email you already share, to invite you by link from their room page. Once they confirm your reply, turns pass again.'}));
+      box.appendChild(Object.assign(document.createElement('p'),{textContent:'Your new turns no longer reach '+andList(all)+', and theirs no longer reach you. What was written before stays here.'}));
+      box.appendChild(Object.assign(document.createElement('p'),{textContent:'To work with '+orList(all)+' again, invite them with Invite a colleague by link below, or ask them, in a chat or email you already share, to invite you by link from their room page. Once the reply is confirmed, turns pass again.'}));
       nc.appendChild(box); broken++;
     }
     (state.cutOff?[]:(state.chainsBroken||[])).forEach(b=>{
@@ -805,7 +806,15 @@ function read(path){
       const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
       const go=button('Make the link',()=>{
         go.disabled=true; inviteError='';
-        post('/link/invite',{room:inviteRoom,name:name.value}).then(r=>{
+        // The machine may first test that colleagues can reach it, so the page says it is working, and
+        // says so plainly if no answer comes, rather than showing nothing.
+        const status=node('p','Making the link\u2026'); status.setAttribute('role','status'); go.after(status);
+        let answered=false;
+        const slow=setTimeout(()=>{ if(answered) return; answered=true; go.disabled=false; inviteError='your machine did not answer in time. Try again in a moment.'; renderInvite(); },30000);
+        Promise.resolve(post('/link/invite',{room:inviteRoom,name:name.value})).catch(()=>({error:'your cogmer did not answer'})).then(r=>{
+          if(answered) return;
+          answered=true; clearTimeout(slow); status.remove();
+          r=r||{};
           go.disabled=false;
           // The user's passkey makes the link, and the signing page, which the click goes to at once on
           // the computer's own page and on a hosted page alike, brings the user back to this page, which
@@ -952,7 +961,7 @@ function read(path){
       if(g.peerName&&g.peerName!==g.name) li.append(' ',el('span',g.peerName,'peer'));
       const bits=[g.self?'you':(g.verified?'verified':(g.vouched||'not verified'))];
       bits.push(g.turns?g.turns+(g.turns===1?' turn':' turns')+', the last at '+g.lastWrote:'no turns');
-      if(g.state==='removed') bits.push('not a guest now');
+      if(g.state==='removed') bits.push('not in the room now');
       if(g.state==='unsettled') bits.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
       li.append(' \u2014 '+bits.join('; '));
       guests.append(li);
@@ -962,7 +971,7 @@ function read(path){
     if(!(s.changes||[]).length) changes.append(el('li','none','none'));
     const parts=[where];
     if(s.waits) parts.push(el('p',s.waits));
-    structureEl.replaceChildren(...parts,el('h2','Guests'),guests,el('h2','Removals and revocations'),changes);
+    structureEl.replaceChildren(...parts,el('h2','Who is in the room'),guests,el('h2','Removals'),changes);
     structureEl.hidden=false;
   }
 
@@ -1239,7 +1248,12 @@ function read(path){
   }
   function createOpen(){
     const form=node('fieldset');
-    const kind=n=>{ const l=node('label'); const r=document.createElement('input'); r.type='radio'; r.name='kind'; r.value=n; l.append(r,' '+(n==='room'?'Room':'Enclave')); return [l,r]; };
+    // Each kind says in a line what the user gets from it, since the word enclave says nothing by itself.
+    const kind=n=>{ const l=node('label'); l.style.display='block'; const r=document.createElement('input'); r.type='radio'; r.name='kind'; r.value=n;
+      l.append(r,' '+(n==='room'?'Room':'Enclave'),node('span','say',n==='room'
+        ?' \u2014 everyone you let in reads the whole conversation.'
+        :' \u2014 the conversation stays on computers the people in it control, in their cloud sessions and on machines hosted only by operators you allow, and a newcomer reads only what is said after they arrive.'));
+      return [l,r]; };
     const [roomL,roomR]=kind('room'), [encL,encR]=kind('enclave');
     roomR.checked=true;
     const ops=node('div'); ops.hidden=true;
@@ -1253,7 +1267,7 @@ function read(path){
       ops.hidden=!encR.checked;
       if(!encR.checked||asked) return;
       asked=true;
-      ops.replaceChildren(node('p','say','Machines on computers your guests control are always allowed.'));
+      ops.replaceChildren(node('p','say','Machines on computers the people in the room control are always allowed.'));
       post('/room/guests',{op:'custodians'}).then(r=>{
         const list=r.custodians||[];
         if(r.error){ ops.append(node('p','err',r.error)); return; }

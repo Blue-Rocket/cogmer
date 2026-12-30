@@ -53,7 +53,7 @@ the user wants, show the available commands and ask which they want.
 | `room-pause` | `pause` |
 | `room-resume` | `resume` |
 | `room-list` | `rooms` |
-| `room-status` | `guests` |
+| `room-status` | `people` |
 | `room-log` | `log` |
 | `room-invite` | `invite <peer>` |
 | `room-cancel-invite` | `cancel-invite <name>` |

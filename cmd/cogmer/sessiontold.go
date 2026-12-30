@@ -135,7 +135,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			if hasTurn {
 				took = fmt.Sprintf("A session of %s's has taken part in the room.", name)
 			}
-			out += fmt.Sprintf("Your user let %s in to this session's room at %s, so %s is a guest of the room and needs no invitation. %s\n",
+			out += fmt.Sprintf("Your user let %s in to this session's room at %s, so %s is in the room and needs no invitation. %s\n",
 				name, at.Local().Format("15:04"), name, took)
 			tell = append(tell, e)
 		case hasTurn && offered[first]:

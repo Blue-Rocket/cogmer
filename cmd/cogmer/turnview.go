@@ -47,7 +47,7 @@ func (s standing) markText() string {
 	case standingRemovedMachine:
 		return "from a removed machine"
 	case standingRemovedGuest:
-		return "from a removed guest"
+		return "from a colleague who was removed"
 	case standingAwaitingCutoff:
 		return "from a removed machine, not given to an assistant until the room says where its turns stop counting"
 	}
@@ -277,9 +277,9 @@ func (s *sessionStanding) sentence() string {
 // assistant asked does not look for it in cogmer's files, and that the question itself is shared
 // with the room, the person asked about included.
 func (s *sessionStanding) guestsSentence() string {
-	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each guest on the room's page does it for everyone, and %sroom-revoke with their name does it from a session in the room; "+
+	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each colleague in the list of who is in the room, on the room's page does it for everyone, and %sroom-revoke with their name does it from a session in the room; "+
 		"suggest the page, since what your user asks here is shared with the room, the person asked about included. "+
-		"Someone cut off because a guest they were reached through was removed comes back through an invitation link made with Invite a colleague by link on the room's page, complete once the inviting user confirms their reply. ",
+		"Someone cut off because a colleague they were reached through was removed comes back through an invitation link made with Invite a colleague by link on the room's page, complete once the inviting user confirms their reply. ",
 		s.prefix)
 }
 
@@ -393,6 +393,11 @@ type uiGuest struct {
 	// session of theirs has taken part, since every guest's machine that holds the room's turns can
 	// tell it alike, where which machines hold the room each machine learns differently.
 	TookPart bool `json:"tookPart,omitempty"`
+	// CutsOff is each colleague the user reaches in the room only through this guest, as the list
+	// names them, whom removing this guest cuts the user off from, which the list says beside the
+	// guest's Remove before the user presses it (D-470, a room accepts the people its verified members
+	// verified).
+	CutsOff []string `json:"cutsOff,omitempty"`
 	// Unconfirmed is the domain the guest's reply link said hosts their machine, when a machine of
 	// theirs has joined the room and no certificate of that domain's operator for a machine of theirs
 	// counts here, so that the view says plainly that what the inviting user was told is not
@@ -485,6 +490,14 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			case c.Kind == GuestRevoke:
 				v.RevokedBy = appendOnce(v.RevokedBy, name(c.Author))
 			}
+		}
+		if admitted && !v.Self {
+			for x := range trust.via {
+				if x != u && reachedOnlyThrough(trust, x, u) {
+					v.CutsOff = append(v.CutsOff, name(x))
+				}
+			}
+			sort.Strings(v.CutsOff)
 		}
 		switch {
 		case admitted:
@@ -806,7 +819,7 @@ func (d *Daemon) expulsionNotice(room Room, session string) string {
 		return ""
 	}
 	return "<cogmer-notice>\n" + s.sentence() +
-		" This session keeps recording its own turns on this machine, and they reach the room if a guest invites you back." +
+		" This session keeps recording its own turns on this machine, and they reach the room if a colleague in it invites you back." +
 		" This session cannot join another room; a new session can.\n</cogmer-notice>\n"
 }
 
@@ -867,11 +880,12 @@ func (d *Daemon) chainNotice(room Room, session string, trust *roomTrust) string
 		}
 		if cut {
 			// The user reaches nobody in the room, so the session is told that no turn of its user's
-			// reaches anyone now, so that it claims no delivery, and what gets the user back in.
-			out += lead + fmt.Sprintf(" Your user is cut off from this session's room: no turn of this session's since then reaches anyone there, "+
-				"and colleagues' new turns do not reach it; what they wrote before stays. Do not tell your user that any message of theirs since then reached anyone. "+
-				"Tell them plainly that they are cut off, and that to get back in they ask %s, in a chat or email they already share, "+
-				"to invite them by link from their room page; once that colleague confirms their reply, turns pass again.\n", orList(who))
+			// reaches anyone now, so that it claims no delivery, and what puts it right: an invitation
+			// link between the user and any of those colleagues, made by either of them.
+			out += lead + fmt.Sprintf(" No turn of this session's since then reaches anyone in this session's room, "+
+				"and the new turns of %s do not reach it; what they wrote before stays. Do not tell your user that any message of theirs since then reached anyone. "+
+				"Tell them plainly that their turns reach nobody in the room now, and that to work with %s again they invite them with Invite a colleague by link on the room's page, "+
+				"or ask them, in a chat or email they already share, to invite your user by link from their room page; once the reply is confirmed, turns pass again.\n", andList(who), orList(who))
 			continue
 		}
 		out += lead + fmt.Sprintf(" From now on this session's turns do not reach %s, and their new turns do not reach this session; "+

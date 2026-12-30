@@ -7,7 +7,7 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, inviteShownDigest, describe, askerWords, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, inviteShownDigest, describe, question, askerWords, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential, signedByUser } from "./hosting.js";
 import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -750,7 +750,11 @@ async function main() {
       challenge = await recordHash(record);
       show([await describe(record, SITE, ret)]);
     }
-    head("Sign with your passkey", `${asker} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
+    // An act or an invitation is put as a question, as the card on the user's own page puts it; anything
+    // else names the page that asked.
+    const asked = question(record);
+    if (asked) head(asked, "Nothing changes unless you choose Yes.");
+    else head("Sign with your passkey", `${asker} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     whereTo();
     go.textContent = "Sign with my passkey";
     // An invitation the user typed in a session comes with what its link carries besides the record, so
@@ -772,12 +776,12 @@ async function main() {
       } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
     };
     go.hidden = false;
-    // A record a click on the user's own page asked for, or one their assistant asked for that no
-    // message of theirs did, puts No first and larger, which signs nothing and goes back, so that the
-    // safe answer is the easy one (D-482, a request the user's message did not make is put to the user
-    // as a question whose safe answer is the easier one).
-    if (record.fromPage || record.unasked) {
-      go.className = "secondary";
+    // Every act or invitation, however it was asked for, puts No first and larger, which signs nothing
+    // and goes back, and the passkey's answer small beneath it, so that the safe answer is the easy one
+    // (D-482, a request the user's message did not make is put to the user as a question whose safe
+    // answer is the easier one).
+    if (asked) {
+      go.className = "small";
       go.textContent = "Yes, sign with my passkey";
       stop.className = "primary";
       stop.textContent = "No";
@@ -785,12 +789,6 @@ async function main() {
       go.before(stop);
       stop.hidden = false;
       stop.focus();
-    } else if (record.typed) {
-      // A command the user typed keeps the passkey's button first, with a No beside it, as its line says.
-      stop.className = "secondary";
-      stop.textContent = "No";
-      stop.onclick = () => { location.assign(new URL(ret).origin + new URL(ret).pathname); };
-      stop.hidden = false;
     }
     return;
   } else {

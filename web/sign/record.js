@@ -382,7 +382,7 @@ export async function describe(r, site, ret) {
     if (r.founds) tech("New room's random value", r.founds);
   } else if (r.scheme === 25) {
     lines.push(["What", r.kind === "i"
-      ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
+      ? "Accepting this invitation, and confirming that it reached you from the person who sent it"
       : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
@@ -456,7 +456,7 @@ function pageWords(ret, site) {
   let u;
   try { u = new URL(ret); } catch { return "your page"; }
   if (loopback(ret)) return u.pathname.startsWith("/room/") ? "your room page" : "your cogmer page";
-  if (hostedID(ret, site) !== null) return "the hosted machine's page at " + u.host;
+  if (hostedID(ret, site) !== null) return "your hosted machine's page";
   return "your page";
 }
 
@@ -465,6 +465,34 @@ function pageWords(ret, site) {
 function clickedButton(r) {
   if (r.scheme === 24) return "Make the link";
   return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Invite" }[r.act] || "the button";
+}
+
+// question is the heading of the page for an act or an invitation the passkey approves, which puts it
+// to the user as a question whose safe answer, No, is the larger, as the card on the user's own page
+// puts it: provocative when no message of the user's asked for it, and calm otherwise, so that the alarm
+// stays rare enough to mean something (D-482, a request the user's message did not make is put to the
+// user as a question whose safe answer is the easier one). It is "" for a record that approves no act.
+export function question(r) {
+  if (r.scheme !== 23 && r.scheme !== 24) return "";
+  const pick = (alarm, calm) => (r.unasked ? alarm : calm);
+  const room = r.scheme === 24 && r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName || "the room";
+  if (r.scheme === 24) {
+    const who = r.label || "someone";
+    return pick("Did you really invite " + who + "?", "Invite " + who + " to " + room + "?");
+  }
+  const who = r.subjectName || "this colleague";
+  const byLink = r.act === "invite" && !/^(p256|ed25519):/.test(r.subject || "");
+  if (byLink) return pick("Did you really invite " + who + "?", "Invite " + who + " to " + room + "?");
+  switch (r.act) {
+    case "invite": return pick("Did you really invite " + who + "?", "Add " + who + " to " + room + "?");
+    case "revoke": return pick("Did you really remove " + who + "?", "Remove " + who + " from " + room + "?");
+    case "forget": return pick("Did you really forget " + who + "?", "Forget " + who + " on every machine of yours?");
+    case "ack": return pick("Did you really acknowledge " + who + "?", "Share your turns in " + room + " with " + who + "?");
+    case "rename": return pick("Did you really rename " + who + "?", "Rename " + who + "?");
+    case "name": return pick("Did you really change your name?", "Change the name colleagues see for you?");
+    case "cancel-invite": return pick("Did you really cancel the invitation for " + who + "?", "Cancel the invitation for " + who + "?");
+  }
+  return pick("Did you really ask for this?", "Go ahead with this?");
 }
 
 // signedElsewhere is why the page signs record for no page that sends it here, or "" when it may.
@@ -525,15 +553,13 @@ export function hostedID(address, site) {
 }
 
 // askerWords names the page that sent the user to the signing page in words the user recognizes: their
-// cogmer page on this computer for a loopback address, and a hosted machine's page by its host for a
-// hosted page of the site this signing page serves. Any other page that may be sent a signature is named by its
-// address. The address itself is shown among the technical details either way, since it is where the
-// signature goes.
+// cogmer page on this computer for a loopback address, and a hosted machine's page for a hosted page of
+// the site this signing page serves, which the page checks is the user's machine before it sends the
+// passkey's answer there. Any other page that may be sent a signature is named by its address. The
+// address itself is shown among the technical details either way, since it is where the signature goes.
 export function askerWords(address, site) {
   if (loopback(address)) return "Your cogmer page on this computer";
-  // Any hosted page of the site may send the user here, so its host is named until the passkey's
-  // answer shows whose it is.
-  if (hostedID(address, site) !== null) return "The hosted machine's page at " + new URL(address).host;
+  if (hostedID(address, site) !== null) return "A hosted machine's page";
   try { return "The page at " + new URL(address).host; } catch { return "A page"; }
 }
 

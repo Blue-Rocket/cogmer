@@ -15,8 +15,9 @@ session by themselves; never pass or guess a session identifier.
 
 | The user asks to | Arguments |
 |---|---|
-| see their room, who is in it, and whether this session is sharing | `rooms`, then `guests`, then `where` |
+| see their room, who is in it, and whether this session is sharing | `rooms`, then `people`, then `where` |
 | list their rooms | `rooms` |
+| see which invitations they have open | `people` |
 | read the room's conversation | `log` |
 | see their colleagues | `peers` |
 | see cogmer's own status here | `whoami` |

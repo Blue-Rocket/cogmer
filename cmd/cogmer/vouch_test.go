@@ -792,8 +792,8 @@ func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *
 		got, _ := hookPost(t, c.dev.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "devs", PromptID: id, Prompt: "is everyone still getting what I write?", CWD: "/tmp"})["context"].(string)
 		return got
 	}
-	if got := prompt("p1"); !strings.Contains(got, `"Tara" removed "Cleo" from this session's room`) || !strings.Contains(got, "Your user is cut off from this session's room") ||
-		!strings.Contains(got, "Do not tell your user that any message of theirs since then reached anyone") || !strings.Contains(got, "to invite them by link") {
+	if got := prompt("p1"); !strings.Contains(got, `"Tara" removed "Cleo" from this session's room`) || !strings.Contains(got, "No turn of this session's since then reaches anyone in this session's room") ||
+		!strings.Contains(got, "Do not tell your user that any message of theirs since then reached anyone") || !strings.Contains(got, "invite them with Invite a colleague by link") {
 		t.Errorf("Dev's session was not told that the chain broke:\n%s", got)
 	}
 	if got := prompt("p2"); strings.Contains(got, `removed "Cleo"`) {
@@ -946,7 +946,7 @@ func TestTheBlockSaysWhoMadeTheRoomAndHowAGuestIsRemoved(t *testing.T) {
 	}
 	block := FormatTeamContext(evs, receivingFacts{m: c.dev.d.members, self: c.dev.d.id.Peer(), trust: c.dev.d.trustIn(c.room.RoomID),
 		session: &sessionStanding{prefix: "/cogmer:"}, founders: c.dev.d.foundersOf(store, c.room.RoomID)})
-	for _, want := range []string{`"madeRoom":true`, "/cogmer:room-revoke", "Remove button beside each guest on the room's page", "Invite a colleague by link"} {
+	for _, want := range []string{`"madeRoom":true`, "/cogmer:room-revoke", "Remove button beside each colleague in the list of who is in the room", "Invite a colleague by link"} {
 		if !strings.Contains(block, want) {
 			t.Errorf("the block lacks %q:\n%s", want, block)
 		}
@@ -1090,6 +1090,42 @@ func TestAWithdrawalCountsWhateverSharesItsSequence(t *testing.T) {
 	for _, v := range g.Vouches {
 		if v.Author == c.taraU.id && v.Subject == c.cleoU.id {
 			t.Fatal("a conflict at the withdrawal's sequence left Tara's vouch for the colleague she forgot counting")
+		}
+	}
+}
+
+// Before a user removes a colleague through whom alone they reach others in the room, the room's list
+// names those others beside the colleague, and the question about removing the colleague names them
+// too, so that nobody is cut off by a removal the user did not know would do it.
+func TestRemovingAColleagueNamesWhomItCutsTheUserOffFrom(t *testing.T) {
+	c := newChainRoom(t)
+	c.tara.d.home, c.dev.d.home = t.TempDir(), t.TempDir()
+	c.vouchAll(t)
+	c.sayAll(t)
+	c.syncLinks(t)
+	st, err := c.dev.d.snapshot(c.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cleo *uiGuest
+	for i := range st.Guests {
+		if st.Guests[i].PeerID == c.cleoU.id {
+			cleo = &st.Guests[i]
+		}
+	}
+	if cleo == nil || strings.Join(cleo.CutsOff, ",") != "Ben,Tara" {
+		t.Fatalf("Dev's list shows Cleo as %+v, want removing Cleo to name Ben and Tara", cleo)
+	}
+	card := c.dev.d.cardFor(&pendingAct{ID: "x", Req: actRequest{Act: actRevoke, RoomID: c.room.RoomID, Peer: c.cleoU.id, Asked: true}})
+	last := card.Stakes[len(card.Stakes)-1]
+	if !strings.Contains(last, "Ben") || !strings.Contains(last, "Tara") || !strings.Contains(last, "cut off from them too") {
+		t.Errorf("the question about removing Cleo reads %+v, want it to name Ben and Tara as cut off", card.Stakes)
+	}
+	// Nobody is reached only through Ben, so the question about removing him names nobody else.
+	card = c.dev.d.cardFor(&pendingAct{ID: "y", Req: actRequest{Act: actRevoke, RoomID: c.room.RoomID, Peer: c.benU.id, Asked: true}})
+	for _, s := range card.Stakes {
+		if strings.Contains(s, "cut off") {
+			t.Errorf("the question about removing Ben says %q", s)
 		}
 	}
 }

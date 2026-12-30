@@ -708,7 +708,7 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 }
 
 // A revoked guest's turn stored before a revocation with an earlier cutoff reached this
-// machine is shown marked as from a removed guest, marked in the export and never given
+// machine is shown marked as from a colleague who was removed, marked in the export and never given
 // to a session (D-236).
 func TestARevokedGuestsTurnPastTheCutoffIsMarkedAndNeverGiven(t *testing.T) {
 	a := newMachine(t)
@@ -755,13 +755,13 @@ func TestARevokedGuestsTurnPastTheCutoffIsMarkedAndNeverGiven(t *testing.T) {
 		t.Errorf("the session was given: %s", got)
 	}
 	st, export := pageAndExport(t, a, room)
-	if e := shownTurn(st, "BEN PAST"); e == nil || e.Marked != "from a removed guest" || e.NotInSession {
+	if e := shownTurn(st, "BEN PAST"); e == nil || e.Marked != "from a colleague who was removed" || e.NotInSession {
 		t.Errorf("the turn past the revocation's cutoff is shown as %+v", e)
 	}
 	if e := shownTurn(st, "BEN WITHIN"); e == nil || e.Marked != "" {
 		t.Errorf("the turn within the cutoff is shown as %+v", e)
 	}
-	if !strings.Contains(export, "from a removed guest; it does not count") {
+	if !strings.Contains(export, "from a colleague who was removed; it does not count") {
 		t.Errorf("the export does not mark the turn:\n%s", export)
 	}
 }

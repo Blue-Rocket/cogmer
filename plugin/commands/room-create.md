@@ -43,15 +43,15 @@ cannot be changed for this room, and their colleagues' sessions still receive th
 user's turns unless the colleagues joined show-only too. Do not offer to change it.
 
 If the output lists the domains an enclave can allow, which `--custodians` prints and which creates
-nothing, show the user the line "Machines on computers your guests control are always allowed."
+nothing, show the user the line "Machines on computers the people in the room control are always allowed."
 and each domain as a choice none of which is chosen, and ask which, if any, the enclave should
 allow. Then run the command again with `--enclave` and one `--allow <domain>` for each domain the
 user chose. Never pass a domain the list did not show, and never choose one for the user.
 
 If the output says the room is an enclave, say what that means in a few words: its turns are
 kept only on machines whose users said with their passkey that they control the computer, on
-machines hosted by the operators it allows, which the output names, and in cloud sessions; a guest invited later receives it from their
-admission on; and each guest's turns reach a newcomer only once that guest acknowledges the
+machines hosted by the operators it allows, which the output names, and in cloud sessions; a colleague invited later receives it from their
+admission on; and each colleague's turns reach a newcomer only once that colleague acknowledges the
 newcomer in the room view. Say that this cannot be changed for this room.
 
 If the output says this session is already in a room, or has left one, and that nothing was

@@ -95,7 +95,7 @@ func TestChromeTheRoomPagesRemoveGoesStraightToThePasskey(t *testing.T) {
 	if admitted() {
 		t.Error("the approved removal left the guest on the room's guest list")
 	}
-	b.waitFor("the guest shown as revoked", `document.getElementById('guestList').textContent.includes('revoked by you')`)
+	b.waitFor("the guest shown as removed", `document.getElementById('guestList').textContent.includes('removed by you')`)
 	if ran, _ := eval[bool](b, `typeof __p !== 'undefined'`); ran {
 		t.Error("a guest's claim ran script on the room page")
 	}

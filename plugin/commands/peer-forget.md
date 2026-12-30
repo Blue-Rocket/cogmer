@@ -28,10 +28,10 @@ the output says it was not done, relay that and stop.
 
 Describe what forgetting would change only from the lines under "What is true now" in the output,
 which come from cogmer's records at this moment, and never from what you remember of the room: who is
-a guest, who was removed and whom the user reaches through whom may have changed since. If the output
+in a room, who was removed and whom the user reaches through whom may have changed since. If the output
 has no such lines, the colleague is in no room this machine holds.
 
 Once confirmed, the user's machines stop recognizing the colleague, and their turns stop reaching
-the user unless a colleague the user verified verified them in that room. Forgetting changes no
-room's guest list. To work with them again, the user invites them by link with
+the user unless a colleague the user verified verified them in that room. Forgetting takes nobody
+out of a room. To work with them again, the user invites them by link with
 `/cogmer:room-invite`, as they would someone new.

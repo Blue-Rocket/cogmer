@@ -97,7 +97,7 @@ func TestAStructureOnlyRoomsPageShowsItsGuestsTurnCountsAndWhereItsTurnsAreKept(
 	if them == nil || !them.Verified || them.Name != "cal" || them.State != "removed" || them.Turns != 0 {
 		t.Errorf("the revoked colleague is shown as %+v among %+v", them, s.Guests)
 	}
-	if len(s.Changes) != 1 || s.Changes[0].By != "you" || !strings.Contains(s.Changes[0].Text, "revoked cal") || s.Changes[0].At == "" {
+	if len(s.Changes) != 1 || s.Changes[0].By != "you" || !strings.Contains(s.Changes[0].Text, "removed cal") || s.Changes[0].At == "" {
 		t.Errorf("the removals and revocations are %+v, want the one revocation", s.Changes)
 	}
 	if len(s.Keepers) != 1 || s.Keepers[0].Key != machineKeyOf(a) || s.Keepers[0].Name != "laptop" || !s.Readable || s.Enclave {
