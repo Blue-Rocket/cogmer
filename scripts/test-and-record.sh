@@ -9,9 +9,10 @@
 # By default it runs the suite with -short, which leaves out the tests that build
 # programs and run them, and records the tree in .git/suite-passed-short, which is what
 # a commit waits on. With --full it runs the whole suite and records the tree in
-# .git/suite-passed as well, and .githooks/pre-push lets a commit of exactly that tree
-# through without running the whole suite again. A push therefore always has the whole
-# suite behind it, and a commit has every test that runs in a few seconds.
+# .git/suite-passed as well, and .githooks/pre-push lets a push of exactly that tree to
+# staging or main through without running the whole suite again. A push to staging or
+# main therefore always has the whole suite behind it, and a commit has every test that
+# runs in a few seconds.
 #
 # It exits non-zero when a test fails, when a tracked file differs from what is staged,
 # or when a Go file the build would read is untracked, since the tree recorded would
@@ -57,5 +58,5 @@ if [ -n "$full" ]; then
   mkdir -p "$gitdir/suite-passed" && touch "$gitdir/suite-passed/$tree"
   echo "test-and-record: tree $tree passed the whole suite"
 else
-  echo "test-and-record: tree $tree passed the short suite; a push runs the whole suite unless --full passed on it"
+  echo "test-and-record: tree $tree passed the short suite; a push to staging or main runs the whole suite unless --full passed on it"
 fi
