@@ -17,24 +17,23 @@ check the code it describes before relying on it.
 
 ## Find the decisions for an area
 
-1. Read `docs/decisions/areas.md`. It lists the areas, each with what it covers, and a decision
-   may belong to several.
-2. List the active decisions in an area. The date line of each file ends with its areas.
-
-   ```
-   rg -l 'Status:\*\* (active|not built).*Areas:.*\bpairing\b' docs/decisions
-   ```
-
-   Replace `pairing` with the area. A file name carries the number and the title, so the list is
-   readable without opening anything.
-3. Read each file found, and read **Rejected.** and **Limits.** closely. A change that revives a
-   rejected alternative needs a reason the file does not already answer.
+1. Read `docs/decisions/index.md` first. It lists each active or not built decision under
+   each of its areas, by number and title, and each title states the decision. The areas are
+   in the order `docs/decisions/areas.md` gives, each opening with what it covers, so read
+   only the sections for the areas the change touches.
+2. Open only the entries whose titles bear on the change: those deciding the question it
+   changes, or one it depends on or rules out. The index gives no file names, and
+   `ls docs/decisions/D-054-*` finds an entry's file from its number. Never read a whole area's entries to be safe;
+   an area can hold over a hundred.
+3. In each entry opened, read **Rejected.** and **Limits.** closely, and open the decisions
+   it cites as well. A change that revives a rejected alternative needs a reason the file
+   does not already answer.
 4. A subject that spans areas is found by its words in the titles, with
-   `ls docs/decisions | rg -i 'word'`.
+   `rg -i 'word' docs/decisions/index.md`.
 5. To follow a citation such as `D-054`, run `ls docs/decisions | rg D-054`. A file whose status is
-   withdrawn, moved, removed, merged or retired names what replaced it or where it went. A merged
-   or retired file also names the commit holding its last full text, which `git show` prints,
-   for a comment written against the old wording.
+   withdrawn, moved, removed, merged or retired names what replaced it or where it went, and
+   the index leaves it out. A merged or retired file also names the commit holding its last
+   full text, which `git show` prints, for a comment written against the old wording.
 6. For a decision in the new form, the mechanism is found where it cites the decision:
    `rg -n 'D-054\b' cmd internal scripts plugin web packaging`.
 
@@ -48,8 +47,14 @@ the earlier entry becomes a tombstone, and the reason goes in the replacing deci
 **Rejected.**, as `docs/writing.md` W-37 says.
 
 A change that would add a decision says how the choice clears the bar in W-43 (a new decision
-clears the bar). A choice that applies a decision already recorded takes no new entry, and a
-choice that fails the bar goes where W-43 sends it, such as a comment at the code or a test.
+clears the bar) and W-47 (a choice one test, comment or line of the specification could hold
+takes no decision). A choice that applies a decision already recorded takes no new entry, and a
+choice that fails the bar goes where those rules send it: a test whose name and comment state
+it, a comment at the code, or a line of the specification.
+
+A change that adds a decision, changes a title, an area or a status, or makes an entry a
+tombstone runs `go run ./cmd/decisionindex` in the same commit, which rewrites the index.
+Run `scripts/check-docs.sh` after editing any decision, before any suite.
 
 A change that has to edit an old-form entry says how the entry fares against the same bar,
 as W-46 (an old-form entry a change must edit is judged against the bar first) requires:

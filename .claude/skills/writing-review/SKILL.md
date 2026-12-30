@@ -33,7 +33,7 @@ specification, README, commit message) and read the guide's template for it.
 
 ```
 WRITING_REVIEW=<file>,<file> go test ./cmd/cogmer -run TestReviewOneDocument -count=1
-go test ./cmd/cogmer -run 'TestCitations|TestLaterDecisions' -count=1
+scripts/check-docs.sh
 ```
 
 The first runs the word, mark and structure checks on the named files even when

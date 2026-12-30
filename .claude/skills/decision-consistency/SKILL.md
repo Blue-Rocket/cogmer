@@ -3,6 +3,7 @@ name: decision-consistency
 description: Check the decisions a push adds or changes against the other active decisions they touch, for contradictions, revived rejected alternatives and earlier entries left unrewritten. Use before a push that changes docs/decisions/, when the push hook asks for it, or when asked to check a decision's consistency. Runs in a subagent and reports; it edits no decision.
 context: fork
 agent: general-purpose
+model: sonnet
 background: false
 ---
 
@@ -13,34 +14,49 @@ well formed and that what it cites exists. This check reads the decisions a push
 changes beside the active decisions they touch, and reports where they disagree. It
 reports and never edits a decision. The person decides what to change.
 
+Run it once for a branch, when the branch is ready to push, and not after each edit to a
+decision: the push hook asks for it only then, and a run records the text it read, so a
+decision checked and edited again is checked again at the push.
+
 ## 1. Find the changed decisions
 
 Run every command in the checkout being pushed, which the push hook names, since each
 worktree has its own HEAD. If the arguments name decision files or numbers, check
 those. Otherwise take the decisions changed by the commits that no remote-tracking ref
-holds, which are the commits a push sends:
+holds, which are the commits a push sends, and any decision changed in the working tree:
 
 ```
-git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/ | sort -u
+{ git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/
+  git diff --name-only --diff-filter=AMR HEAD -- docs/decisions/; } |
+  sort -u | grep -E '^docs/decisions/D-[0-9]{3}-[^/]*\.md$'
 ```
 
-Leave out `areas.md`, `README.md` and any file HEAD no longer holds. If nothing is
-left, say so and stop.
+Leave out any file the working tree no longer holds, and any whose present text a run has
+already checked, which has a record named for its hash:
+
+```
+d="$(git rev-parse --git-common-dir)/decision-consistency"
+[ -e "$d/$(git hash-object <file>)" ] && echo checked
+```
+
+If nothing is left, say so and stop.
 
 ## 2. Gather what each one touches
 
-For each changed decision, read it whole, then gather:
+For each changed decision, read it whole, then gather only these:
 
-- the active decisions in each of its areas, found as the `decisions` skill says,
-  with `rg -l 'Status:\*\* (active|not built).*Areas:.*\b<area>\b' docs/decisions`;
-- every decision it cites;
-- every decision that cites it, with `rg -l 'D-NNN\b' docs/decisions`;
+- every decision it cites, read in full;
+- every decision that cites it, found with `rg -l 'D-NNN\b' docs/decisions --glob '!index.md'`,
+  read in full;
+- the lines of `docs/decisions/index.md` under each of its areas, which give each active
+  decision's number and title. Open in full only the entries whose titles bear on the
+  changed decision: those deciding the same question, or one it depends on or rules out.
+  Never read every decision in an area;
 - where the decision is built: `rg -l 'D-NNN\b' cmd plugin scripts`, which finds the code and
   tests that cite it, and the open items that name it, with `rg -n 'D-NNN\b' docs/open.md`.
 
-Read the **Decision.**, **Why a decision.**, **Rejected.** and **Limits.** of each. An area with many
-decisions is read by title first, and in full only where a title bears on the
-changed decision.
+Read the **Decision.**, **Why a decision.**, **Rejected.** and **Limits.** of each entry
+opened.
 
 ## 3. Look for each of these
 
@@ -119,27 +135,32 @@ done
 ```
 
 The search leaves out open work, which cites what it concerns and is deleted, and the tests
-that use decision numbers as sample cases. These are candidates, not findings. Name each with its title, and for each say in one
-sentence whether it reads as still clearing W-43. Never rewrite or retire one: a change that
+that use decision numbers as sample cases. These are candidates, not findings. Name each with
+its title from the index, and for each say in one sentence whether it reads as still clearing
+W-43, judging by the title and opening the entry only where the title leaves it open. Never rewrite or retire one: a change that
 has to edit an entry judges it (W-46), and the person decides whether to make such a change.
 
 Report a finding only when you can quote both texts. Report a reading that is
 arguable as a question. Do not report wording or style; the writing-review skill
 covers those.
 
-## 5. Record that the check ran, and report
+## 5. Record what the check read, and report
 
-Record that this check ran for the decisions being pushed, whatever it found, so that
-the push hook lets the push through. The record is named for the tree of
-`docs/decisions` at HEAD, so a later commit that leaves the decisions unchanged keeps
-it, and it is kept in the git directory every worktree of the clone shares:
+Record the check for each changed decision it read, whatever it found, so that the push
+hook lets the push through while that decision's text is unchanged. The record is named for
+the hash of the decision's text, so an edit after the check needs another check and nothing
+else does, and it is kept in the git directory every worktree of the clone shares. For each
+changed decision file `<file>`:
 
 ```
 d="$(git rev-parse --git-common-dir)/decision-consistency" && mkdir -p "$d" &&
-  touch "$d/$(git rev-parse HEAD:docs/decisions)"
+  printf '%s\n' "<file>" > "$d/$(git hash-object <file>)"
 ```
+
+The hook compares the record with the decision's text at HEAD, so a decision checked while
+uncommitted passes once it is committed as it was read.
 
 Then report, grouped by changed decision: each finding's kind from section 3, the two
 quotes with their files, and one or two sentences on what disagrees. Say which
-decisions were read and how many. List the candidates from section 4 after the findings,
+decisions were opened in full and how many. List the candidates from section 4 after the findings,
 under their own heading. End with the questions, if any.

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Blue-Rocket/cogmer/internal/decisionindex"
 )
 
 // The decision log is the directory docs/decisions/, one file per decision.
@@ -165,5 +167,36 @@ func TestDecisionFilesAreNamedForTheirHeadings(t *testing.T) {
 			t.Errorf("%s and %s both hold %s", f, other, id)
 		}
 		seen[id] = f
+	}
+}
+
+// TestTheDecisionIndexIsWhatTheCommandWrites fails when docs/decisions/index.md differs
+// from what `go run ./cmd/decisionindex` writes, so that a decision added, retitled,
+// moved to another area or made a tombstone is listed as it now stands. The fix is to
+// run the command, never to edit the file.
+func TestTheDecisionIndexIsWhatTheCommandWrites(t *testing.T) {
+	want, err := decisionindex.Render("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join("../..", decisionindex.Path))
+	if err != nil {
+		t.Fatalf("%v; run `go run ./cmd/decisionindex` from the repository root", err)
+	}
+	if string(got) == want {
+		return
+	}
+	gotLines, wantLines := strings.Split(string(got), "\n"), strings.Split(want, "\n")
+	for i := 0; i < len(gotLines) || i < len(wantLines); i++ {
+		var g, w string
+		if i < len(gotLines) {
+			g = gotLines[i]
+		}
+		if i < len(wantLines) {
+			w = wantLines[i]
+		}
+		if g != w {
+			t.Fatalf("%s differs from what the decisions give, first at line %d:\n  file:     %q\n  expected: %q\nRun `go run ./cmd/decisionindex` from the repository root and commit the file it writes.", decisionindex.Path, i+1, g, w)
+		}
 	}
 }

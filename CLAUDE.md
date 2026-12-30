@@ -10,17 +10,23 @@ and how to run it.
 ## How we work
 
 - **Use the `decisions` skill before proposing a change to how anything here works.**
-  It finds the decisions in `docs/decisions/` that govern an area. They record why
+  It reads `docs/decisions/index.md`, the generated list of decision titles by area, and
+  opens only the entries whose titles bear on the change. The entries record why
   each choice was made, and the alternatives somebody would be likely to propose
   again, and several choices that look awkward have something depending on them. Add an
-  entry only for a choice that clears the bar in `docs/writing.md` (W-43, a new decision
-  clears the bar), and write it in the new form, which names no mechanism (W-44). Edit an
+  entry only for a choice that clears the bar in `docs/writing.md` (W-47, a choice a test,
+  a comment or the specification could hold takes no decision; W-43, a new decision clears
+  the bar). A choice one test pins down goes in that test's name and comment, and a
+  requirement the user sees goes in the spec. Write an entry in the new form, which names no mechanism (W-44). Edit an
   older entry only when a change has to, and judge it against the same bar first (W-46,
   an old-form entry a change must edit is judged against the bar first). Never
   renumber: a reversed decision becomes a tombstone, and the reason for reversing it
   goes in the replacing decision's Rejected field.
 - **Read `docs/writing.md` before writing any document or commit message**, and
   follow it. It holds the rules and a template for each kind of item.
+- **Run `scripts/check-docs.sh` after editing any document, and before any suite.** It
+  runs only the tests that read documents, in seconds, where the whole suite reports the
+  same failures minutes later.
 - **Read the code before characterizing it.** A grep result shows the line that
   mentions something, not what the function does, so read the function.
 - **Check `git log` before concluding something was removed.** `git log -S` across
@@ -41,10 +47,13 @@ and how to run it.
   because the project's Claude Code settings set `core.hooksPath` to `.githooks` at
   each session start, so a clone used without Claude Code needs
   `git config core.hooksPath .githooks` once.
-- **Check changed decisions against the rest before pushing them.** No test reads two
-  decisions against each other. A push that changes `docs/decisions/` is stopped by a
-  hook in the project's Claude Code settings until the `decision-consistency` skill has
-  run for those decisions in a subagent and recorded that it ran, and a short summary of
+- **Check changed decisions against the rest once, when the branch is ready to push.**
+  No test reads two decisions against each other. A push that changes `docs/decisions/`
+  is stopped by a hook in the project's Claude Code settings until the
+  `decision-consistency` skill has read the present text of each changed decision, in a
+  subagent, and recorded it. Run it once for the branch, not after each edit: a decision
+  edited after its check is checked again at the push, and one left unchanged never is. A
+  short summary of
   its findings, with open questions highlighted, goes to the person. Fix the clear
   findings, leave the arguable ones to the person, and push only when the person says to.
 - **Corrections are clean replacements.** Leave no superseded text, and do not narrate

@@ -58,6 +58,7 @@ are grouped by section, with gaps, so that a new rule never renumbers an old one
 | W-44 | a new-form decision names no mechanism, and its title no count or value | checked |
 | W-45 | a citation's few words are words of the cited decision's title | checked |
 | W-46 | an old-form entry a change must edit is judged against the bar first | judgment |
+| W-47 | a choice a test, a comment or the specification could hold takes no decision | judgment |
 | W-50 | an `open.md` item names the problem | judgment |
 | W-51 | a long `open.md` item holds detail of another kind | judgment |
 | W-52 | delete a finished `open.md` item, and say in the deleting commit what it found | judgment |
@@ -284,8 +285,8 @@ into another entry, or retired.
 sentences, in the terms the specification uses. The first sentence must make sense on
 its own.>
 
-**Why a decision.** <Which later changes this governs, and why no test, no code and no
-comment at one place could hold it instead.>
+**Why a decision.** <Which later changes this governs, and why no test, no code, no
+comment at one place and no line of the specification could hold it instead.>
 
 **The maintainer's words.** <Where the choice was the maintainer's: their words, quoted,
 with the date, and the question when the words answer one.>
@@ -452,8 +453,9 @@ W-43. A new decision is recorded only when it clears all four of these tests, an
    change needs to know is that change's, and its commit message holds it.
 2. A maintainer would plausibly propose an alternative again, and **Rejected.** answers
    it with a reason that still holds (W-36).
-3. Nothing at one place can hold it instead: not a test, not the code, and not a comment
-   beside the code it concerns. What one function, one file or one test carries is held
+3. Nothing at one place can hold it instead: not a test, not the code, not a comment
+   beside the code it concerns, and not a line of the specification (W-47). What one
+   function, one file or one test carries is held
    there, where the maintainer about to change it reads it.
 4. It stays true after the mechanism carrying it out is replaced. A statement that
    changes when a value, a file, a page or a list of places changes is mechanism, which
@@ -521,6 +523,16 @@ change the entry and needs no judgment. The rule follows what the maintainer pro
 2026-12-21: "change the way we write decisions and the criteria for a new decision but
 only change the existing ones gradually as we run into conflicts that would best be
 solved by rewriting the decisions involved to match newer standards".
+
+W-47. Where a choice could be held is settled before W-43's tests are applied. A choice
+that one test pins down is recorded in that test's name and a comment in the test, citing
+the decision it serves if one does. A choice that is a requirement the user sees is a line
+of the specification (W-85). A choice that one comment beside the code it concerns can
+carry is that comment. Only a choice that binds several places at once, which none of
+these could hold alone, goes on to W-43's tests. The rule protects every later change to
+an area, since each one reads the entries there, and an entry that a test could hold costs
+each of those changes while guarding nothing the test does not. It governs a new decision,
+and an existing entry is judged against it only when W-46 has a change judge that entry.
 
 ### An item in `docs/open.md`
 
@@ -718,6 +730,11 @@ observations, never instructions: what to do about them goes in `docs/open.md`.
 
 ## Enforcement
 
+`scripts/check-docs.sh` runs the tests below that read documents, and the tests of those
+checks and of the programs that rewrite citations and write the index of decisions, in
+about 6s once the test program is built, as observed on 2026-12-30. Run it after editing any document and before any
+suite, since the suite reports the same failures minutes later.
+
 `TestDocumentsFollowWritingGuide`, in `cmd/cogmer/writing_test.go`, checks every
 document a person reads: the Markdown files at the repository root, in `docs/` and
 in `plugin/`. It reports each word and mark listed above, with its line, except that working material
@@ -755,8 +772,9 @@ so citations of it still resolve.
 `structure_test.go` checks the structure the templates set. Bold appears only as a
 template's field names, in decisions and working material, as the opening of an item
 in `open.md`, and as the opening of a paragraph or list item in `CLAUDE.md`. No header sits over a section of three
-lines or fewer; a document's title, the headers a template defines, and the
-specification's numbered headings, which § citations name, are exempt.
+lines or fewer; a document's title, the headers a template defines, the
+specification's numbered headings, which § citations name, and the area headers of the
+index of decisions are exempt.
 The specification carries no dates and cites no decision. No document other than `open.md` and working
 material cites `docs/work/`. Neither patterns document names a decision, a section,
 a behavior or the project itself. Each pattern in them, which is every paragraph
@@ -800,13 +818,23 @@ that each file under `docs/decisions/` holds one decision, that its name carries
 decision's number and a slug of its title, and that no number appears twice.
 `TestAreasEachSayWhatTheyCover`, in the same file, checks that each row of
 `docs/decisions/areas.md` says what its area covers.
+`TestTheDecisionIndexIsWhatTheCommandWrites`, in the same file, checks that
+`docs/decisions/index.md` is what `go run ./cmd/decisionindex` writes from the decisions'
+headings and date lines: each active or not built decision under each of its areas, by
+number and title. A change that adds a decision, changes a title, an area or a status, or
+makes an entry a tombstone runs the command in the same commit, and nobody edits the index
+by hand.
 
 `TestWritingRulesAreIndexed`, in `cmd/cogmer/writingrules_test.go`, checks that
 the rule index above and the checks agree. Every rule in the index has a paragraph
 starting with its ID. Every rule marked checked is cited by some check's message,
 and every ID a check cites is in the index and marked checked.
 
-The `decision-consistency` skill, which has to run before a push that changes a decision, also reads
+The `decision-consistency` skill runs once for a branch that changes a decision, when the
+branch is ready to push, and not after each edit. It reads each changed decision beside the
+decisions it cites, those that cite it, and the index lines of its areas, opening only the
+entries whose titles bear on it. It records the text it read under that text's hash, and the
+push hook asks for it only for a decision whose present text no run has read. It also reads
 the judgment rules for decisions that no test can: whether a changed old-form entry was
 judged under W-46, and which old-form entries in the changed decisions' areas nothing
 outside the log cites, as candidates for that judgment. It reports and changes nothing.

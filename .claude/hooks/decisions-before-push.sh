@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A PreToolUse hook on Bash. Before a `git push` that sends added or changed decisions,
-# it asks for the decision-consistency skill unless that check has run for the decisions
-# being pushed. It fails open: anything it cannot work out lets the push through.
+# it asks for the decision-consistency skill unless that check has read the present text
+# of each decision being pushed. It fails open: anything it cannot work out lets the push through.
 #
 # It checks the repository the push runs in, which is often a worktree rather than the
 # project directory. That is the session's working directory, from the hook input's `cwd`,
@@ -37,18 +37,20 @@ git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 # nothing to compare with, and is let through.
 [ -n "$(git for-each-ref --count=1 refs/remotes)" ] || exit 0
 changed=$(git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/ 2>/dev/null |
-  sort -u | grep -v -e '^$' -e '/areas\.md$' -e '/README\.md$') || exit 0
+  sort -u | grep -E '^docs/decisions/D-[0-9]{3}-[^/]*\.md$') || exit 0
+
+# The check is recorded for each decision under the hash of the text it read, and the hook
+# looks for the hash of the decision's blob at HEAD, so a decision whose text has not
+# changed since its check keeps it whatever else changes, and one edited after its check
+# needs another. The record
+# is in the clone's common git directory, which every worktree of the clone shares.
+record="$(git rev-parse --git-common-dir)/decision-consistency"
 list=
 for f in $changed; do
-  git cat-file -e "HEAD:$f" 2>/dev/null && list="$list$f "
+  blob=$(git rev-parse --verify --quiet "HEAD:$f") || continue
+  [ -e "$record/$blob" ] || list="$list$f "
 done
 [ -n "$list" ] || exit 0
 
-# The check is recorded under the tree of docs/decisions it read, so a later commit that
-# leaves the decisions as they were keeps it. The record is in the clone's common git
-# directory, which every worktree of the clone shares.
-tree=$(git rev-parse HEAD:docs/decisions 2>/dev/null) || exit 0
-[ -e "$(git rev-parse --git-common-dir)/decision-consistency/$tree" ] && exit 0
-
-reason="This push from $(pwd) sends decisions that have not been checked against the other active decisions: ${list% }. Run the decision-consistency skill in $(pwd), which runs in a subagent and records that it ran. Fix its clear findings, give the person a short summary with open questions highlighted, and push again only if the person says to."
+reason="This push from $(pwd) sends decisions whose present text has not been checked against the other active decisions: ${list% }. Run the decision-consistency skill once in $(pwd), now that the branch is ready to push, which runs in a subagent and records the text it checked. Fix its clear findings, give the person a short summary with open questions highlighted, and push again only if the person says to."
 python3 -I -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":sys.argv[1]}}))' "$reason"

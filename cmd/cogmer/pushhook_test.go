@@ -133,36 +133,65 @@ func TestThePushHookChecksTheRepositoryThePushRunsIn(t *testing.T) {
 	}
 }
 
+// recordDecisionCheck records a check of the decision file f at its text in wt, as the
+// decision-consistency skill does: under the hash of the text, in the directory every
+// worktree of the clone shares.
+func recordDecisionCheck(t *testing.T, clone, wt, f string) {
+	t.Helper()
+	common := filepath.Join(clone, ".git", "decision-consistency")
+	if err := os.MkdirAll(common, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	blob := pushHookGit(t, wt, "hash-object", f)
+	if err := os.WriteFile(filepath.Join(common, blob), []byte(f+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestThePushHookKeepsACheckWhileTheDecisionsAreUnchanged(t *testing.T) {
 	clone, wt := pushHookRepo(t)
 	if strings.Contains(runPushHook(t, wt, "git push"), "areas.md") {
 		t.Error("the hook asked for a check of areas.md, which holds no decision")
 	}
+	pushHookWrite(t, wt, "docs/decisions/index.md", "an index\n")
+	pushHookCommit(t, wt, "change the index")
+	if strings.Contains(runPushHook(t, wt, "git push"), "index.md") {
+		t.Error("the hook asked for a check of index.md, which holds no decision")
+	}
 
-	// The skill records its run under the decisions' tree, in the directory every worktree
-	// of the clone shares.
-	common := filepath.Join(clone, ".git", "decision-consistency")
-	if err := os.MkdirAll(common, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tree := pushHookGit(t, wt, "rev-parse", "HEAD:docs/decisions")
-	if err := os.WriteFile(filepath.Join(common, tree), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	recordDecisionCheck(t, clone, wt, "docs/decisions/D-001-one.md")
 	if reason := runPushHook(t, wt, "git push"); reason != "" {
-		t.Errorf("a push of decisions the check has read was held back: %q", reason)
+		t.Errorf("a push of a decision the check has read was held back: %q", reason)
 	}
 
 	pushHookWrite(t, wt, "README.md", "not a decision\n")
 	pushHookCommit(t, wt, "change something else")
 	if reason := runPushHook(t, wt, "git push"); reason != "" {
-		t.Errorf("a commit that leaves the decisions unchanged lost their check: %q", reason)
+		t.Errorf("a commit that leaves the decision's text unchanged lost its check: %q", reason)
 	}
 
 	pushHookWrite(t, wt, "docs/decisions/D-002-two.md", "two\n")
 	pushHookCommit(t, wt, "add a decision")
-	if reason := runPushHook(t, wt, "git push"); !strings.Contains(reason, "D-002-two.md") {
+	reason := runPushHook(t, wt, "git push")
+	if !strings.Contains(reason, "D-002-two.md") {
 		t.Errorf("a decision added after the check was not held back: %q", reason)
+	}
+	if strings.Contains(reason, "D-001-one.md") {
+		t.Errorf("a decision whose text the check has read was asked for again: %q", reason)
+	}
+	recordDecisionCheck(t, clone, wt, "docs/decisions/D-002-two.md")
+	if reason := runPushHook(t, wt, "git push"); reason != "" {
+		t.Errorf("a push of decisions the check has read was held back: %q", reason)
+	}
+
+	pushHookWrite(t, wt, "docs/decisions/D-001-one.md", "one, changed again\n")
+	pushHookCommit(t, wt, "edit a decision after its check")
+	reason = runPushHook(t, wt, "git push")
+	if !strings.Contains(reason, "D-001-one.md") {
+		t.Errorf("a decision edited after its check was not held back: %q", reason)
+	}
+	if strings.Contains(reason, "D-002-two.md") {
+		t.Errorf("a decision whose text the check has read was asked for again: %q", reason)
 	}
 }
 
