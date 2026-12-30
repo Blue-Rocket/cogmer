@@ -22,5 +22,5 @@ belong to more than one. These are the areas a decision may name, and what each 
 | trust | what untrusted input and a local web page may do |
 | project | what cogmer is for, and the choices that shape all of it |
 
-To list the active decisions in an area, search the date lines, such as
-`rg -l 'Status:\*\* (active|not built).*Areas:.*\bpairing\b' docs/decisions`.
+`index.md`, beside this file, lists the active and not built decisions in each area by
+number and title.

@@ -67,6 +67,10 @@ const behaviorDocument = "docs/relied-on-behaviors.md"
 
 var behaviorTitle = regexp.MustCompile(`^B\d{2}: `)
 
+// decisionIndex is generated from the decisions, one section for each area, and an area
+// that few decisions name has a short section that keeps its heading.
+const decisionIndex = "docs/decisions/index.md"
+
 // specSectionTitle is a numbered heading of the specification, which a § citation
 // names, so it stays however short its section is.
 var specSectionTitle = regexp.MustCompile(`^\d+[a-z]?(\.\d+)*\\?\.? `)
@@ -236,7 +240,8 @@ func structureProblems(doc string, src []byte) []string {
 		documentTitle := h.Level == 1 && c == root.FirstChild()
 		behaviorEntry := doc == behaviorDocument && behaviorTitle.MatchString(title)
 		specSection := doc == specification && specSectionTitle.MatchString(title)
-		if documentTitle || decisionTitle.MatchString(title) || behaviorEntry || specSection || (workDocument.MatchString(doc) && h.Level == 3) {
+		indexArea := doc == decisionIndex && h.Level == 2
+		if documentTitle || decisionTitle.MatchString(title) || behaviorEntry || specSection || indexArea || (workDocument.MatchString(doc) && h.Level == 3) {
 			continue
 		}
 		first, last := 0, 0
@@ -350,6 +355,8 @@ func TestStructureProblemsCatchesEachRule(t *testing.T) {
 		{"numbered top-level specification heading", specification, "Intro.\n\n# 16\\. Propagation\n\nOne line.\n", 0},
 		{"unnumbered specification heading", specification, "Intro.\n\n## No authoritative peer\n\nOne line.\n", 1},
 		{"behavior heading", behaviorDocument, "Intro.\n\n### B01: A behavior\n\nIf this changes, it breaks.\n", 0},
+		{"area heading in the decision index", decisionIndex, "Intro.\n\n## rooms\n\nWhat a room is.\n\n- D-001 A room has a key\n", 0},
+		{"area heading elsewhere", "x.md", "Intro.\n\n## rooms\n\nWhat a room is.\n\n- D-001 A room has a key\n", 1},
 		{"behavior heading elsewhere", "x.md", "Intro.\n\n### B01: A behavior\n\nIf this changes, it breaks.\n", 1},
 		{"date in the specification", specification, "The daemon started on 2026-09-22 and\nis still running today, over\nseveral lines, with no header.\n", 1},
 		{"date in a code span in the specification", specification, "Write `2026-09-22` there.\n", 0},

@@ -1,0 +1,991 @@
+# Index of decisions
+
+Each active or not built decision, under each area it names, by number and title. A
+title states the decision, so read the section for the areas a change touches and open
+only the entries whose titles bear on it. `go run ./cmd/decisionindex` writes this file
+from the decisions' headings and date lines, so change a decision and run the command,
+and never edit this file. `ls docs/decisions/D-NNN-*` finds an entry's file.
+
+## rooms
+
+What a room is, its identifier and name, its life, and which session is in it.
+
+- D-015 Rooms are scoped to sessions, not to projects
+- D-016 A session is in one room at most, and never joins a second
+- D-017 A room's identifier is authoritative, and its name is not
+- D-022 A room begins when someone is invited into it, and never earlier
+- D-029 Losing a room database does not end membership; the sequence lives with the machine
+- D-038 Separating the room from the session is correct on its merits
+- D-045 Rooms are records with a guest list; admission is enforced
+- D-046 The daemon serves many rooms, opening a store for each on demand
+- D-049 The sync request addresses a room by id, never by name
+- D-050 Room names may collide locally, so the room table does not require a unique name
+- D-056 A session's room is fixed when its first hook fires, and never changes
+- D-064 A session's room is the one somebody chose inside it, never a machine default
+- D-070 Commands that act on a room are named room-*
+- D-072 A refused join is explained and not only refused
+- D-077 Every room has its own address in the view
+- D-079 Changing a room requires standing in it, which only a session has
+- D-080 There is no current room, and a room-scoped command gets its room from its session
+- D-105 An invitation is delivered to a paired guest as an offer over the paired channel
+- D-132 A closed room's log is archived (not built)
+- D-133 Presence is not membership
+- D-134 A room's name is generated from two word lists, never chosen
+- D-135 A room's name is unique only among one user's rooms
+- D-136 A room's name never changes
+- D-137 A room's name is never a credential
+- D-161 An ambiguous room name is reported with both identities and never guessed
+- D-166 A column that encodes a rule the system does not hold is dropped by migration
+- D-167 A command learns its session from the environment, never from an argument
+- D-169 A lost room state is reported when the room is opened
+- D-200 Each machine joins a room show-only or not, and its choice never changes for that room
+- D-228 A user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines
+- D-235 A room's one guest list, changed by any guest through events in the room, decides whose events count
+- D-240 A room's identifier is the hash of its creator and a random value, so only the founding self-invitation admits its creator
+- D-264 A session that has a room is refused a second create unless the command carries --another
+- D-284 A session in no room reaches cogmer only through the commands its user types
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-289 Every page of the view lists every room in a pane beside the room it shows
+- D-371 A hosted user's cloud session in an enclave syncs with the machines the enclave admits (not built)
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-374 An enclave is a room type fixed at creation, which admits only machines on computers their users control or hosted by operators it allows
+- D-375 A user's page reads each ordinary room of theirs from a machine of theirs that holds it, and an enclave only where the page's machine holds it
+- D-376 A newcomer to an enclave receives its turns only from their admission on
+- D-377 In an enclave, a guest's turns are held from a newcomer until the guest acknowledges them
+- D-378 A user can thank a colleague for a turn, and only that colleague sees it (not built)
+- D-381 A passkey user's cloud session takes part in a room only with a record their passkey signs for that session and room
+- D-386 A cloud task is certified by one passkey assertion that also approves it for its first room
+- D-400 `cogmer shared` says whether a machine shared a room with a colleague
+- D-403 A task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap
+- D-436 A cloud task takes part in a room only once the user approves it with their passkey
+- D-442 Every non-cloud machine of a user holds the structure of the user's ordinary rooms, and a room's turns are held where a session joined it and on the default machine
+- D-443 The user's first machine is their default machine, which joins every ordinary room and keeps its turns until the user designates another
+- D-444 Each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one
+- D-449 A machine whose last session leaves a room keeps its turns and its place on the user's room list
+- D-450 The machine that answers a cloud task's fetch of the user's lists writes the task's rooms onto them
+- D-462 Pausing makes a session's turns private while the session goes on receiving its room
+- D-464 Accepting an invitation by link is a pending join, which the inviting user's confirmation completes on the user's default machine and no session joins by
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-467 A session is told at its next prompt what its user changed about its room outside it
+- D-478 An act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act
+- D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-480 A prompt that opens off the record is held back from the room with its answer
+- D-490 A room's founding counts whatever the cutoff of the machine that signed it
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+
+## admission
+
+Who may enter a room: guest lists, invitations, joining and forgetting a peer.
+
+- D-022 A room begins when someone is invited into it, and never earlier
+- D-024 Admission is a guest list
+- D-025 A user knows colleagues, and a room admits guests
+- D-026 There is no join token at all
+- D-044 Sync requests are signed; authentication is not admission
+- D-045 Rooms are records with a guest list; admission is enforced
+- D-051 Stranger pairing is not a supported case
+- D-053 `pair` is the act with a colleague, and `invite` is the room-scope act
+- D-073 Forgetting a peer changes no room's guest list
+- D-079 Changing a room requires standing in it, which only a session has
+- D-103 An address belongs to a machine and is stored in one place
+- D-105 An invitation is delivered to a paired guest as an offer over the paired channel
+- D-143 Admission is proved by a signed request bound to the connection
+- D-144 A refused peer's request goes to a host who is present (not built)
+- D-156 Only a key can be admitted
+- D-188 A waiting offer is shown with the rooms and a withheld one beside the peer who can release it
+- D-219 A user is a master key that certifies each of their machines
+- D-228 A user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines
+- D-235 A room's one guest list, changed by any guest through events in the room, decides whose events count
+- D-236 A revocation names the last turn of each of the revoked user's machines that counts
+- D-240 A room's identifier is the hash of its creator and a random value, so only the founding self-invitation admits its creator
+- D-241 An expelled user is told, through the refusal that carries the revocation
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-313 A colleague has a name only when the user gives one
+- D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-374 An enclave is a room type fixed at creation, which admits only machines on computers their users control or hosted by operators it allows
+- D-376 A newcomer to an enclave receives its turns only from their admission on
+- D-377 In an enclave, a guest's turns are held from a newcomer until the guest acknowledges them
+- D-381 A passkey user's cloud session takes part in a room only with a record their passkey signs for that session and room
+- D-386 A cloud task is certified by one passkey assertion that also approves it for its first room
+- D-404 An invitation link and its reply verify two colleagues over a channel they trust, with no call
+- D-464 Accepting an invitation by link is a pending join, which the inviting user's confirmation completes on the user's default machine and no session joins by
+- D-465 A reply link says when the replier's machine is hosted, and the inviting user is told before admitting them
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-467 A session is told at its next prompt what its user changed about its room outside it
+- D-469 An invitation link says when the inviting user's machine is hosted, and the colleague is told before accepting
+- D-470 A room accepts the people its verified members verified
+- D-478 An act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act
+- D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
+- D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-484 A machine completes a handshake with the machines of a guest of a room it holds
+- D-490 A room's founding counts whatever the cutoff of the machine that signed it
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-497 The user's tap that makes a change to who reads a room is the approval the change carries
+- D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+
+## identity
+
+A peer's key, its name, and what its signatures cover.
+
+- D-018 Identity and reachability are separate
+- D-021 A derived name is a word pair computed from the key, never chosen, and attribution rests on it
+- D-023 A peer identifier must be safe to know
+- D-042 A peer's identifier is the user's master public key itself, not a fingerprint of it
+- D-044 Sync requests are signed; authentication is not admission
+- D-058 A released signature scheme is current while its records are read
+- D-069 Every signing tag uses one namespace that never changes
+- D-073 Forgetting a peer changes no room's guest list
+- D-074 A name means one master key, and a collision is where a new master key surfaces
+- D-090 Attribution in the injected block is structured, and nothing of ours is joined to a peer's text
+- D-094 The name you chose leads in the view, with the derived name beside a colleague not verified or not named
+- D-095 Whether a name was chosen is recorded, and never inferred
+- D-096 A command prefix names its target, and `/self-status` is where you are
+- D-097 A pairing string carries a chosen name and never a guessed one
+- D-099 The injected block carries the label and says it is the name to use
+- D-101 Peer connections are TLS pinned to a key this machine has recorded
+- D-139 A name is shown as itself only for a verified peer
+- D-140 Peer names come from 8,280 combinations
+- D-141 A machine's key is created once and never leaves the machine
+- D-142 Identities are exchanged through pairing strings, with no directory
+- D-143 Admission is proved by a signed request bound to the connection
+- D-152 Events are signed at origin over length-prefixed fields
+- D-153 The private key is kept in a file of its own
+- D-154 An event whose signature fails is refused, not quarantined
+- D-156 Only a key can be admitted
+- D-160 The address in a sync request is signed
+- D-174 A peer name that matches more than one key is reported and never chosen
+- D-182 A display name a peer asserts for itself has no uniqueness constraint
+- D-186 A user chooses the name colleagues see when the user identity is made
+- D-189 Nothing is carried forward from a former name
+- D-198 The view shows the derived name and the unverified marker only on turns of a colleague not verified or not named
+- D-219 A user is a master key that certifies each of their machines
+- D-220 A removal is a notice, and each room's cutoff is an event the user's machines post
+- D-221 An event whose removal notices the receiver lacks is withheld from the assistant until fetched
+- D-222 A machine tells every machine it knows of each machine it adds, until each has acknowledged
+- D-224 A conflict between identity records goes to the higher serial, then to the lowest hash
+- D-225 A machine sends each removal to every colleague it knows until each acknowledges
+- D-228 A user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines
+- D-230 A user identity is made in the daemon's page the first time the user needs one
+- D-231 A user's machines are managed from one command that opens the view
+- D-232 A user's own turn from another session is injected as a report marked as the user's
+- D-233 Every turn carries the name of the machine it came from, as a field the user asserts
+- D-238 Identity records are signed over length-prefixed fields and carried as JSON
+- D-239 An event a machine signs for its user names the user, the signing key and the removals seen, all as signed fields
+- D-240 A room's identifier is the hash of its creator and a random value, so only the founding self-invitation admits its creator
+- D-245 A cloud session takes its user's lists only from one of the user's machines
+- D-252 A removed machine the user holds is asked to erase its key when it next answers
+- D-253 A cloud session says its turns are not being shared when every machine it asks refuses it
+- D-257 A user renames a colleague with a command that changes the label and nothing else
+- D-268 A record is owed to no removed machine and for a bounded run of failed attempts
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-287 A user with a computer of their own can also have a machine hosted (not built)
+- D-309 A user's master key is a passkey for their domain's site (not built)
+- D-312 A record the master passkey signs counts as soon as a receiver verifies it
+- D-313 A colleague has a name only when the user gives one
+- D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
+- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
+- D-320 The scan for identity records that events name reads only the events stored since its last pass
+- D-330 A record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them
+- D-335 A machine's relay address is its machine key, and cogmer's relay serves it unless the address names another
+- D-342 A machine is reached through its domain's relay or at a hosted machine's certified public name
+- D-345 A hosted page gets its authority from its session with the machine and a passkey sign-in that admits a key the page keeps
+- D-356 The root certifies an operator's domain and key for a period
+- D-357 A hosted machine is marked by a certificate from its operator's key, carried in its chain with the operator's certificate
+- D-360 A new hosted machine makes its first identity only for the page that holds its claim token
+- D-361 cogmer's root is an AWS KMS key and a security key kept offline, either of which signs
+- D-367 A machine restored from a copy taken while it ran is given a new key, and its old key is retired, its events counting up to the cutoffs the user's machines post
+- D-368 A user's identifier names the domain their passkey belongs to
+- D-370 A passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a domain the root certifies
+- D-371 A hosted user's cloud session in an enclave syncs with the machines the enclave admits (not built)
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-373 The user's passkey attests where each of their machines runs
+- D-380 An operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown
+- D-381 A passkey user's cloud session takes part in a room only with a record their passkey signs for that session and room
+- D-386 A cloud task is certified by one passkey assertion that also approves it for its first room
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
+- D-389 A task finds its user and the user's machines from the domain's copy of chains and from what the browser on the domain remembers
+- D-390 The cloud task's page offers a user with no passkey a hosted machine or a computer of their own, and returns to the task after a hosted sign-up
+- D-394 A command typed on a computer before the identity exists runs once the identity is made
+- D-397 A first run's records are signed by one passkey assertion over a record that names each of their hashes
+- D-398 A machine is added with the user's passkey alone
+- D-402 Every machine's custody record is filed with the domain's copy of chains
+- D-404 An invitation link and its reply verify two colleagues over a channel they trust, with no call
+- D-411 A passkey's assertion counts only when made at `sign.` under the user's domain
+- D-412 A machine whose custody record says it is hosted is judged with its operator's certificates, kept ones when its chain leaves them out
+- D-414 The root withdraws a stamp key by naming it in its revocation list, and each machine of a user stamped under it asks for a new stamp
+- D-419 A machine given a new key after a restore waits for its user's passkey to sign where it runs
+- D-420 A hosted page has the passkey sign its machine's custody record on a session that needs no sign-in
+- D-423 A proof that the user holds their passkey may be made at the page that asks, for one challenge
+- D-424 The signing page warns before a first run signs with a passkey that cannot leave the computer
+- D-426 The signing page asks whether the user is new to cogmer before it asks for a passkey
+- D-428 The passkey pages put the action first, and what they disclose below it behind one control
+- D-429 With no command waiting, the identity page shows the next step of making a room, inviting a colleague and letting them in
+- D-432 Every way in to cogmer on a computer names the room command first
+- D-434 A user of a release before passkey identities backs up their state directory with a script and installs cogmer fresh
+- D-436 A cloud task takes part in a room only once the user approves it with their passkey
+- D-438 A cloud session speaks for its user only as a task their passkey approves
+- D-439 A user with an identity gets a hosted machine through the account service, which hands the machine's page the custody record their passkey signed
+- D-441 An event is signed over a digest of its text and metadata, so that its outline verifies without them
+- D-442 Every non-cloud machine of a user holds the structure of the user's ordinary rooms, and a room's turns are held where a session joined it and on the default machine
+- D-443 The user's first machine is their default machine, which joins every ordinary room and keeps its turns until the user designates another
+- D-444 Each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one
+- D-445 A machine's certificate is the custody record its user's passkey signs, and a user has no shared key
+- D-447 A machine renamed from another machine's page signs its new custody record at that machine's signed request
+- D-448 A user trusts their domain's signing page and the operator that serves it
+- D-450 The machine that answers a cloud task's fetch of the user's lists writes the task's rooms onto them
+- D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
+- D-452 The hosted machine's page offers what the pages of a user's own computer offer, apart from three kinds of act
+- D-458 A removed machine's changes to the user's lists are signed again by the user's other machines
+- D-459 A signing card names only what the user recognizes, with every key behind one closed control
+- D-460 One passkey tap approves a cloud task and signs in the browser that approves it
+- D-463 An event's identifier is worked out from its room, its signer and its sequence
+- D-471 A guest accepted through a chain is shown by the name the guest who verified them gave them
+- D-475 A name in cogmer's own words to a model is written as a quotation
+- D-490 A room's founding counts whatever the cutoff of the machine that signed it
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+
+## pairing
+
+Verifying a colleague, by an invitation link and its reply.
+
+- D-023 A peer identifier must be safe to know
+- D-025 A user knows colleagues, and a room admits guests
+- D-051 Stranger pairing is not a supported case
+- D-053 `pair` is the act with a colleague, and `invite` is the room-scope act
+- D-054 Verification gates synchronization and injection, not just a marker
+- D-074 A name means one master key, and a collision is where a new master key surfaces
+- D-089 The reachability warning asks about the advertised address, and travels with the pairing string
+- D-097 A pairing string carries a chosen name and never a guessed one
+- D-105 An invitation is delivered to a paired guest as an offer over the paired channel
+- D-108 Pairing is not how an address is updated
+- D-142 Identities are exchanged through pairing strings, with no directory
+- D-144 A refused peer's request goes to a host who is present (not built)
+- D-163 Only a person's confirmation of a link records a verification, and a refused link records nothing
+- D-165 `allow` records a peer without verifying it, for scripts and tests
+- D-186 A user chooses the name colleagues see when the user identity is made
+- D-188 A waiting offer is shown with the rooms and a withheld one beside the peer who can release it
+- D-219 A user is a master key that certifies each of their machines
+- D-230 A user identity is made in the daemon's page the first time the user needs one
+- D-313 A colleague has a name only when the user gives one
+- D-404 An invitation link and its reply verify two colleagues over a channel they trust, with no call
+- D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
+- D-452 The hosted machine's page offers what the pages of a user's own computer offer, apart from three kinds of act
+- D-453 A cloud session's room-invite sends the user to their hosted machine's page to make an invitation link
+- D-464 Accepting an invitation by link is a pending join, which the inviting user's confirmation completes on the user's default machine and no session joins by
+- D-465 A reply link says when the replier's machine is hosted, and the inviting user is told before admitting them
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-469 An invitation link says when the inviting user's machine is hosted, and the colleague is told before accepting
+- D-470 A room accepts the people its verified members verified
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-497 The user's tap that makes a change to who reads a room is the approval the change carries
+- D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+- D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+
+## sync
+
+Replicating events between peers: sequences, the wire format and recovery from loss.
+
+- D-017 A room's identifier is authoritative, and its name is not
+- D-027 A sequence conflict is quarantined, not dropped
+- D-029 Losing a room database does not end membership; the sequence lives with the machine
+- D-031 Peer synchronization polls; the push worth building is the local UI's
+- D-044 Sync requests are signed; authentication is not admission
+- D-049 The sync request addresses a room by id, never by name
+- D-054 Verification gates synchronization and injection, not just a marker
+- D-058 A released signature scheme is current while its records are read
+- D-060 `Store.Append` takes the sequence it is given and never derives one
+- D-065 The daemon reads a range of wire versions, so upgrading is not a flag day
+- D-152 Events are signed at origin over length-prefixed fields
+- D-154 An event whose signature fails is refused, not quarantined
+- D-155 The wire format is defined separately from the stored row
+- D-160 The address in a sync request is signed
+- D-169 A lost room state is reported when the room is opened
+- D-194 A colleague this machine cannot reach is named, with how long, in the room status and the view
+- D-202 Host-specific hooks use the shared peer protocol
+- D-213 A pasted image is sent to peers and each receiver stores it as a file
+- D-214 An image a host shows after the prompt is sent in a second event
+- D-220 A removal is a notice, and each room's cutoff is an event the user's machines post
+- D-221 An event whose removal notices the receiver lacks is withheld from the assistant until fetched
+- D-222 A machine tells every machine it knows of each machine it adds, until each has acknowledged
+- D-224 A conflict between identity records goes to the higher serial, then to the lowest hash
+- D-225 A machine sends each removal to every colleague it knows until each acknowledges
+- D-228 A user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines
+- D-235 A room's one guest list, changed by any guest through events in the room, decides whose events count
+- D-236 A revocation names the last turn of each of the revoked user's machines that counts
+- D-238 Identity records are signed over length-prefixed fields and carried as JSON
+- D-239 An event a machine signs for its user names the user, the signing key and the removals seen, all as signed fields
+- D-241 An expelled user is told, through the refusal that carries the revocation
+- D-245 A cloud session takes its user's lists only from one of the user's machines
+- D-248 A cloud session asks its user's colleagues for a room at the addresses its user's lists hold
+- D-249 Each key that signs in a room counts its own sequence from 1
+- D-252 A removed machine the user holds is asked to erase its key when it next answers
+- D-267 An image is stored and shown only when its header puts it within a pixel limit
+- D-268 A record is owed to no removed machine and for a bounded run of failed attempts
+- D-303 A machine keeps one connection to each address it polls, and checks the other side's key before each poll
+- D-304 A cloud session's attached images are the fresh files in its uploads folder that it has not sent
+- D-305 An address is polled less often while its rooms are quiet
+- D-306 A machine nudges the machines it shares a room with when it writes an event, and polls only the machine of each colleague that nudged it last
+- D-312 A record the master passkey signs counts as soon as a receiver verifies it
+- D-320 The scan for identity records that events name reads only the events stored since its last pass
+- D-321 A poll counts each signer's run of held events from where the last poll found it ended
+- D-338 A dialer reaches a machine through the relay by its key, and first at a public name when it knows one
+- D-342 A machine is reached through its domain's relay or at a hosted machine's certified public name
+- D-350 A sender wakes a hosted machine before a request that must reach it, and never before a poll
+- D-351 A hosted machine keeps a file that says whether any machine lacks what it holds
+- D-357 A hosted machine is marked by a certificate from its operator's key, carried in its chain with the operator's certificate
+- D-364 A daemon keeps of each room only the newest history its operator's configuration file allows
+- D-366 A sync answer carries a bounded page of events, and the asker asks again from what it then holds
+- D-367 A machine restored from a copy taken while it ran is given a new key, and its old key is retired, its events counting up to the cutoffs the user's machines post
+- D-371 A hosted user's cloud session in an enclave syncs with the machines the enclave admits (not built)
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-374 An enclave is a room type fixed at creation, which admits only machines on computers their users control or hosted by operators it allows
+- D-376 A newcomer to an enclave receives its turns only from their admission on
+- D-377 In an enclave, a guest's turns are held from a newcomer until the guest acknowledges them
+- D-378 A user can thank a colleague for a turn, and only that colleague sees it (not built)
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-412 A machine whose custody record says it is hosted is judged with its operator's certificates, kept ones when its chain leaves them out
+- D-419 A machine given a new key after a restore waits for its user's passkey to sign where it runs
+- D-435 A file attached to a prompt is served to a colleague only by the machine it was attached on, from where it was attached (not built)
+- D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+- D-441 An event is signed over a digest of its text and metadata, so that its outline verifies without them
+- D-442 Every non-cloud machine of a user holds the structure of the user's ordinary rooms, and a room's turns are held where a session joined it and on the default machine
+- D-443 The user's first machine is their default machine, which joins every ordinary room and keeps its turns until the user designates another
+- D-444 Each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one
+- D-445 A machine's certificate is the custody record its user's passkey signs, and a user has no shared key
+- D-449 A machine whose last session leaves a room keeps its turns and its place on the user's room list
+- D-450 The machine that answers a cloud task's fetch of the user's lists writes the task's rooms onto them
+- D-458 A removed machine's changes to the user's lists are signed again by the user's other machines
+- D-462 Pausing makes a session's turns private while the session goes on receiving its room
+- D-463 An event's identifier is worked out from its room, its signer and its sequence
+- D-470 A room accepts the people its verified members verified
+- D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+
+## transport
+
+Addresses, reachability, the relay and the connections between peers.
+
+- D-018 Identity and reachability are separate
+- D-030 Two listeners: hooks on loopback, peer sync separately
+- D-061 A machine outage is reported when it starts, every ten minutes while it lasts, and when it ends
+- D-089 The reachability warning asks about the advertised address, and travels with the pairing string
+- D-101 Peer connections are TLS pinned to a key this machine has recorded
+- D-103 An address belongs to a machine and is stored in one place
+- D-105 An invitation is delivered to a paired guest as an offer over the paired channel
+- D-108 Pairing is not how an address is updated
+- D-115 A centralized component must trace to a disclosed tradeoff that benefits the users it affects
+- D-145 The peer listener may be exposed, and says so when it is
+- D-146 Code that handles peer traffic cannot start a process
+- D-157 The relay listener admits any dialer
+- D-160 The address in a sync request is signed
+- D-196 A relay address is reachable when a connection from outside gets through it
+- D-197 The daemon asks itself whether it can be reached, and says when that changes
+- D-210 The daemon discards a connection to a peer that is stuck
+- D-248 A cloud session asks its user's colleagues for a room at the addresses its user's lists hold
+- D-261 The daemon bounds its log by copying it aside and emptying it in place
+- D-301 A cloud session's daemon serves its room through the relay, in lines, with a token made from its key
+- D-303 A machine keeps one connection to each address it polls, and checks the other side's key before each poll
+- D-305 An address is polled less often while its rooms are quiet
+- D-306 A machine nudges the machines it shares a room with when it writes an event, and polls only the machine of each colleague that nudged it last
+- D-307 A page that holds a room's state is answered that it is unchanged
+- D-308 The static page is sent a page of a room's turns and asks for the earlier ones
+- D-335 A machine's relay address is its machine key, and cogmer's relay serves it unless the address names another
+- D-336 A machine registers its key with the relay by signing the relay's challenge, and the relay asks nothing else
+- D-337 The relay refuses a dial to a key no machine has registered at once, and holds no dial
+- D-338 A dialer reaches a machine through the relay by its key, and first at a public name when it knows one
+- D-339 The relay limits connections, new connections, dials to one key, message size and bytes
+- D-340 cogmer's relay sees which network addresses connect to which machine keys, when and how much, and `plugin/README.md` says so
+- D-341 A page uses the same relay and dial, with a Noise handshake to the machine key's X25519 form
+- D-342 A machine is reached through its domain's relay or at a hosted machine's certified public name
+- D-347 A hosted page that only watches never wakes its machine, and a request the user makes sends a wake ping first
+- D-350 A sender wakes a hosted machine before a request that must reach it, and never before a poll
+- D-368 A user's identifier names the domain their passkey belongs to
+- D-369 A hosted page reaches every service through its own origin
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-375 A user's page reads each ordinary room of theirs from a machine of theirs that holds it, and an enclave only where the page's machine holds it
+- D-382 A passkey user's cloud session's link opens a page on their domain that reads the room and signs the session's joining
+- D-389 A task finds its user and the user's machines from the domain's copy of chains and from what the browser on the domain remembers
+- D-398 A machine is added with the user's passkey alone
+- D-401 A daemon reaches its user's domain only at names under it, so `*.<domain>` is the one entry a sandbox's allowed domains need
+- D-402 Every machine's custody record is filed with the domain's copy of chains
+- D-403 A task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap
+- D-407 The relay and the daemon log verbosely only when told to, and never for cogmer.ai
+- D-408 A daemon reaches a machine on another domain through its own domain's relay, which forwards to that domain's relay
+- D-409 A relay reads its key and certificate again every minute and forwards only while one it holds counts
+- D-410 A relay tells its own domain's wake host whom each wake request is for
+- D-411 A passkey's assertion counts only when made at `sign.` under the user's domain
+- D-415 A daemon pings its relay every 30 seconds and registers again when an answer does not come within 15 seconds
+- D-416 A daemon bounds the opening of each WebSocket to its relay at 20 seconds, shared among the relay name's addresses
+- D-417 A daemon waits a random part of a doubling wait between registrations, which starts again after a registration that held
+- D-418 A daemon acts on a relay's dial by its first three words, so that a relay can add words to a dial
+- D-422 A cloud session's page reads nothing until the user's passkey signs in that browser, which admits a key the page keeps
+- D-484 A machine completes a handshake with the machines of a guest of a room it holds
+
+## capture
+
+Reading a session's transcript, delivery state, and injecting colleagues' turns.
+
+- D-003 Reassemble turns by unioning two incomplete sources
+- D-004 Segment turns positionally, not by identifier
+- D-005 `mergeTail` tolerates a widened `last_assistant_message`
+- D-006 Compaction resets no delivery state and re-injects nothing
+- D-014 Derive delivery state from transcript evidence, not from recorded intent
+- D-033 The room cannot be displayed inside Claude Code; asking is the free affordance
+- D-035 A remote event never makes an interactive session take a turn
+- D-040 The injected block is fenced with an unforgeable value
+- D-054 Verification gates synchronization and injection, not just a marker
+- D-081 Untrusted turns in the injected block are JSON
+- D-090 Attribution in the injected block is structured, and nothing of ours is joined to a peer's text
+- D-099 The injected block carries the label and says it is the name to use
+- D-112 Several sessions of one user are not told apart by session in the block
+- D-131 Delivery is trusted without evidence only once the evidence is known broken
+- D-149 The injected block frames its content by classification, not by authority
+- D-170 Injected context has a character budget for the whole block
+- D-176 The standing policy for room content is also stated once at session start
+- D-179 An operating-system notification announces and never carries what must be known to have landed
+- D-199 No event records a compaction
+- D-202 Host-specific hooks use the shared peer protocol
+- D-209 A command in a session is no turn of the room
+- D-213 A pasted image is sent to peers and each receiver stores it as a file
+- D-214 An image a host shows after the prompt is sent in a second event
+- D-220 A removal is a notice, and each room's cutoff is an event the user's machines post
+- D-221 An event whose removal notices the receiver lacks is withheld from the assistant until fetched
+- D-232 A user's own turn from another session is injected as a report marked as the user's
+- D-233 Every turn carries the name of the machine it came from, as a field the user asserts
+- D-236 A revocation names the last turn of each of the revoked user's machines that counts
+- D-241 An expelled user is told, through the refusal that carries the revocation
+- D-262 A transcript is opened only when it is a regular .jsonl file under a size limit
+- D-267 An image is stored and shown only when its header puts it within a pixel limit
+- D-294 A prompt that finds no daemon listening just after one was started is held for it
+- D-295 A turn with no transcript path is recorded from the Stop hook's last message
+- D-296 A stop call that carries no transcript path counts the turns offered at its prompt as delivered
+- D-300 A prompt is judged and recorded without the text its host puts before what the user typed
+- D-304 A cloud session's attached images are the fresh files in its uploads folder that it has not sent
+- D-318 A stop reads its session's transcript from where the session's last stop finished
+- D-384 A cloud session's daemon puts a placeholder in place of each link to the session's page before a turn enters the room
+- D-431 A turn records nothing about its tool calls
+- D-435 A file attached to a prompt is served to a colleague only by the machine it was attached on, from where it was attached (not built)
+- D-462 Pausing makes a session's turns private while the session goes on receiving its room
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-467 A session is told at its next prompt what its user changed about its room outside it
+- D-470 A room accepts the people its verified members verified
+- D-471 A guest accepted through a chain is shown by the name the guest who verified them gave them
+- D-474 Text given to a model writes each character a person cannot see as an escape
+- D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-480 A prompt that opens off the record is held back from the room with its answer
+- D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+
+## daemon
+
+The local daemon and its hooks: starting, finding, stopping and failing open.
+
+- D-011 Hooks fail open: exit 0, empty stdout
+- D-012 The preflight probe uses the `cogmer` binary as its own hook
+- D-030 Two listeners: hooks on loopback, peer sync separately
+- D-046 The daemon serves many rooms, opening a store for each on demand
+- D-061 A machine outage is reported when it starts, every ten minutes while it lasts, and when it ends
+- D-082 The daemon opens the view itself, from a detached process
+- D-084 Output goes to the log by default, and never to stdout
+- D-114 Section 3.1 is a duty not to harm the session, and says nothing about where data lives
+- D-123 `stop` finds a daemon by the addresses it holds, and signals only cogmer
+- D-150 The session-start hook starts the daemon, and never delays the session
+- D-151 The daemon outlives its session, and can be found and stopped
+- D-158 An older daemon gives way to the program the hook starts
+- D-175 A terminal command exists for diagnostics, the daemon's lifecycle, a machine's identity and testing
+- D-176 The standing policy for room content is also stated once at session start
+- D-177 A busy daemon port is told apart: one of ours exits quietly, anything else is reported
+- D-193 Stopping cogmer ends its daemon and starts nothing
+- D-195 A restart stops the daemon and starts it with the hook's own function
+- D-197 The daemon asks itself whether it can be reached, and says when that changes
+- D-203 A host is declared by its entry point and resolved per request, and the daemon holds none
+- D-210 The daemon discards a connection to a peer that is stuck
+- D-215 The installer and the daemon replace a program only with a newer version
+- D-244 The data in the state directory carries one version, and a program that finds a newer one touches nothing
+- D-253 A cloud session says its turns are not being shared when every machine it asks refuses it
+- D-256 The databases are copied before the state directory is migrated, and a program that cannot migrate it stops
+- D-260 The state directory is private to the account, and a program tightens one that is not
+- D-261 The daemon bounds its log by copying it aside and emptying it in place
+- D-262 A transcript is opened only when it is a regular .jsonl file under a size limit
+- D-265 A development or test build never opens the account's real state directory
+- D-269 The program serves the plugin of each of the last three releases
+- D-282 The person is shown one line when the install finishes and when cogmer needs repair
+- D-283 A recorded behavior-check failure is also written to daemon.log by the process that ran the check
+- D-284 A session in no room reaches cogmer only through the commands its user types
+- D-286 A Cowork cloud session in no room fetches and starts nothing
+- D-294 A prompt that finds no daemon listening just after one was started is held for it
+- D-298 A slash command reports the daemon and the recorded behavior checks at once, and its argument starts the whole check in the background
+- D-322 Each connection to a store has a page cache of 256KiB
+- D-325 A hosted daemon listens on a Unix socket that gives a connection no authority
+- D-327 A hosted daemon serves its user's commands on a socket only the user's account can open
+- D-345 A hosted page gets its authority from its session with the machine and a passkey sign-in that admits a key the page keeps
+- D-351 A hosted machine keeps a file that says whether any machine lacks what it holds
+- D-358 The root signs a numbered list of revoked operator keys, which every daemon fetches daily and takes only when newer
+- D-360 A new hosted machine makes its first identity only for the page that holds its claim token
+- D-363 A hosted user's daemon runs under an account of its own in a systemd sandbox on an ordinary virtual machine
+- D-364 A daemon keeps of each room only the newest history its operator's configuration file allows
+- D-365 A daemon's behavior never depends on whether it is hosted
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
+- D-392 The plugin carries the program for each target, compressed, and its first hook unpacks the one for the machine
+- D-394 A command typed on a computer before the identity exists runs once the identity is made
+- D-396 Every Cowork task takes the cloud task's path, and cogmer has no Cowork bridge
+- D-407 The relay and the daemon log verbosely only when told to, and never for cogmer.ai
+- D-415 A daemon pings its relay every 30 seconds and registers again when an answer does not come within 15 seconds
+- D-416 A daemon bounds the opening of each WebSocket to its relay at 20 seconds, shared among the relay name's addresses
+- D-417 A daemon waits a random part of a doubling wait between registrations, which starts again after a registration that held
+- D-418 A daemon acts on a relay's dial by its first three words, so that a relay can add words to a dial
+- D-432 Every way in to cogmer on a computer names the room command first
+- D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
+- D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+
+## view
+
+The local HTTP API and the browser view.
+
+- D-031 Peer synchronization polls; the push worth building is the local UI's
+- D-033 The room cannot be displayed inside Claude Code; asking is the free affordance
+- D-034 No terminal wrapper; a view sits beside the session rather than around it
+- D-036 MCP logging notifications are not a display channel
+- D-038 Separating the room from the session is correct on its merits
+- D-039 One renderer until it has been used
+- D-077 Every room has its own address in the view
+- D-082 The daemon opens the view itself, from a detached process
+- D-086 The terminal is not a user experience, and the view is the surface
+- D-087 The local API requires a header that a web page cannot send
+- D-094 The name you chose leads in the view, with the derived name beside a colleague not verified or not named
+- D-133 Presence is not membership
+- D-139 A name is shown as itself only for a verified peer
+- D-148 Arrival would be announced by an operating-system notification (not built)
+- D-179 An operating-system notification announces and never carries what must be known to have landed
+- D-185 The view carries whether a turn's peer is verified, and shows the marker only when it is not
+- D-188 A waiting offer is shown with the rooms and a withheld one beside the peer who can release it
+- D-194 A colleague this machine cannot reach is named, with how long, in the room status and the view
+- D-198 The view shows the derived name and the unverified marker only on turns of a colleague not verified or not named
+- D-204 The view keeps the reader's place, says what the model holds, and exports the room
+- D-211 The daemon renders a turn's Markdown for the view
+- D-212 The room page's security policy allows only the daemon's own images and requests
+- D-218 The export is the whole room as text-only Markdown
+- D-230 A user identity is made in the daemon's page the first time the user needs one
+- D-231 A user's machines are managed from one command that opens the view
+- D-233 Every turn carries the name of the machine it came from, as a field the user asserts
+- D-241 An expelled user is told, through the refusal that carries the revocation
+- D-253 A cloud session says its turns are not being shared when every machine it asks refuses it
+- D-289 Every page of the view lists every room in a pane beside the room it shows
+- D-302 A page that reads a room through the daemon's lines is the daemon's own view with a polling script
+- D-307 A page that holds a room's state is answered that it is unchanged
+- D-308 The static page is sent a page of a room's turns and asks for the earlier ones
+- D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
+- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
+- D-325 A hosted daemon listens on a Unix socket that gives a connection no authority
+- D-337 The relay refuses a dial to a key no machine has registered at once, and holds no dial
+- D-341 A page uses the same relay and dial, with a Noise handshake to the machine key's X25519 form
+- D-345 A hosted page gets its authority from its session with the machine and a passkey sign-in that admits a key the page keeps
+- D-346 A hosted user's page is at `<id>` under its operator's domain, a name that tells nothing of the user, under one wildcard certificate
+- D-347 A hosted page that only watches never wakes its machine, and a request the user makes sends a wake ping first
+- D-348 A hosted user's page is the view built as static files whose policy runs only the page's own scripts
+- D-349 Each release publishes the hashes of a hosted user's page and of the signing pages, which anyone can rebuild to the same bytes, and no such page has a loader or can be installed
+- D-357 A hosted machine is marked by a certificate from its operator's key, carried in its chain with the operator's certificate
+- D-360 A new hosted machine makes its first identity only for the page that holds its claim token
+- D-362 A hosted page asks its own server for its machine's key, and no link carries it
+- D-364 A daemon keeps of each room only the newest history its operator's configuration file allows
+- D-369 A hosted page reaches every service through its own origin
+- D-373 The user's passkey attests where each of their machines runs
+- D-375 A user's page reads each ordinary room of theirs from a machine of theirs that holds it, and an enclave only where the page's machine holds it
+- D-377 In an enclave, a guest's turns are held from a newcomer until the guest acknowledges them
+- D-378 A user can thank a colleague for a turn, and only that colleague sees it (not built)
+- D-380 An operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown
+- D-382 A passkey user's cloud session's link opens a page on their domain that reads the room and signs the session's joining
+- D-384 A cloud session's daemon puts a placeholder in place of each link to the session's page before a turn enters the room
+- D-389 A task finds its user and the user's machines from the domain's copy of chains and from what the browser on the domain remembers
+- D-390 The cloud task's page offers a user with no passkey a hosted machine or a computer of their own, and returns to the task after a hosted sign-up
+- D-398 A machine is added with the user's passkey alone
+- D-403 A task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap
+- D-404 An invitation link and its reply verify two colleagues over a channel they trust, with no call
+- D-405 Wherever a user is told how to start, they are sent to the start page of their domain
+- D-406 A next step a cogmer page asks of the user opens Claude with the command filled in
+- D-411 A passkey's assertion counts only when made at `sign.` under the user's domain
+- D-419 A machine given a new key after a restore waits for its user's passkey to sign where it runs
+- D-420 A hosted page has the passkey sign its machine's custody record on a session that needs no sign-in
+- D-422 A cloud session's page reads nothing until the user's passkey signs in that browser, which admits a key the page keeps
+- D-426 The signing page asks whether the user is new to cogmer before it asks for a passkey
+- D-428 The passkey pages put the action first, and what they disclose below it behind one control
+- D-429 With no command waiting, the identity page shows the next step of making a room, inviting a colleague and letting them in
+- D-430 Pages load the brand's typefaces from their own origin
+- D-431 A turn records nothing about its tool calls
+- D-432 Every way in to cogmer on a computer names the room command first
+- D-435 A file attached to a prompt is served to a colleague only by the machine it was attached on, from where it was attached (not built)
+- D-437 The machines page gives the line that installs the plugin from its own distribution repository
+- D-439 A user with an identity gets a hosted machine through the account service, which hands the machine's page the custody record their passkey signed
+- D-443 The user's first machine is their default machine, which joins every ordinary room and keeps its turns until the user designates another
+- D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
+- D-452 The hosted machine's page offers what the pages of a user's own computer offer, apart from three kinds of act
+- D-454 Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code tab session
+- D-459 A signing card names only what the user recognizes, with every key behind one closed control
+- D-460 One passkey tap approves a cloud task and signs in the browser that approves it
+- D-462 Pausing makes a session's turns private while the session goes on receiving its room
+- D-464 Accepting an invitation by link is a pending join, which the inviting user's confirmation completes on the user's default machine and no session joins by
+- D-465 A reply link says when the replier's machine is hosted, and the inviting user is told before admitting them
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-468 Each domain publishes the distribution its users install from beside the newest release's version
+- D-469 An invitation link says when the inviting user's machine is hosted, and the colleague is told before accepting
+- D-471 A guest accepted through a chain is shown by the name the guest who verified them gave them
+- D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
+- D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-497 The user's tap that makes a change to who reads a room is the approval the change carries
+- D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+
+## commands
+
+Slash commands, the plugin manifest and the product name.
+
+- D-041 Ship as a Claude Code plugin
+- D-053 `pair` is the act with a colleague, and `invite` is the room-scope act
+- D-057 A slash command is a thin wrapper over the CLI
+- D-070 Commands that act on a room are named room-*
+- D-072 A refused join is explained and not only refused
+- D-079 Changing a room requires standing in it, which only a session has
+- D-080 There is no current room, and a room-scoped command gets its room from its session
+- D-085 A line telling a user to run cogmer uses the path the binary reports for itself
+- D-086 The terminal is not a user experience, and the view is the surface
+- D-096 A command prefix names its target, and `/self-status` is where you are
+- D-117 The product is named `cogmer`, and the name reaches only nine places
+- D-118 The plugin manifest name is the command namespace, and commands keep their prefixes under it
+- D-165 `allow` records a peer without verifying it, for scripts and tests
+- D-167 A command learns its session from the environment, never from an argument
+- D-175 A terminal command exists for diagnostics, the daemon's lifecycle, a machine's identity and testing
+- D-178 The files in plugin/commands are prompts, so they carry no roadmap or commentary
+- D-188 A waiting offer is shown with the rooms and a withheld one beside the peer who can release it
+- D-190 The repository carries the marketplace manifest beside the plugin it lists
+- D-191 A command answers at once and says what to do when the install is not finished
+- D-193 Stopping cogmer ends its daemon and starts nothing
+- D-194 A colleague this machine cannot reach is named, with how long, in the room status and the view
+- D-195 A restart stops the daemon and starts it with the hook's own function
+- D-196 A relay address is reachable when a connection from outside gets through it
+- D-197 The daemon asks itself whether it can be reached, and says when that changes
+- D-200 Each machine joins a room show-only or not, and its choice never changes for that room
+- D-203 A host is declared by its entry point and resolved per request, and the daemon holds none
+- D-209 A command in a session is no turn of the room
+- D-231 A user's machines are managed from one command that opens the view
+- D-257 A user renames a colleague with a command that changes the label and nothing else
+- D-263 A command file runs the plugin script through bash
+- D-264 A session that has a room is refused a second create unless the command carries --another
+- D-269 The program serves the plugin of each of the last three releases
+- D-291 A command gives the model its shell lines to run when the host did not run them
+- D-298 A slash command reports the daemon and the recorded behavior checks at once, and its argument starts the whole check in the background
+- D-300 A prompt is judged and recorded without the text its host puts before what the user typed
+- D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
+- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
+- D-327 A hosted daemon serves its user's commands on a socket only the user's account can open
+- D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
+- D-394 A command typed on a computer before the identity exists runs once the identity is made
+- D-396 Every Cowork task takes the cloud task's path, and cogmer has no Cowork bridge
+- D-400 `cogmer shared` says whether a machine shared a room with a colleague
+- D-405 Wherever a user is told how to start, they are sent to the start page of their domain
+- D-406 A next step a cogmer page asks of the user opens Claude with the command filled in
+- D-429 With no command waiting, the identity page shows the next step of making a room, inviting a colleague and letting them in
+- D-432 Every way in to cogmer on a computer names the room command first
+- D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
+- D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
+- D-453 A cloud session's room-invite sends the user to their hosted machine's page to make an invitation link
+- D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
+- D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
+- D-462 Pausing makes a session's turns private while the session goes on receiving its room
+- D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
+- D-475 A name in cogmer's own words to a model is written as a quotation
+- D-476 A command line suggested to the user never carries a name in a form a shell would change
+- D-477 The model may run any cogmer command, and cogmer decides whether each act happens
+- D-478 An act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act
+- D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
+- D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+
+## release
+
+Installing, versions and releasing.
+
+- D-001 Go, not TypeScript/Node or Python
+- D-041 Ship as a Claude Code plugin
+- D-067 The release host is data, committed with the checksums, and publishing verifies what it serves
+- D-084 Output goes to the log by default, and never to stdout
+- D-085 A line telling a user to run cogmer uses the path the binary reports for itself
+- D-117 The product is named `cogmer`, and the name reaches only nine places
+- D-120 The manifest version is the release version, and `release.sh` writes it
+- D-158 An older daemon gives way to the program the hook starts
+- D-173 The state directory's name is one constant
+- D-189 Nothing is carried forward from a former name
+- D-190 The repository carries the marketplace manifest beside the plugin it lists
+- D-191 A command answers at once and says what to do when the install is not finished
+- D-215 The installer and the daemon replace a program only with a newer version
+- D-244 The data in the state directory carries one version, and a program that finds a newer one touches nothing
+- D-256 The databases are copied before the state directory is migrated, and a program that cannot migrate it stops
+- D-263 A command file runs the plugin script through bash
+- D-265 A development or test build never opens the account's real state directory
+- D-269 The program serves the plugin of each of the last three releases
+- D-277 Claude Code and Codex on Windows run cogmer through Git for Windows
+- D-282 The person is shown one line when the install finishes and when cogmer needs repair
+- D-290 cogmer reaches a Cowork cloud session as the marketplace plugin installed on the user's Claude account
+- D-292 A release is tested from a staging repository first
+- D-293 A test gives a build its version by overwriting the stamped bytes, and the program trims the padding
+- D-348 A hosted user's page is the view built as static files whose policy runs only the page's own scripts
+- D-349 Each release publishes the hashes of a hosted user's page and of the signing pages, which anyone can rebuild to the same bytes, and no such page has a loader or can be installed
+- D-358 The root signs a numbered list of revoked operator keys, which every daemon fetches daily and takes only when newer
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-382 A passkey user's cloud session's link opens a page on their domain that reads the room and signs the session's joining
+- D-392 The plugin carries the program for each target, compressed, and its first hook unpacks the one for the machine
+- D-393 A release is published as the one commit of a distribution repository
+- D-405 Wherever a user is told how to start, they are sent to the start page of their domain
+- D-414 The root withdraws a stamp key by naming it in its revocation list, and each machine of a user stamped under it asks for a new stamp
+- D-421 A release is built only with the Go toolchain go.mod pins
+- D-425 The install script installs cogmer only through a host's own commands
+- D-427 The install script is published at the root of the distribution repository with each release
+- D-430 Pages load the brand's typefaces from their own origin
+- D-432 Every way in to cogmer on a computer names the room command first
+- D-434 A user of a release before passkey identities backs up their state directory with a script and installs cogmer fresh
+- D-437 The machines page gives the line that installs the plugin from its own distribution repository
+- D-454 Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code tab session
+- D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
+- D-456 A user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex
+- D-468 Each domain publishes the distribution its users install from beside the newest release's version
+
+## storage
+
+The stored tables, their migration and their archive.
+
+- D-050 Room names may collide locally, so the room table does not require a unique name
+- D-060 `Store.Append` takes the sequence it is given and never derives one
+- D-127 A change to a stored table is applied to existing stores when they open
+- D-132 A closed room's log is archived (not built)
+- D-166 A column that encodes a rule the system does not hold is dropped by migration
+- D-173 The state directory's name is one constant
+- D-189 Nothing is carried forward from a former name
+- D-213 A pasted image is sent to peers and each receiver stores it as a file
+- D-244 The data in the state directory carries one version, and a program that finds a newer one touches nothing
+- D-249 Each key that signs in a room counts its own sequence from 1
+- D-256 The databases are copied before the state directory is migrated, and a program that cannot migrate it stops
+- D-260 The state directory is private to the account, and a program tightens one that is not
+- D-266 The state directory carries a .gitignore that ignores everything
+- D-318 A stop reads its session's transcript from where the session's last stop finished
+- D-320 The scan for identity records that events name reads only the events stored since its last pass
+- D-321 A poll counts each signer's run of held events from where the last poll found it ended
+- D-322 Each connection to a store has a page cache of 256KiB
+- D-351 A hosted machine keeps a file that says whether any machine lacks what it holds
+- D-364 A daemon keeps of each room only the newest history its operator's configuration file allows
+- D-372 A state directory from a release before passkey identities is never run by the general release
+- D-434 A user of a release before passkey identities backs up their state directory with a script and installs cogmer fresh
+- D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+- D-441 An event is signed over a digest of its text and metadata, so that its outline verifies without them
+- D-442 Every non-cloud machine of a user holds the structure of the user's ordinary rooms, and a room's turns are held where a session joined it and on the default machine
+
+## behaviors
+
+What we rely on Claude Code doing, and the checks that notice when it stops.
+
+- D-008 Key behavior verification on Claude Code version, not on the room
+- D-009 A failed behavior check never blocks the room
+- D-010 The behavior registry is the source of truth; its documentation is generated
+- D-012 The preflight probe uses the `cogmer` binary as its own hook
+- D-013 The probe points ambient hooks at a closed port
+- D-113 The install test names a type, and the type must be documented
+- D-129 Behavior checks run by themselves when a room is formed
+- D-130 Every behavior check has a test that makes it fail
+- D-131 Delivery is trusted without evidence only once the evidence is known broken
+- D-199 No event records a compaction
+- D-283 A recorded behavior-check failure is also written to daemon.log by the process that ran the check
+- D-297 The behavior checks are not run in a cloud container
+- D-298 A slash command reports the daemon and the recorded behavior checks at once, and its argument starts the whole check in the background
+
+## hosts
+
+Hosts other than Claude Code.
+
+- D-037 Claude Code is launched and used unchanged
+- D-086 The terminal is not a user experience, and the view is the surface
+- D-111 Section 3.8 is a test about hosts and not about Claude Code
+- D-113 The install test names a type, and the type must be documented
+- D-147 No MCP server cogmer ships exposes sampling
+- D-201 Claude Code and Codex are supported hosts
+- D-202 Host-specific hooks use the shared peer protocol
+- D-203 A host is declared by its entry point and resolved per request, and the daemon holds none
+- D-209 A command in a session is no turn of the room
+- D-277 Claude Code and Codex on Windows run cogmer through Git for Windows
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-286 A Cowork cloud session in no room fetches and starts nothing
+- D-287 A user with a computer of their own can also have a machine hosted (not built)
+- D-290 cogmer reaches a Cowork cloud session as the marketplace plugin installed on the user's Claude account
+- D-291 A command gives the model its shell lines to run when the host did not run them
+- D-295 A turn with no transcript path is recorded from the Stop hook's last message
+- D-296 A stop call that carries no transcript path counts the turns offered at its prompt as delivered
+- D-297 The behavior checks are not run in a cloud container
+- D-300 A prompt is judged and recorded without the text its host puts before what the user typed
+- D-304 A cloud session's attached images are the fresh files in its uploads folder that it has not sent
+- D-371 A hosted user's cloud session in an enclave syncs with the machines the enclave admits (not built)
+- D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
+- D-390 The cloud task's page offers a user with no passkey a hosted machine or a computer of their own, and returns to the task after a hosted sign-up
+- D-396 Every Cowork task takes the cloud task's path, and cogmer has no Cowork bridge
+- D-401 A daemon reaches its user's domain only at names under it, so `*.<domain>` is the one entry a sandbox's allowed domains need
+- D-406 A next step a cogmer page asks of the user opens Claude with the command filled in
+- D-408 A daemon reaches a machine on another domain through its own domain's relay, which forwards to that domain's relay
+- D-425 The install script installs cogmer only through a host's own commands
+- D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
+- D-436 A cloud task takes part in a room only once the user approves it with their passkey
+- D-438 A cloud session speaks for its user only as a task their passkey approves
+- D-439 A user with an identity gets a hosted machine through the account service, which hands the machine's page the custody record their passkey signed
+- D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+- D-454 Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code tab session
+- D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
+- D-456 A user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex
+- D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
+- D-477 The model may run any cogmer command, and cogmer decides whether each act happens
+- D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+
+## trust
+
+What untrusted input and a local web page may do.
+
+- D-030 Two listeners: hooks on loopback, peer sync separately
+- D-035 A remote event never makes an interactive session take a turn
+- D-040 The injected block is fenced with an unforgeable value
+- D-054 Verification gates synchronization and injection, not just a marker
+- D-069 Every signing tag uses one namespace that never changes
+- D-081 Untrusted turns in the injected block are JSON
+- D-087 The local API requires a header that a web page cannot send
+- D-090 Attribution in the injected block is structured, and nothing of ours is joined to a peer's text
+- D-099 The injected block carries the label and says it is the name to use
+- D-101 Peer connections are TLS pinned to a key this machine has recorded
+- D-115 A centralized component must trace to a disclosed tradeoff that benefits the users it affects
+- D-137 A room's name is never a credential
+- D-143 Admission is proved by a signed request bound to the connection
+- D-145 The peer listener may be exposed, and says so when it is
+- D-146 Code that handles peer traffic cannot start a process
+- D-147 No MCP server cogmer ships exposes sampling
+- D-149 The injected block frames its content by classification, not by authority
+- D-153 The private key is kept in a file of its own
+- D-157 The relay listener admits any dialer
+- D-176 The standing policy for room content is also stated once at session start
+- D-185 The view carries whether a turn's peer is verified, and shows the marker only when it is not
+- D-196 A relay address is reachable when a connection from outside gets through it
+- D-198 The view shows the derived name and the unverified marker only on turns of a colleague not verified or not named
+- D-200 Each machine joins a room show-only or not, and its choice never changes for that room
+- D-211 The daemon renders a turn's Markdown for the view
+- D-212 The room page's security policy allows only the daemon's own images and requests
+- D-232 A user's own turn from another session is injected as a report marked as the user's
+- D-233 Every turn carries the name of the machine it came from, as a field the user asserts
+- D-245 A cloud session takes its user's lists only from one of the user's machines
+- D-260 The state directory is private to the account, and a program tightens one that is not
+- D-266 The state directory carries a .gitignore that ignores everything
+- D-267 An image is stored and shown only when its header puts it within a pixel limit
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-287 A user with a computer of their own can also have a machine hosted (not built)
+- D-301 A cloud session's daemon serves its room through the relay, in lines, with a token made from its key
+- D-302 A page that reads a room through the daemon's lines is the daemon's own view with a polling script
+- D-303 A machine keeps one connection to each address it polls, and checks the other side's key before each poll
+- D-306 A machine nudges the machines it shares a room with when it writes an event, and polls only the machine of each colleague that nudged it last
+- D-309 A user's master key is a passkey for their domain's site (not built)
+- D-312 A record the master passkey signs counts as soon as a receiver verifies it
+- D-325 A hosted daemon listens on a Unix socket that gives a connection no authority
+- D-327 A hosted daemon serves its user's commands on a socket only the user's account can open
+- D-330 A record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them
+- D-336 A machine registers its key with the relay by signing the relay's challenge, and the relay asks nothing else
+- D-340 cogmer's relay sees which network addresses connect to which machine keys, when and how much, and `plugin/README.md` says so
+- D-341 A page uses the same relay and dial, with a Noise handshake to the machine key's X25519 form
+- D-345 A hosted page gets its authority from its session with the machine and a passkey sign-in that admits a key the page keeps
+- D-346 A hosted user's page is at `<id>` under its operator's domain, a name that tells nothing of the user, under one wildcard certificate
+- D-348 A hosted user's page is the view built as static files whose policy runs only the page's own scripts
+- D-349 Each release publishes the hashes of a hosted user's page and of the signing pages, which anyone can rebuild to the same bytes, and no such page has a loader or can be installed
+- D-350 A sender wakes a hosted machine before a request that must reach it, and never before a poll
+- D-356 The root certifies an operator's domain and key for a period
+- D-357 A hosted machine is marked by a certificate from its operator's key, carried in its chain with the operator's certificate
+- D-358 The root signs a numbered list of revoked operator keys, which every daemon fetches daily and takes only when newer
+- D-360 A new hosted machine makes its first identity only for the page that holds its claim token
+- D-361 cogmer's root is an AWS KMS key and a security key kept offline, either of which signs
+- D-362 A hosted page asks its own server for its machine's key, and no link carries it
+- D-363 A hosted user's daemon runs under an account of its own in a systemd sandbox on an ordinary virtual machine
+- D-365 A daemon's behavior never depends on whether it is hosted
+- D-368 A user's identifier names the domain their passkey belongs to
+- D-369 A hosted page reaches every service through its own origin
+- D-370 A passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a domain the root certifies
+- D-373 The user's passkey attests where each of their machines runs
+- D-374 An enclave is a room type fixed at creation, which admits only machines on computers their users control or hosted by operators it allows
+- D-380 An operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown
+- D-381 A passkey user's cloud session takes part in a room only with a record their passkey signs for that session and room
+- D-382 A passkey user's cloud session's link opens a page on their domain that reads the room and signs the session's joining
+- D-384 A cloud session's daemon puts a placeholder in place of each link to the session's page before a turn enters the room
+- D-386 A cloud task is certified by one passkey assertion that also approves it for its first room
+- D-392 The plugin carries the program for each target, compressed, and its first hook unpacks the one for the machine
+- D-397 A first run's records are signed by one passkey assertion over a record that names each of their hashes
+- D-398 A machine is added with the user's passkey alone
+- D-401 A daemon reaches its user's domain only at names under it, so `*.<domain>` is the one entry a sandbox's allowed domains need
+- D-402 Every machine's custody record is filed with the domain's copy of chains
+- D-403 A task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap
+- D-404 An invitation link and its reply verify two colleagues over a channel they trust, with no call
+- D-407 The relay and the daemon log verbosely only when told to, and never for cogmer.ai
+- D-408 A daemon reaches a machine on another domain through its own domain's relay, which forwards to that domain's relay
+- D-409 A relay reads its key and certificate again every minute and forwards only while one it holds counts
+- D-410 A relay tells its own domain's wake host whom each wake request is for
+- D-411 A passkey's assertion counts only when made at `sign.` under the user's domain
+- D-412 A machine whose custody record says it is hosted is judged with its operator's certificates, kept ones when its chain leaves them out
+- D-414 The root withdraws a stamp key by naming it in its revocation list, and each machine of a user stamped under it asks for a new stamp
+- D-419 A machine given a new key after a restore waits for its user's passkey to sign where it runs
+- D-420 A hosted page has the passkey sign its machine's custody record on a session that needs no sign-in
+- D-422 A cloud session's page reads nothing until the user's passkey signs in that browser, which admits a key the page keeps
+- D-423 A proof that the user holds their passkey may be made at the page that asks, for one challenge
+- D-428 The passkey pages put the action first, and what they disclose below it behind one control
+- D-430 Pages load the brand's typefaces from their own origin
+- D-435 A file attached to a prompt is served to a colleague only by the machine it was attached on, from where it was attached (not built)
+- D-436 A cloud task takes part in a room only once the user approves it with their passkey
+- D-438 A cloud session speaks for its user only as a task their passkey approves
+- D-439 A user with an identity gets a hosted machine through the account service, which hands the machine's page the custody record their passkey signed
+- D-445 A machine's certificate is the custody record its user's passkey signs, and a user has no shared key
+- D-447 A machine renamed from another machine's page signs its new custody record at that machine's signed request
+- D-448 A user trusts their domain's signing page and the operator that serves it
+- D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
+- D-458 A removed machine's changes to the user's lists are signed again by the user's other machines
+- D-459 A signing card names only what the user recognizes, with every key behind one closed control
+- D-460 One passkey tap approves a cloud task and signs in the browser that approves it
+- D-465 A reply link says when the replier's machine is hosted, and the inviting user is told before admitting them
+- D-468 Each domain publishes the distribution its users install from beside the newest release's version
+- D-469 An invitation link says when the inviting user's machine is hosted, and the colleague is told before accepting
+- D-470 A room accepts the people its verified members verified
+- D-474 Text given to a model writes each character a person cannot see as an escape
+- D-475 A name in cogmer's own words to a model is written as a quotation
+- D-476 A command line suggested to the user never carries a name in a form a shell would change
+- D-477 The model may run any cogmer command, and cogmer decides whether each act happens
+- D-478 An act that changes who may read a room or whom the user knows completes only on the user's passkey or a colleague's own act
+- D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
+- D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-484 A machine completes a handshake with the machines of a guest of a room it holds
+- D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-497 The user's tap that makes a change to who reads a room is the approval the change carries
+- D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+- D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+
+## project
+
+What cogmer is for, and the choices that shape all of it.
+
+- D-001 Go, not TypeScript/Node or Python
+- D-037 Claude Code is launched and used unchanged
+- D-109 Build for two people, and treat a design that cannot extend past two as a defect
+- D-111 Section 3.8 is a test about hosts and not about Claude Code
+- D-114 Section 3.1 is a duty not to harm the session, and says nothing about where data lives
+- D-115 A centralized component must trace to a disclosed tradeoff that benefits the users it affects
+- D-117 The product is named `cogmer`, and the name reaches only nine places
+- D-201 Claude Code and Codex are supported hosts
+- D-285 A user with no computer of their own has a machine hosted for them (not built)
+- D-287 A user with a computer of their own can also have a machine hosted (not built)
+- D-309 A user's master key is a passkey for their domain's site (not built)
+- D-346 A hosted user's page is at `<id>` under its operator's domain, a name that tells nothing of the user, under one wildcard certificate
+- D-361 cogmer's root is an AWS KMS key and a security key kept offline, either of which signs
+- D-365 A daemon's behavior never depends on whether it is hosted
+- D-368 A user's identifier names the domain their passkey belongs to
+- D-370 A passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a domain the root certifies
+- D-405 Wherever a user is told how to start, they are sent to the start page of their domain
+- D-448 A user trusts their domain's signing page and the operator that serves it
