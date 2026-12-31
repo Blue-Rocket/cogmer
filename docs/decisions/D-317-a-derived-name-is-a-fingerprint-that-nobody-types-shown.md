@@ -9,6 +9,6 @@
 - *Refusing a name that is another key's derived name.* Nothing types a derived name, so it competes with no name, and the refusal turned a chance match of two word pairs into a name the user could not give.
 - *The derived name given as a name, clearing the one the user gave.* A colleague the user leaves unnamed is shown by their claim (D-316, a colleague the user has not named is shown by their claim), and the name the user gave is theirs to change (D-313, a colleague has a name only when the user gives one).
 - *The derived name beside every colleague's turn.* A verified colleague is known by the name the user gave them, and a second name on each of their turns names nobody the user does not know.
-- *The derived name beside an unverified colleague only.* A verified colleague with no label would be shown by the name they claim with nothing beside it, and a claim is not bound to the key, so a changed key would go unnoticed.
+- *The derived name beside an unverified colleague only.* A verified colleague with no label would be shown by the name they claim alone, which two keys can claim alike.
 
 **Revisit when** a user is found to tell two verified colleagues apart by the fingerprint, since the view would then need it beside them.

@@ -822,7 +822,7 @@ machine shows for its colleagues would still be identical, it shows more of each
 that no two colleagues look alike.
 
 A command accepts the name a colleague is shown by, or a name followed by the end of a key,
-as a way to address that colleague, named or not, so that the user can type what they see. It refuses that form when it fits
+as a way to address that colleague, named or not, so that the user can type what they see. It refuses either form when it fits
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
@@ -2261,9 +2261,10 @@ The room's page makes the same invitation for the room it shows, given the name 
 calls the colleague, on a computer and on a hosted machine's page alike, so that a user
 whose only machine is hosted invites a colleague as a user with a computer does.
 
-While a link is being made the room's page says so, and says again when that takes longer than usual, and an
-error from an earlier attempt goes as a new attempt starts, so that the user never reads an
-old failure as the answer to what they just asked.
+While a link is being made the room's page says so, and says so again when that takes longer
+than usual, so that a slow answer never reads as no answer. An error from an earlier attempt goes
+as a new attempt starts, so that the user never reads an old failure as the answer to what they
+just asked.
 
 An invitation for a name the user already calls a colleague in the room by makes no link, and
 says that the colleague is already in the room, so that the user is told what is true rather
