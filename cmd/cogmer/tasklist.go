@@ -66,8 +66,8 @@ type cloudSessionView struct {
 	// Until is the latest time this machine knows the session speaks for the user until: its
 	// passkey's approval, or a renewal this machine gave it.
 	Until string `json:"until"`
-	// Asked is when the session last asked this machine for the user's lists, which is when this
-	// machine renews it, and empty when it never asked this machine.
+	// Asked is when the session last asked this machine for the user's lists, and empty when it never
+	// asked this machine. This machine renews the session only on such a request.
 	Asked string `json:"asked,omitempty"`
 }
 

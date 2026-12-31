@@ -666,7 +666,7 @@ copied out of a sandbox stops speaking for the user within that time even if nob
 
 The machines page of each of the user's machines, a hosted machine's page included, lists every cloud
 session that speaks for the user and has reached any of the user's machines, with when the user
-approved it, the rooms it was approved for, until when it speaks for the user and when it last asked
+approved it, the rooms it was approved for, until when it speaks for the user and when it last reached
 that machine, and ends any of them with one tap of the user's passkey after a question whose safe
 answer is the large one, so that a session the user does not recognize, or a key copied out of one,
 stops speaking for the user at once rather than when its renewals run out. The user's machines and

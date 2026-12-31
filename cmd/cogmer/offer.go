@@ -331,9 +331,9 @@ type sendOfferResponse struct {
 }
 
 // handleSendOffer lets a typed command ask the daemon to deliver, because the
-// daemon is what holds the tunnel and the peer certificates. A failure is returned
-// rather than logged: the host must be told at the time so they can invite again once the
-// guest is online (D-105).
+// daemon is what holds the tunnel and the peer certificates. A failure is returned, so that
+// the host is told at the time that the offer waits, and the offer stays owed until a machine
+// of the guest takes it (D-105).
 func (d *Daemon) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 	var req sendOfferRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -350,7 +350,7 @@ func (d *Daemon) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, sendOfferResponse{Error: "no such room"})
 		return
 	}
-	if err := d.deliverOffer(req.Peer, room); err != nil {
+	if err := d.offerRoom(req.Peer, room); err != nil {
 		writeJSON(w, sendOfferResponse{Error: err.Error()})
 		return
 	}

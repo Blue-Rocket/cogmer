@@ -718,13 +718,13 @@ function machines(msg){
 // --- the user's cloud sessions (D-502) ---
 
 // Every cloud session that speaks for the user is listed with when the passkey approved it, the rooms
-// it was approved for, until when it speaks for the user and when it last asked this machine, which is
-// when this machine renews it, and each has a button that ends it (D-502, a user sees every cloud
+// it was approved for, until when it speaks for the user and when it last reached this machine, and
+// each has a button that ends it (D-502, a user sees every cloud
 // session that speaks for them and ends any of them with their passkey).
 function sessionsCard(){
   const list = state.sessions || [];
   const rows = list.map(s => `<tr><td><b>Cloud session ${esc(s.name)}</b>${(s.rooms||[]).length ? ` <span class="hint">in ${s.rooms.map(esc).join(', ')}</span>` : ''}
-      <div class="hint">approved ${esc(turnTime(s.approved))} · speaks for you until ${esc(turnTime(s.until))}${s.asked ? ` · last renewed here ${esc(turnTime(s.asked))}` : ''}</div></td>
+      <div class="hint">approved ${esc(turnTime(s.approved))} · speaks for you until ${esc(turnTime(s.until))}${s.asked ? ` · last reached this machine ${esc(turnTime(s.asked))}` : ''}</div></td>
       <td><button data-end="${esc(s.session)}">End</button></td></tr>`).join('');
   return `<div class="card" id="sessions"><h2>Cloud sessions</h2>
     ${list.length ? `<p style="margin:0 0 8px">These cloud sessions speak for you. End any you do not recognize or no longer use.</p><table>${rows}</table>`

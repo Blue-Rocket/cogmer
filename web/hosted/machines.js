@@ -49,9 +49,9 @@ export function renameNote(m) {
 }
 
 // sessionText says when the passkey approved a cloud session, until when it speaks for the user, and
-// when it last asked this page's machine, which is when that machine renews it.
+// when it last reached this page's machine.
 export function sessionText(s) {
-  return 'approved ' + turnTime(s.approved) + ' · speaks for you until ' + turnTime(s.until) + (s.asked ? ' · last renewed here ' + turnTime(s.asked) : '');
+  return 'approved ' + turnTime(s.approved) + ' · speaks for you until ' + turnTime(s.until) + (s.asked ? ' · last reached this machine ' + turnTime(s.asked) : '');
 }
 
 // doneText is what the card says once an act ends, by the machine's answer.

@@ -1471,8 +1471,7 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 			log.Printf("link: the reply to the invitation for %s was not kept: %v", inv.Label, err)
 		}
 	}
-	until := inv.Made.Add(linkInvitationTTL)
-	d.inBackground(func() { d.deliverPending(peer, until) })
+	d.inBackground(func() { d.deliverPending(peer) })
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
 	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: p.HostedBy != "", RoomPage: d.roomPageOf(inv.RoomName)}

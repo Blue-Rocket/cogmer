@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -136,5 +137,68 @@ func TestAnOwedOfferOutlivesARestartAndEndsWithTheInvitation(t *testing.T) {
 	}
 	if again.anyOfferOwed(now.Add(owedPushFor + time.Hour)) {
 		t.Error("a hosted machine's file counts an offer as owed longer after it was first owed than any other record")
+	}
+}
+
+// A colleague the user knows and let in directly, by an invitation the user approved on their page,
+// whose machine is asleep at that moment, is told the act could not reach them yet, and is offered the
+// room once their machine answers again, by the same path as an offer after a link's reply.
+func TestAnInviteActWhoseColleagueIsAsleepIsOfferedWhenTheyReturn(t *testing.T) {
+	a := newMachine(t)
+	pa := newCloudUser(t, a)
+	first := foundAndSay(t, a, "FIRST ROOM")
+	b, asleep := newSleepingMachine(t)
+	newCloudUser(t, b)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(first.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	ben := b.d.id.User
+	if a.d.members.offerWaiting(ben, first.RoomID) {
+		t.Fatal("the offer after the link's reply did not reach the colleague's machine while it was awake")
+	}
+
+	a.use(t)
+	second, err := a.d.foundRoom(false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asleep.Store(true)
+	var asked struct{ ID string }
+	a.local(t, "/act/ask", actRequest{Act: actInvite, RoomID: second.RoomID, Peer: ben, Asked: true}, &asked)
+	var page passkeyPage
+	a.local(t, "/act/approve", map[string]string{"id": asked.ID}, &page)
+	if page.Status != "sign" {
+		t.Fatalf("the act did not go to the passkey: %+v", page)
+	}
+	var done actResult
+	a.local(t, "/identity/passkey/signed", signedBy(t, pa, "Y3JlZA", page), &done)
+	if done.Status != "act" || !strings.Contains(done.Done, "keeps telling them") {
+		t.Fatalf("the approved invitation of an asleep colleague says %+v", done)
+	}
+	if !a.d.members.offerWaiting(ben, second.RoomID) {
+		t.Fatal("the invite act's offer is not owed while the colleague's machine sleeps")
+	}
+	if _, ok := b.d.members.FindOffer(second.RoomName); ok {
+		t.Fatal("the asleep machine holds the offer")
+	}
+
+	asleep.Store(false)
+	a.d.sendOwedOffers(time.Now().Add(2 * offerRetryEvery))
+	a.d.background.Wait()
+	if _, ok := b.d.members.FindOffer(second.RoomName); !ok {
+		t.Fatal("the colleague's machine was not offered the room once it answered again")
+	}
+	if a.d.members.offerWaiting(ben, second.RoomID) {
+		t.Error("the offer is still owed after the colleague's machine took it")
 	}
 }

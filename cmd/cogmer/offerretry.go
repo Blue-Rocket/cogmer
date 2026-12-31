@@ -99,27 +99,33 @@ func (m *Membership) owedOffers() []owedOffer {
 	return out
 }
 
-// deliverPending owes peer the offer of every room that admits them until until, the end of the time
-// in which the invitation they answered could be answered, and sends each. Called when the
-// inviting user confirms a colleague's reply: the sequence a host expects, invite then verify,
-// produces the room at the end of it rather than a silent one in the middle (D-105, an invitation is
-// delivered to a paired guest as an offer over the paired channel). An offer none of the colleague's
-// machines takes stays owed, and sendOwedOffers sends it again.
-func (d *Daemon) deliverPending(peerID string, until time.Time) {
+// offerRoom owes peer the offer of r for as long as an invitation link stays open, counted from now,
+// and sends it. Every offer goes this way, so that one none of the colleague's machines takes is sent
+// again by sendOwedOffers (D-105, an invitation is delivered to a paired guest as an offer over the
+// paired channel). It returns the error of a send none of the colleague's machines took.
+func (d *Daemon) offerRoom(peerID string, r Room) error {
+	if err := d.members.oweOffer(peerID, r.RoomID, time.Now().Add(linkInvitationTTL)); err != nil {
+		log.Printf("offer: the offer of %s to %s was not recorded as owed: %v", r.RoomName, PeerName(peerID), err)
+	}
+	d.owedChanged()
+	if err := d.deliverOffer(peerID, r); err != nil {
+		d.members.offerAttempted(peerID, r.RoomID, time.Now())
+		log.Printf("offer: could not tell %s about %s (%v); this machine sends it again until a machine of theirs takes it",
+			PeerName(peerID), r.RoomName, err)
+		return err
+	}
+	d.members.offerDelivered(peerID, r.RoomID)
+	d.owedChanged()
+	d.notify()
+	return nil
+}
+
+// deliverPending offers peer every room that admits them. Called when the inviting user confirms a
+// colleague's reply: the sequence a host expects, invite then verify, produces the room at the end of
+// it rather than a silent one in the middle (D-105).
+func (d *Daemon) deliverPending(peerID string) {
 	for _, r := range d.members.RoomsAdmitting(peerID) {
-		if err := d.members.oweOffer(peerID, r.RoomID, until); err != nil {
-			log.Printf("offer: the offer of %s to %s was not recorded as owed: %v", r.RoomName, PeerName(peerID), err)
-		}
-		d.owedChanged()
-		if err := d.deliverOffer(peerID, r); err != nil {
-			d.members.offerAttempted(peerID, r.RoomID, time.Now())
-			log.Printf("offer: could not tell %s about %s (%v); this machine sends it again until a machine of theirs takes it",
-				PeerName(peerID), r.RoomName, err)
-			continue
-		}
-		d.members.offerDelivered(peerID, r.RoomID)
-		d.owedChanged()
-		d.notify()
+		_ = d.offerRoom(peerID, r)
 	}
 }
 
