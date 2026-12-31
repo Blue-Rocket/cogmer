@@ -226,6 +226,9 @@ const actRoomKept = {
 };
 const keptActRoom = actRoomKept.take();
 const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (actSigned ? actSigned.roomName : '') || keptActRoom;
+// The address names the room the page opened, so that a reload after the signing page brought the user
+// back opens that room again rather than the machine's front page.
+if (room && !params.get('r')) history.replaceState(null, '', location.pathname + '#' + new URLSearchParams({ r: room }).toString());
 window.cogmerGoSign = (u) => { if (room) actRoomKept.set(room); location.assign(u); };
 
 // ---- what the page says ----------------------------------------------------------------------

@@ -28,8 +28,9 @@ folder: cogmer's program makes every change itself.
 
 Never open a page the command prints yourself, in Codex's browser or a web preview. When the
 command says it opened the page, tell the user it is open in their browser. When it gives an
-address instead, give the user that address as a link on a line of its own, for them to open in
-their own browser, where their passkey is.
+address instead, give the user that address written out whole on a line of its own, for them to open
+in their own browser, where their passkey is, and never as a link with a label of its own, which a
+terminal may show in place of the address.
 
 Use this mapping for the command name, whether the user named a command or asked in their own
 words. Pass only names the user wrote. If you cannot tell what the user wants, show the available
@@ -37,8 +38,10 @@ commands and ask which they want.
 
 A name, link or other word the user wrote never goes on the command line, where a shell would read
 it. Give the command `--stdin` instead, and put each of those words on a line of its own in a quoted
-here-document whose closing line is `COGMER_` followed by eight letters you make up for this command,
-which appear nowhere in what the user wrote:
+here-document whose closing line is `COGMER_` followed by eight letters you pick at random for this command, a mix of capitals and small letters that is
+no word, no name and no row of keys along the keyboard, and that appears nowhere in what the user
+wrote. Pick new letters for each command, since a closing line somebody could guess is one a pasted
+link could hold, and the shell would run whatever followed it:
 
 ```
 bash <plugin-root>/codex-cli.sh rename --stdin <<'COGMER_<letters>'

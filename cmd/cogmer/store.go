@@ -76,6 +76,11 @@ const (
 	// EventUserImage carries images that a host showed after the prompt they belong to was
 	// published. It names the prompt's event, and is no turn of the room (D-214).
 	EventUserImage = "USER_IMAGE"
+	// EventSessionLeft records that one session of its writer's left the room. It changes nobody's
+	// place on the guest list, is no turn and is never given to an assistant among colleagues' turns:
+	// each colleague's page shows it as a line of the room, and each colleague's session is told of
+	// it once (D-521, a session leaving its room is recorded in the room for every colleague).
+	EventSessionLeft = "SESSION_LEFT"
 )
 
 type Store struct {

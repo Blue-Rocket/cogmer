@@ -141,10 +141,18 @@ type uiPeer struct {
 	// Through says this machine cannot reach the colleague's machines and holds a turn of theirs
 	// written since it began failing, which reached it through another machine (reachedThrough).
 	Through bool `json:"through,omitempty"`
+	// Presence is what the line says of the colleague's sessions in the room, which the room's page and
+	// the room status both show as it is, so that the two never disagree (presenceOf). It is empty when
+	// nothing current tells.
+	Presence string `json:"presence,omitempty"`
 
-	addr      string
-	tryingFor time.Duration
-	heardAgo  time.Duration
+	// sessionsKnown says every reachable machine of the line reported its sessions in the room within
+	// the time in which a machine that answered counts as reachable, so that Sessions is a count and
+	// not a lapse of the reports.
+	sessionsKnown bool
+	addr          string
+	tryingFor     time.Duration
+	heardAgo      time.Duration
 }
 
 type uiState struct {
@@ -173,6 +181,10 @@ type uiState struct {
 	// LetIn is the colleague who let the user in to the room, while the user has not brought Claude in
 	// yet (letInBy), so that the page says the colleague let them in, with the next step.
 	LetIn string `json:"letIn,omitempty"`
+	// LetInHost is where the machine of the colleague LetIn names runs, in the one line a user is shown
+	// before taking part in a room a colleague let them in to (D-506, a colleague is shown where a
+	// newcomer's machine runs before admitting them).
+	LetInHost string `json:"letInHost,omitempty"`
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
@@ -373,7 +385,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			at = t.Local().Format("2006-01-02 15:04:05")
 			// A change to the guest list is no turn, so the header's "last turn" beside a colleague
 			// names the colleague's last turn and agrees with the rooms pane, which counts none.
-			if !isStructureEventType(e.EventType) {
+			if isTurnType(e.EventType) {
 				lastTurn[e.PeerID] = turnTime(t, now)
 			}
 		}
@@ -413,7 +425,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// here holds it, since it is injected as a colleague's is (D-204; D-232). A marked
 		// turn is never given, so it is not waiting for a session.
 		fromHere := ue.Mine && e.signerKey() == d.id.PeerID
-		if fromHere && !isStructureEventType(e.EventType) && !e.Outline {
+		if fromHere && isTurnType(e.EventType) && !e.Outline {
 			t := latest[e.OriginSessionID]
 			t.turn = ue.EventID
 			if e.EventType == EventUserPrompt {
@@ -436,6 +448,15 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 				ue.Label = "you"
 			}
 		}
+		// A session leaving the room is shown as a line of the room, as a change to the guest list is,
+		// and is never given to an assistant among colleagues' turns (D-521, a session leaving its room
+		// is recorded in the room for every colleague).
+		if e.EventType == EventSessionLeft {
+			ue.Content, ue.NotInSession = sessionLeftText, false
+			if ue.Mine {
+				ue.Label = "you"
+			}
+		}
 		// A turn of the user's own that carries no name is shown as theirs by "you". A colleague's
 		// with no label and no name is shown by the name derived from their key, which the page and
 		// the export put in its place (D-094, the name you chose leads in the view; D-316, a
@@ -447,7 +468,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// and is not waiting for a session, since none can be given it before its text arrives
 		// (D-441, an event is signed over a digest of its text and metadata, so that its outline
 		// verifies without them).
-		if e.Outline {
+		if e.Outline && e.EventType != EventSessionLeft {
 			ue.Content, ue.NotFetched, ue.NotInSession = "", notFetchedText, false
 		}
 		ue.key = orderKey(e)
@@ -458,7 +479,11 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	for i := range st.Peers {
 		st.Peers[i].LastTurn = lastTurn[st.Peers[i].PeerID]
 	}
-	st.LetIn = d.letInBy(cur.RoomID, st)
+	var inviter string
+	st.LetIn, inviter = d.letInBy(cur.RoomID, st)
+	if inviter != "" {
+		st.LetInHost = d.inviterHostLine(cur.RoomID, inviter, now)
+	}
 	// A user removed from the room shares nothing with it, so the page offers no session of theirs a
 	// way to pause or resume sharing.
 	if st.Removed == nil {
@@ -467,25 +492,25 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	return st, nil
 }
 
-// letInBy is the colleague who let this machine's user in to the room roomID, as the user knows them,
-// while the user has not brought Claude in yet, and "" otherwise: the user accepted the colleague's
+// letInBy is the colleague who let this machine's user in to the room roomID, as the user knows them and
+// by their key, while the user has not brought Claude in yet, and "" for both otherwise: the user accepted the colleague's
 // invitation to the room by link on this machine, and no session of the user's is in the room here or
 // on another machine of theirs that answers, and none has written a turn there (D-464, accepting an
 // invitation by link is a pending join). The pages then say that the colleague let the user in, with
 // the next step, rather than show the room as one with no turns.
-func (d *Daemon) letInBy(roomID string, st uiState) string {
+func (d *Daemon) letInBy(roomID string, st uiState) (string, string) {
 	// A user removed from the room is told so, and not that they were let in.
 	if !d.id.HasUser() || d.isTask() || st.SessionsInRoom > 0 || st.Removed != nil {
-		return ""
+		return "", ""
 	}
 	for _, e := range st.Events {
 		if e.Mine && !isStructureEventType(e.EventType) {
-			return ""
+			return "", ""
 		}
 	}
 	for _, p := range st.Peers {
 		if p.Own && p.Sessions > 0 {
-			return ""
+			return "", ""
 		}
 	}
 	d.links.mu.Lock()
@@ -493,10 +518,10 @@ func (d *Daemon) letInBy(roomID string, st uiState) string {
 	d.links.mu.Unlock()
 	for _, a := range awaits {
 		if a.Room == roomID {
-			return d.members.calledOrKey(a.Inviter)
+			return d.members.calledOrKey(a.Inviter), a.Inviter
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // mergeImageEvents puts the images of each image event into the turn it points at. Only the
@@ -688,6 +713,25 @@ func refuseFraming(w http.ResponseWriter) {
 var elsewherePage = bytes.Replace(uiPage, []byte("<!-- cogmer:view-hooks -->"),
 	[]byte("<script src=\"/script/poll.js\"></script>\n<script src=\"/script/elsewhere-page.js\"></script>"), 1)
 
+// pendingPage is the room page for a room the user was let in to, or is joining, that this machine does
+// not hold: the rooms pane, and beside it what the room's entry in the list says.
+var pendingPage = bytes.Replace(uiPage, []byte("<!-- cogmer:view-hooks -->"),
+	[]byte("<script>window.cogmerPending=true</script>"), 1)
+
+// pendingRoomNamed reports whether name is a room this machine's pages list as one the user was let in
+// to, or is joining, and that this machine does not hold.
+func (d *Daemon) pendingRoomNamed(name string) bool {
+	if !d.id.HasUser() || d.cloudPageOnly() || d.isTask() {
+		return false
+	}
+	for _, r := range d.pendingRooms(map[string]bool{}, time.Now()) {
+		if r.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // readsElsewhere reports whether name is an ordinary room on the user's room list that this
 // machine does not hold and another machine of the user's keeps the turns of, having joined it or
 // as the user's default (roomKeepers), which the page reads there.
@@ -716,6 +760,16 @@ func (d *Daemon) handleUI(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Security-Policy", roomElsewherePolicy)
 				w.Header().Set("Referrer-Policy", "no-referrer")
 				_, _ = w.Write(elsewherePage)
+				return
+			}
+			// A room the user was let in to, or is joining, that this machine does not hold has a page that
+			// says so, with where the colleague's machine runs and how a session joins (D-506; D-464,
+			// accepting an invitation by link is a pending join).
+			if d.pendingRoomNamed(strings.TrimPrefix(r.URL.Path, "/room/")) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Content-Security-Policy", roomPagePolicy)
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				_, _ = w.Write(pendingPage)
 				return
 			}
 			http.NotFound(w, r)
@@ -1088,7 +1142,7 @@ func (d *Daemon) peerStatus() []uiPeer {
 // configured for this machine, which this daemon syncs every room with. A room's page
 // says nothing of a colleague who is a guest of another room only.
 func (d *Daemon) roomPeerStatus(roomID string) []uiPeer {
-	return d.reachedThrough(roomID, d.groupReach(d.withPausedSessions(roomID, d.statusOf(d.roomTargets(roomID))), d.roomJoinedOwn(roomID)))
+	return d.withPresence(roomID, d.reachedThrough(roomID, d.groupReach(d.withPausedSessions(roomID, d.statusOf(d.roomTargets(roomID))), d.roomJoinedOwn(roomID))))
 }
 
 // reachedThrough names each colleague in ps as the room's guest list names them, by the name the

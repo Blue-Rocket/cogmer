@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A colleague whose last session leaves the room, by the leave command's own change to their machine's
@@ -36,7 +39,61 @@ func TestTheRoomStatusSaysWhenAColleaguesLastSessionLeft(t *testing.T) {
 	if _, err := a.d.members.LeaveSession("s"); err != nil {
 		t.Fatal(err)
 	}
-	if got := status(); !strings.Contains(got, "no session of theirs is in the room now") {
+	// The leave command has the daemon write that the session left (D-521, a session leaving its room
+	// is recorded in the room for every colleague).
+	rec := httptest.NewRecorder()
+	a.d.handleSessionLeft(rec, httptest.NewRequest(http.MethodPost, "/room/session/left", strings.NewReader(`{"session":"s"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("writing that the session left answered %d: %s", rec.Code, rec.Body)
+	}
+	if got := status(); !strings.Contains(got, "reachable, and their session left the room at ") {
 		t.Errorf("after the colleague's last session left, the status reads:\n%s", got)
+	}
+}
+
+// A request to write that a session left, for a session still in its room, writes nothing, so that no
+// request makes the room say a session left that is in it (D-521).
+func TestNoDepartureIsWrittenForASessionStillInItsRoom(t *testing.T) {
+	a := newOfflinePeer(t, "room-stay", "still-harbour")
+	if err := a.d.members.BindSession("s", "room-stay"); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	a.d.handleSessionLeft(rec, httptest.NewRequest(http.MethodPost, "/room/session/left", strings.NewReader(`{"session":"s"}`)))
+	if rec.Code == http.StatusOK {
+		t.Fatalf("a departure was written for a session in its room")
+	}
+	evs, err := a.store.SessionLeftEvents("room-stay")
+	if err != nil || len(evs) != 0 {
+		t.Fatalf("the room holds %d departures (%v)", len(evs), err)
+	}
+}
+
+// What a colleague's line says of their sessions is worked out once, and says nothing from a report
+// that lapsed, since a lapse is not a departure (D-133, presence is not membership).
+func TestPresenceSaysNothingFromALapsedReport(t *testing.T) {
+	now := time.Now()
+	turn := now.Add(-time.Hour)
+	p := uiPeer{PeerID: "u", Online: true}
+	if got := presenceOf(p, turn, time.Time{}, now); got != "" {
+		t.Errorf("with no current report the line says %q", got)
+	}
+	p.sessionsKnown = true
+	if got := presenceOf(p, turn, time.Time{}, now); !strings.Contains(got, "no session of theirs") {
+		t.Errorf("with a current report of none the line says %q", got)
+	}
+	if got := presenceOf(p, turn, now.Add(-time.Minute), now); !strings.HasPrefix(got, "their session left the room at ") {
+		t.Errorf("after a departure the line says %q", got)
+	}
+	if got := presenceOf(p, now, now.Add(-time.Minute), now); strings.Contains(got, "left") {
+		t.Errorf("with a turn after the departure the line says %q", got)
+	}
+	p.Sessions = 1
+	if got := presenceOf(p, turn, now.Add(-time.Minute), now); got != "a session of theirs is in the room" {
+		t.Errorf("with a session in the room the line says %q", got)
+	}
+	p.Online = false
+	if got := presenceOf(p, turn, time.Time{}, now); got != "" {
+		t.Errorf("for a colleague not reached the line says %q", got)
 	}
 }

@@ -156,7 +156,7 @@ func (d *Daemon) pendingRooms(held map[string]bool, now time.Time) []roomSummary
 		}
 		held[o.RoomID] = true
 		out = append(out, roomSummary{Name: o.RoomName, RoomID: o.RoomID, Offered: true,
-			From: d.members.ShownAs(o.Host), Enclave: o.Enclave != nil})
+			From: d.members.ShownAs(o.Host), Enclave: o.Enclave != nil, Host: d.inviterHostLine(o.RoomID, o.Host, now)})
 	}
 	d.links.mu.Lock()
 	awaits := d.linkAwaitingLocked(now)

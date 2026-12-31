@@ -53,7 +53,7 @@ func isTurnType(t string) bool {
 // machine does not know is kept and passed on, and never shown or given to an assistant).
 // TestAnEventOfATypeThisBuildDoesNotKnowIsKeptAndPassedOnAndNeverShownOrGiven holds it.
 func isKnownEventType(t string) bool {
-	return isTurnType(t) || isStructureEventType(t)
+	return isTurnType(t) || isStructureEventType(t) || t == EventSessionLeft
 }
 
 // retainedSQL is the condition on an event's type for the events a retention counts and deletes:

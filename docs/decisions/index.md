@@ -72,6 +72,8 @@ What a room is, its identifier and name, its life, and which session is in it.
 - D-480 A prompt that opens off the record is held back from the room with its answer
 - D-490 A room's founding counts whatever the cutoff of the machine that signed it
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
+- D-520 A session is told at its next prompt who changed who is in its room, whether its user or a colleague
+- D-521 A session leaving its room is recorded in the room for every colleague
 
 ## admission
 
@@ -124,6 +126,7 @@ Who may enter a room: guest lists, invitations, joining and forgetting a peer.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
+- D-520 A session is told at its next prompt who changed who is in its room, whether its user or a colleague
 
 ## identity
 
@@ -370,6 +373,7 @@ Replicating events between peers: sequences, the wire format and recovery from l
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
+- D-521 A session leaving its room is recorded in the room for every colleague
 
 ## transport
 
@@ -489,6 +493,8 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 - D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
+- D-520 A session is told at its next prompt who changed who is in its room, whether its user or a colleague
+- D-521 A session leaving its room is recorded in the room for every colleague
 
 ## daemon
 
@@ -655,6 +661,7 @@ The local HTTP API and the browser view.
 - D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 - D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 - D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
+- D-521 A session leaving its room is recorded in the room for every colleague
 
 ## commands
 
@@ -723,6 +730,7 @@ Slash commands, the plugin manifest and the product name.
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
+- D-520 A session is told at its next prompt who changed who is in its room, whether its user or a colleague
 
 ## release
 

@@ -13,6 +13,4 @@
 - *Telling the session of the change at every prompt.* The fact does not change once told, and repeating it adds words to every prompt of a session that needs none.
 - *Leaving the assistant to learn of a change from the room's turns.* Until a turn shows it, the assistant answers from what it last read, which is what users had to correct it for.
 
-**Limits.** It does not decide whether a session is told of a change its user's colleagues make.
-
 **Revisit when** an assistant is found answering from a change its user made outside the session that it was not told of, or a host lets a session be told of a change before its next prompt.

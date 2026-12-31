@@ -233,6 +233,9 @@
 // The page the daemon serves has no cogmerView. The static page that reads a cloud session's room
 // defines one before this script runs (D-302): the room, the stream of a path, and the link to a room.
 const VIEW = window.cogmerView || null;
+// PENDING says the daemon served this page for a room the user was let in to, or is joining, that this
+// machine does not hold, which shows what the room's entry in the list says (pendingPage).
+const PENDING = !VIEW && !!window.cogmerPending;
 const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6))
   : location.pathname.startsWith('/structure/') ? decodeURIComponent(location.pathname.slice(11)) : '');
 // An action is a POST that carries the header no other site's page can send (D-087), and a hosted
@@ -638,7 +641,7 @@ function read(path){
         parts.push(p);
       }else{
         const card=el('section',undefined,'nextStep'); card.id='bringClaude';
-        const status=el('p',(state.letIn?state.letIn+' let you in. ':'')+'No session of yours is here yet.','where');
+        const status=el('p',(state.letIn?state.letIn+' let you in. '+(state.letInHost?'Where their machine runs: '+state.letInHost+'. ':''):'')+'No session of yours is here yet.','where');
         card.append(el('h2','Bring Claude into this room'),status);
         if(state.runsNoSessions&&VIEW&&VIEW.bringClaude){
           card.append(...VIEW.bringClaude(line));
@@ -727,11 +730,11 @@ function read(path){
       // Whether a session of theirs has taken part is what every guest's machine can tell alike, from
       // the turns it holds, so the list says that and not which machines hold the room.
       if(!g.self&&!g.founder&&g.state==='guest'&&!g.chainBroke) how.push(g.tookPart?'has taken part':'no session of theirs has taken part yet');
-      // A colleague whose reachable machines report no session of theirs in the room left it, or never
-      // brought one in, which the line beside their last turn says too, and the room's status tells a
-      // session asked who is in the room (D-133, presence is not membership).
+      // What a colleague's reachable machines report of their sessions in the room is worked out once by
+      // the daemon, which the line beside their last turn and the room's status show in the same words
+      // (D-133, presence is not membership; D-521, a session leaving its room is recorded in the room).
       const reach=(state.peers||[]).find(p=>p.peerId&&p.peerId===g.peerId);
-      if(!g.self&&g.state==='guest'&&g.tookPart&&reach&&reach.online&&!reach.sessions) how.push('no session of theirs is in the room now');
+      if(!g.self&&g.state==='guest'&&g.tookPart&&reach&&reach.presence) how.push(esc(reach.presence));
       if(g.revokedBy&&g.revokedBy.length) how.push('removed by '+g.revokedBy.map(esc).join(', '));
       if(g.unconfirmed) how.push('said their machine is hosted by '+esc(g.unconfirmed)+', which no certificate confirms');
       if(g.state==='removed') how.push('not in the room now');
@@ -1163,12 +1166,9 @@ function read(path){
       // so in place of how long their own machines have not answered.
       : '<span><span class="dot '+(p.online||p.through?'live':'down')+'"></span>'
       +esc(p.name)+(p.online?'':p.through?' · reached through other machines':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))+paused(p)
-      // A colleague who has taken part and whose reachable machines now report no session in the room
-      // left it, or stopped their sessions, which the line says beside their last turn (D-464).
-      +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn)+(p.online&&!p.sessions?' · no session of theirs is in the room now':'')
-        // A colleague whose reachable machines report no session in the room has the room on their
-        // machine and has not brought Claude in, as the identity page says (D-464).
-        :p.online&&!p.sessions?'their machine has the room, and no session of theirs is in it yet':'no turns yet'):'')+'</span>').join(' ');
+      // Beside the colleague's last turn the line says what the daemon worked out of their sessions in
+      // the room, as the room's status says it (D-464; D-521).
+      +(p.peerId?' · '+([p.lastTurn?'last turn '+esc(p.lastTurn):'',p.presence?esc(p.presence):''].filter(Boolean).join(' · ')||'no turns yet'):'')+'</span>').join(' ');
   }
 
   // The daemon's own page shares one stream with its other tabs (hub).
@@ -1192,10 +1192,10 @@ function read(path){
     es.onmessage=ev=>got(JSON.parse(ev.data));
     es.onerror=()=>{down(); es.close(); es=null; retry=setTimeout(connect,1500);};
   }
-  if(ROOM){ connect(); }
+  if(ROOM&&!PENDING){ connect(); }
   else {
     // The front page is this page with no room picked: the rooms pane and nothing else.
-    document.getElementById('room').textContent='Rooms';
+    document.getElementById('room').textContent=PENDING?ROOM:'Rooms';
     document.getElementById('export').hidden=true;
     document.getElementById('conn').hidden=true;
     feed.innerHTML='<div class="empty" id="frontNote"></div>';
@@ -1219,6 +1219,8 @@ function read(path){
   document.addEventListener('keydown',ev=>{ if(ev.key==='Escape') closeRooms(); });
   let rooms=[];
   let loaded=false;
+  // hostSays is the sentence that says where the machine of the colleague who let the user in runs.
+  const hostSays=r=>r.host?' Where their machine runs: '+r.host+'.':'';
   const seenOf=n=>{ try{ const v=localStorage.getItem('cogmer.seen.'+n); return v===null?null:+v; }catch(e){ return null; } };
   const see=(n,c)=>{ try{ localStorage.setItem('cogmer.seen.'+n,String(c)); }catch(e){} };
   const node=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined) e.textContent=text; return e; };
@@ -1243,13 +1245,24 @@ function read(path){
   function frontNote(){
     const el=document.getElementById('frontNote');
     if(!el||!loaded) return;
+    // The page of a room the user was let in to, or is joining, that this machine does not hold says only
+    // what the room's entry in the list says of it.
+    if(PENDING){
+      const r=rooms.find(x=>x.name===ROOM&&(x.offered||x.joining));
+      el.textContent=!r?'This room is not on this machine. Pick a room from the list.'
+        :r.joining?'Waiting for '+(r.from||'your colleague')+' to let you in to '+r.name+'. The room opens here once they do.'
+        :(r.from||'Your colleague')+' let you in to '+r.name+'.'+hostSays(r)+' To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.';
+      return;
+    }
     const open=rooms.filter(r=>!r.joining&&!r.offered&&!(r.elsewhere&&(r.enclave||r.cloud)&&!(r.structure&&!VIEW)));
     const joining=rooms.filter(r=>r.joining);
     const wait=joining.length?'Waiting for '+joining.map(r=>(r.from||'your colleague')+' to let you in to '+r.name).join(', and for ')+(joining.length>1?'. Each room opens here once they do.':'. The room opens here once they do.'):'';
     // A room a colleague let the user in to says so, with how to bring Claude in, in place of asking
     // the user to pick it (D-464, accepting an invitation by link is a pending join).
-    const letIn=open.filter(r=>r.letIn).map(r=>r.letIn+' let you in to '+r.name+'. '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'))
-      .concat(rooms.filter(r=>r.offered).map(r=>(r.from||'Your colleague')+' let you in to '+r.name+'. To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'));
+    // Each says where the colleague's machine runs, before any session of the user's takes part (D-506, a
+    // colleague is shown where a newcomer's machine runs before admitting them).
+    const letIn=open.filter(r=>r.letIn).map(r=>r.letIn+' let you in to '+r.name+'.'+hostSays(r)+' '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'))
+      .concat(rooms.filter(r=>r.offered&&(!PENDING||r.name===ROOM)).map(r=>(r.from||'Your colleague')+' let you in to '+r.name+'.'+hostSays(r)+' To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'));
     const others=open.filter(r=>!r.letIn).length;
     let t;
     if(letIn.length) t=letIn.join(' ')+(others?' Or pick another room from the list.':'')+(wait?' '+wait:'');
@@ -1283,10 +1296,13 @@ function read(path){
       // hold says how a session joins it; neither has a page here (D-464, accepting an invitation by
       // link is a pending join).
       if(r.joining||r.offered){
-        const d=node('div','closed pending');
+        // On this computer's page the entry opens the room's own page, which says the same and waits for
+        // the room to arrive.
+        const d=VIEW?node('div','closed pending'):node('a','closed pending'+(r.name===ROOM?' here':''));
+        if(!VIEW) d.href='/room/'+encodeURIComponent(r.name);
         d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));
         d.appendChild(node('div','line',r.joining?'joining \u2014 waiting for '+(r.from||'your colleague')+' to let you in'
-          :(r.from||'Your colleague')+' let you in. To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'));
+          :(r.from||'Your colleague')+' let you in.'+hostSays(r)+' To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.'));
         if(r.joining&&r.reply){
           const c=node('button','copyReply','Copy the reply to send them'); c.type='button';
           c.onclick=()=>navigator.clipboard.writeText(r.reply).then(()=>{c.textContent='Copied';},()=>{c.textContent='Open the invitation again to copy the reply';});
@@ -1320,7 +1336,7 @@ function read(path){
       // A room a colleague let the user in to, which no session of theirs has joined yet, says so with
       // the next step rather than reading as a room with no turns (D-464, accepting an invitation by
       // link is a pending join).
-      if(r.letIn) a.appendChild(node('div','line in',r.letIn+' let you in. '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.')));
+      if(r.letIn) a.appendChild(node('div','line in',r.letIn+' let you in.'+hostSays(r)+' '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a Claude Code session, or $cogmer room-join '+r.name+' in Codex.')));
       else a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);

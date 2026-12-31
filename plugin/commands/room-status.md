@@ -47,6 +47,12 @@ by", "who let in" or "vouched for by" words the output gives, which is how to an
 who that person is; reached through a colleague who was removed, whose new turns no longer pass either
 way until an invitation link puts it right; or UNVERIFIED, with their turns held back, which
 inviting them by link clears.
+Say for each colleague what the output says of their sessions after "reachable, and": that a session of
+theirs is in the room, that their session left the room and when, that none of theirs has joined it
+yet, or that none is in the room on the machines this one reaches. Where the output says none of
+that, say nothing about their sessions, and never say they left. Name each colleague the output lists
+as removed from the room, with who removed them and when, in the output's words, and never guess who
+removed someone.
 
 Name the invitations by link the output lists as open, which wait for a reply, or say that none is
 open when it says so.

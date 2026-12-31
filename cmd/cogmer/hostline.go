@@ -129,3 +129,15 @@ func (m *Membership) colleagueHostLine(user string, now time.Time) string {
 	}
 	return hostSelf
 }
+
+// inviterHostLine is the line shown, to a user let in to the room roomID by inviter, of where the
+// inviter's machine runs: from the records the invitation carried when the user accepted it by link on
+// this machine, which this machine verifies again now, and otherwise from what this machine keeps of
+// the inviter (D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+func (d *Daemon) inviterHostLine(roomID, inviter string, now time.Time) string {
+	if a, ok := d.acceptedInvitation(roomID, inviter, now); ok && a.Runs != nil {
+		line, _, _ := d.members.hostLine(inviter, a.Runs, now)
+		return line
+	}
+	return d.members.colleagueHostLine(inviter, now)
+}

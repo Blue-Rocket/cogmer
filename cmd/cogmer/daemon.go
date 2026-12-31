@@ -326,6 +326,8 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// sends the session's turns again (D-462).
 	mux.HandleFunc("/room/session/pause", guardLocal(d.handleSharing(true)))
 	mux.HandleFunc("/room/session/resume", guardLocal(d.handleLocalResume))
+	// Guarded: it writes into the room that a session of this machine left it (D-521).
+	mux.HandleFunc("/room/session/left", guardLocal(d.handleSessionLeft))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
 	// A command Codex ran in its sandbox, which the daemon runs as a process of its own (D-510).
 	mux.HandleFunc("/codex/command", guardLocal(d.handleCodexRun))

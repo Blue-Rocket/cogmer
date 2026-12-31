@@ -390,6 +390,9 @@ export async function describe(r, site, ret) {
       ? "Accepting this invitation, and confirming that it reached you from the person who sent it"
       : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
+    // Where the inviting user's machine runs, in one line, before the tap accepts the invitation (D-506,
+    // a colleague is shown where a newcomer's machine runs before admitting them).
+    if (r.kind === "i" && typeof r.host === "string" && r.host) lines.push(["Host", r.host]);
     if (r.roomName) lines.push(["Room", r.roomName]);
     tech("Sent by", r.subject);
     tech("Link's hash", r.linkHash);

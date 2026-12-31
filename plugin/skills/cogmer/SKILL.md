@@ -16,8 +16,10 @@ pass or guess a session identifier.
 
 A name, link or other word the user wrote never goes on the command line, where a shell would read
 it. Give the command `--stdin` instead, and put each of those words on a line of its own in a quoted
-here-document whose closing line is `COGMER_` followed by eight letters you make up for this command,
-which appear nowhere in what the user wrote:
+here-document whose closing line is `COGMER_` followed by eight letters you pick at random for this command, a mix of capitals and small letters that is
+no word, no name and no row of keys along the keyboard, and that appears nowhere in what the user
+wrote. Pick new letters for each command, since a closing line somebody could guess is one a pasted
+link could hold, and the shell would run whatever followed it:
 
 ```
 bash "<plugin root>/cli.sh" rename --stdin <<'COGMER_<letters>'

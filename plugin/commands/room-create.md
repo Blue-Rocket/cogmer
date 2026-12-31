@@ -48,8 +48,10 @@ and each domain as a choice none of which is chosen, and ask which, if any, the 
 allow. Then run the command again with `--enclave` and one `--allow <domain>` for each domain the
 user chose. Never pass a domain the list did not show, and never choose one for the user. Pass them on standard input, never on the command line, where a shell would read them: run
 `bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create --stdin` followed by a quoted here-document holding each
-argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you make up
-for this command, which appear nowhere in what the user wrote.
+argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you pick at random for this command, a mix of capitals and small letters that is
+no word, no name and no row of keys along the keyboard, and that appears nowhere in what the user
+wrote. Pick new letters for each command, since a closing line somebody could guess is one a pasted
+link could hold, and the shell would run whatever followed it.
 
 If the output says the room is an enclave, say what that means in a few words: its turns are
 kept only on machines whose users said with their passkey that they control the computer, on

@@ -348,3 +348,86 @@ func TestASessionIsToldOnceThatItsUserRemovedAColleague(t *testing.T) {
 		}
 	}
 }
+
+// A session is told once who removed a colleague when a colleague, not its user, removed them, and once
+// that a colleague's session left the room, so that its assistant never guesses who did either (D-520,
+// a session is told at its next prompt who changed who is in its room, whether its user or a colleague;
+// D-521, a session leaving its room is recorded in the room for every colleague). The room status lists
+// the removal with who made it.
+func TestASessionIsToldWhoRemovedAColleagueAndThatAColleaguesSessionLeft(t *testing.T) {
+	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
+	introduceUsers(t, a, b, room.RoomID)
+	introduceUsers(t, a, c, room.RoomID)
+	for _, u := range []string{ben.id, cal.id} {
+		if err := a.d.InviteUser(room.RoomID, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id string) string {
+		t.Helper()
+		got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: id, Prompt: "prompt " + id, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	stop := func(id, context string) {
+		t.Helper()
+		hookPost(t, a.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: id,
+			TranscriptPath: transcriptTurn(t, "prompt "+id, context, "answer "+id), LastAssistantMessage: "answer " + id})
+	}
+	stop("p0", prompt("p0"))
+	pull(t, b, a)
+	pull(t, c, a)
+
+	if err := b.d.RevokeUser(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.BindSession("theirs", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.d.members.LeaveSession("theirs"); err != nil {
+		t.Fatal(err)
+	}
+	hookPost(t, b.d, "/room/session/left", sessionLeftRequest{Session: "theirs"})
+	pull(t, a, b)
+
+	removed := a.d.members.noticeText(ben.id) + " removed " + a.d.members.noticeText(cal.id) + " from this session's room at "
+	left := "A session of " + a.d.members.noticeText(ben.id) + "'s left this session's room at "
+	told := prompt("p1")
+	if !strings.Contains(told, removed) || !strings.Contains(told, left) || strings.Contains(told, "Your user removed") {
+		t.Fatalf("the prompt after a colleague removed another and left was told:\n%s", told)
+	}
+	stop("p1", told)
+	if got := prompt("p2"); strings.Contains(got, removed) || strings.Contains(got, left) {
+		t.Errorf("what the transcript showed was told again:\n%s", got)
+	}
+
+	g, err := a.d.members.Guests(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := removalsIn(a.store, a.d.members, a.d.id.Peer(), room.RoomID, g)
+	var out bytes.Buffer
+	renderRemovedColleagues(&out, rs)
+	if len(rs) != 1 || !strings.Contains(out.String(), "removed by "+a.d.members.shownText(ben.id)) {
+		t.Errorf("the room status lists the removals as:\n%s", out.String())
+	}
+	st, err := a.d.snapshot(room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := false
+	for _, e := range st.Events {
+		if e.EventType == EventSessionLeft {
+			shown = e.Content == sessionLeftText && !e.NotInSession
+		}
+	}
+	if !shown {
+		t.Errorf("the room's page shows no line for the colleague's session leaving")
+	}
+}

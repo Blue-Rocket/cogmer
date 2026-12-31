@@ -322,7 +322,7 @@ func (d *Daemon) joinWaitingSession(session string, now time.Time) (Room, string
 		from := d.members.noticeText(w.Inviter)
 		log.Printf("WAITING JOIN session=%.8s joined %s, which %s let you in to", session, r.RoomName, from)
 		d.notify()
-		return r, joinedNotice(r.RoomName, from), true
+		return r, joinedNotice(r.RoomName, from, d.members.colleagueHostLine(w.Inviter, now)), true
 	}
 	return Room{}, "", false
 }
@@ -358,12 +358,14 @@ func (d *Daemon) joinWaiting(id *Identity, w waitingJoin, o Offer, offered bool)
 // joinedNotice is what the session that joined is told at the prompt that joined it, for the model to
 // pass on. That prompt and its answer are shared with the room as every later turn is, since the user
 // chose this session for the room when they sent the join command in it.
-func joinedNotice(room, from string) string {
+func joinedNotice(room, from, host string) string {
 	from = noticeName(from)
 	return "<cogmer-notice>\nThis session joined the room " + room + ": " + from + " let the user in, and the user asked for this session" +
-		" to join when they sent the join command with " + from + "'s invitation. This message of the user's, your answer to it" +
+		" to join when they sent the join command with " + from + "'s invitation. Where " + from + "'s machine runs: " + host + "." +
+		" This message of the user's, your answer to it" +
 		" and the turns from then on are shared with the room. Tell the user in one line" +
-		" that this session is in " + room + " now, and that this message, your answer and what follows are shared with the room.\n</cogmer-notice>\n"
+		" that this session is in " + room + " now, where " + from + "'s machine runs, in those words," +
+		" and that this message, your answer and what follows are shared with the room.\n</cogmer-notice>\n"
 }
 
 // waitingElsewhereNotice tells a session once, at a prompt, that the user was let in to a room it
@@ -465,7 +467,7 @@ func runJoinByLink(link string) {
 	now := time.Now()
 	var hasUser, letIn, bound bool
 	var was Room
-	from, machine := "", ""
+	from, machine, hostLine := "", "", ""
 	withMembership(func(m *Membership, id *Identity) {
 		hasUser = id.HasUser()
 		machine = id.PeerID
@@ -473,6 +475,10 @@ func runJoinByLink(link string) {
 		// The name a link carries is whatever its maker wrote, so it is written as a quotation (D-475, a
 		// name in cogmer's own words to a model is written as a quotation).
 		from = nameOrColleague(firstNonEmpty(m.Label(inviter), claimed))
+		// Where the inviting user's machine runs, from the records the invitation carries, which this
+		// machine verifies (D-506, a colleague is shown where a newcomer's machine runs before admitting
+		// them).
+		hostLine, _, _ = m.hostLine(inviter, p.Runs, now)
 		if sid != "" {
 			was, _, bound = m.SessionBinding(sid)
 		}
@@ -499,6 +505,7 @@ func runJoinByLink(link string) {
 	// The page asks this machine first, so that the invitation is accepted where this session waits.
 	runLinkCommandFrom(link, machine)
 	fmt.Println()
+	fmt.Printf("Where %s's machine runs: %s.\n", from, hostLine)
 	switch {
 	case waiting:
 		fmt.Print(commandText(waitingWords(from, p.RoomName)))

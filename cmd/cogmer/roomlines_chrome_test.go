@@ -31,13 +31,13 @@ func TestChromeTheRoomPageSaysWhenAColleaguesSessionsHaveLeft(t *testing.T) {
 	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
 	const pane = `document.getElementById('peers').textContent`
 	b.waitFor("the colleague with their last turn", pane+`.includes('alice · last turn')`)
-	if left, _ := eval[bool](b, pane+`.includes('no session of theirs is in the room now')`); left {
+	if left, _ := eval[bool](b, pane+`.includes('no session of theirs')`); left {
 		t.Error("the page says a colleague whose session is in the room has none there")
 	}
 	r.d.markPeerSeen(addr)
 	r.d.noteSessions(r.room.RoomID, r.alice.PeerID, &sessionsReport{InRoom: 0})
 	r.d.notify()
-	b.waitFor("the colleague shown as having left", pane+`.includes('no session of theirs is in the room now')`)
+	b.waitFor("the colleague shown with no session in the room", pane+`.includes('no session of theirs is in the room on the machines this one reaches')`)
 }
 
 // A user removed from a room, with a session of theirs still in it, is not told how to pause or resume
@@ -104,11 +104,11 @@ func TestChromeTheRoomsListSaysWhenAColleaguesSessionsHaveLeft(t *testing.T) {
 	b.open(local.URL + "/room/" + url.PathEscape(room.RoomName))
 	const list = `document.getElementById('guestList').textContent`
 	b.waitFor("the room's list naming Ben as having taken part", list+`.includes('has taken part')`)
-	if left, _ := eval[bool](b, list+`.includes('no session of theirs is in the room now')`); left {
+	if left, _ := eval[bool](b, list+`.includes('no session of theirs')`); left {
 		t.Error("the list says a colleague whose session is in the room has none there")
 	}
 	a.d.markPeerSeen(addr)
 	a.d.noteSessions(room.RoomID, desk.PeerID, &sessionsReport{InRoom: 0})
 	a.d.notify()
-	b.waitFor("the list saying Ben has no session in the room", list+`.includes('no session of theirs is in the room now')`)
+	b.waitFor("the list saying Ben has no session in the room", list+`.includes('no session of theirs is in the room on the machines this one reaches')`)
 }

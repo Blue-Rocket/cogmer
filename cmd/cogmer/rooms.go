@@ -72,6 +72,11 @@ type roomSummary struct {
 	// LetIn is, for a room this machine holds, the colleague who let the user in to it while the user
 	// has not brought Claude in yet, as the room's page names them (letInBy).
 	LetIn string `json:"letIn,omitempty"`
+	// Host is, for a room a colleague let the user in to that no session of the user's has joined, where
+	// that colleague's machine runs, in the one line a user is shown before taking part in the room
+	// (D-506, a colleague is shown where a newcomer's machine runs before admitting them), from what the
+	// user's machines keep of the colleague.
+	Host string `json:"host,omitempty"`
 }
 
 // roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
@@ -187,10 +192,12 @@ func (d *Daemon) roomMachines(keys []string, names map[string]string) []roomMach
 }
 
 func summarize(r Room, st uiState) roomSummary {
-	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Paused: st.PausedSessions, Removed: st.Removed != nil, LetIn: st.LetIn}
+	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Paused: st.PausedSessions, Removed: st.Removed != nil, LetIn: st.LetIn, Host: st.LetInHost}
 	var last time.Time
 	for _, e := range st.Events {
-		if isStructureEventType(e.EventType) || e.Marked != "" {
+		// Only a turn counts: a change to the guest list and a session leaving the room are lines of
+		// the room that nobody's assistant is given (D-521).
+		if !isTurnType(e.EventType) || e.Marked != "" {
 			continue
 		}
 		if !e.Mine {
