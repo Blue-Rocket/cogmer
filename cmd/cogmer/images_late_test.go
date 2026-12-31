@@ -186,6 +186,7 @@ func codexRoom(t *testing.T) (*Daemon, Room, func(promptReq)) {
 		b, _ := json.Marshal(req)
 		r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(b))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

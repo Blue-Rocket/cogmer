@@ -266,6 +266,7 @@ const typedTTL = 2 * time.Minute
 type typedPrompt struct {
 	Command  string
 	Args     string
+	ArgList  []string
 	PromptID string
 	At       time.Time
 }
@@ -282,7 +283,7 @@ func (d *Daemon) noteTyped(session, promptID, prompt string, cmd typedCommand) {
 			delete(d.typed, k)
 		}
 	}
-	d.typed[session] = typedPrompt{Command: cmd.name, Args: strings.Join(cmd.args, " "), PromptID: promptID, At: time.Now()}
+	d.typed[session] = typedPrompt{Command: cmd.name, Args: strings.Join(cmd.args, " "), ArgList: cmd.args, PromptID: promptID, At: time.Now()}
 }
 
 // forgetTyped drops what session typed, once its turn is over or another prompt began.
@@ -333,6 +334,40 @@ func (d *Daemon) takeTyped(req typedRequest) map[string]any {
 // way it is read.
 func (t typedPrompt) message() userMessage {
 	return userMessage{ID: "claude:prompt:" + t.PromptID, Text: strings.TrimSpace("/cogmer:" + t.Command + " " + t.Args), Command: t.Command}
+}
+
+// typedArgsRequest asks what a session's user typed after a command.
+type typedArgsRequest struct {
+	Session string `json:"session"`
+}
+
+// typedArgs answers what session's user typed after the command they typed last, while it stands,
+// and spends nothing. A command file passes no argument through its shell line, so that no shell
+// reads text the user pasted, such as a link a colleague sent, and the command takes its arguments
+// from here instead: the prompt hook hands the daemon the command as typed before the command's
+// shell line runs (B33; B45), split on white space and never read by a shell.
+func (d *Daemon) typedArgs(req typedArgsRequest) map[string]any {
+	d.typedMu.Lock()
+	defer d.typedMu.Unlock()
+	t, ok := d.typed[req.Session]
+	if !ok || time.Since(t.At) > typedTTL {
+		return map[string]any{"typed": false}
+	}
+	args := t.ArgList
+	if args == nil {
+		args = []string{}
+	}
+	return map[string]any{"typed": true, "command": t.Command, "args": args}
+}
+
+// handleTypedArgs is typedArgs for a command.
+func (d *Daemon) handleTypedArgs(w http.ResponseWriter, r *http.Request) {
+	var req typedArgsRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, d.typedArgs(req))
 }
 
 // handleTyped is takeTyped for a command.

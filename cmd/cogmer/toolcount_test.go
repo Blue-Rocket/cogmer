@@ -32,6 +32,7 @@ func TestANewTurnRecordsNothingAboutItsToolCalls(t *testing.T) {
 		b, _ := json.Marshal(payload)
 		r := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

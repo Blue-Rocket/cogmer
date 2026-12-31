@@ -136,5 +136,18 @@ func localPost(client *http.Client, url string, body []byte) (*http.Response, er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(localGuardHeader, localGuardValue)
-	return client.Do(req)
+	// A route only hooks and commands call takes a proof that this caller can write the state
+	// directory (D-510). A caller that cannot write one sends none, and the daemon refuses it.
+	proof := ""
+	if provedRoutes[req.URL.Path] {
+		if name, err := writeProof(homeDir(), req.URL.Path, body); err == nil {
+			proof = name
+			req.Header.Set(writerProofHeader, name)
+		}
+	}
+	resp, err := client.Do(req)
+	if err != nil && proof != "" {
+		removeProof(homeDir(), proof)
+	}
+	return resp, err
 }

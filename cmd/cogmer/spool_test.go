@@ -90,7 +90,8 @@ func TestOnlyAConnectionThatWasNeverMadeCountsAsADialError(t *testing.T) {
 	if isDialError(nil) {
 		t.Error("nil is a dial error")
 	}
-	// A refused connection to a port nothing listens on.
+	// A refused connection to a port nothing listens on. The hook writes its proof first (D-510).
+	setHome(t, t.TempDir())
 	err := func() error {
 		_, err := localPost(&http.Client{Timeout: 2 * time.Second}, "http://"+freeAddr(t)+"/hook/prompt", []byte("{}"))
 		return err
@@ -229,6 +230,7 @@ func TestAReplyWithNoTranscriptPathIsRecordedFromTheLastMessage(t *testing.T) {
 		b, _ := json.Marshal(stopReq{Host: "claude", SessionID: "s", PromptID: "p1", TranscriptPath: path, LastAssistantMessage: message})
 		r := httptest.NewRequest(http.MethodPost, "/hook/stop", bytes.NewReader(b))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

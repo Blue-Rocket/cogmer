@@ -480,6 +480,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-480 A prompt that opens off the record is held back from the room with its answer
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 
 ## daemon
 
@@ -543,6 +544,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-432 Every way in to cogmer on a computer names the room command first
 - D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
 - D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
 
 ## view
 
@@ -707,6 +709,8 @@ Slash commands, the plugin manifest and the product name.
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
 - D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 
 ## release
 
@@ -846,6 +850,9 @@ Hosts other than Claude Code.
 - D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
 - D-477 The model may run any cogmer command, and cogmer decides whether each act happens
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
+- D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 
 ## trust
 
@@ -969,6 +976,9 @@ What untrusted input and a local web page may do.
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
+- D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 
 ## project
 

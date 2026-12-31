@@ -164,6 +164,7 @@ func TestAShowOnlyRoomGivesNothingToTheSession(t *testing.T) {
 		body, _ := json.Marshal(promptReq{SessionID: session, Prompt: "MY OWN PROMPT", CWD: "/tmp", PromptID: "p-" + session})
 		req := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(body))
 		req.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(req)
 		rec := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

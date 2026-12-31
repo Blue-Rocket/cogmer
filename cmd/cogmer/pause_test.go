@@ -64,6 +64,7 @@ func (r *pauseRig) post(endpoint string, payload any) map[string]any {
 	b, _ := json.Marshal(payload)
 	req := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
 	req.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(req)
 	w := httptest.NewRecorder()
 	r.d.LocalRoutes().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {

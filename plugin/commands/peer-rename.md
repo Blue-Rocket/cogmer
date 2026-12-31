@@ -7,14 +7,14 @@ disable-model-invocation: true
 
 ## What happened
 
-!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename $ARGUMENTS`
+!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename --typed`
 
 ## If the output above is missing
 
 If the section above shows a note in place of cogmer's output, such as one saying that a shell command was not run or was disabled, or shows the command line itself, the host did not run it. Run it yourself with the Bash tool, once, and take what it prints as that section's output:
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename $ARGUMENTS
+bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename --typed
 ```
 
 If the section above shows cogmer's output, run nothing.
@@ -30,7 +30,10 @@ the user's other machines are told the new name.
 
 If the output asks for a peer and a name, they gave one without the other. Ask what
 they want to call that person, and do not choose a name for them. Then run the command
-again with the peer and that name.
+again with the peer and that name. Pass them on standard input, never on the command line, where a shell would read them: run
+`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename --stdin` followed by a quoted here-document holding each
+argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you make up
+for this command, which appear nowhere in what the user wrote.
 
 If the output says the user already calls a different peer by that name, relay it
 whole. That message is the one place two keys under one name becomes visible, so do

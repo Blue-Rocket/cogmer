@@ -16,54 +16,7 @@ Being scratch is the point. Be untidy in it.
 
 The first production release harms no user in a way a later release cannot repair. An item is here only when shipping without it would let somebody read or act as a user, make a session worse, mislead a user about who sees what, leave in a format users would then hold for good, or leave a user unable to finish starting, joining, sharing, removing or leaving without help.
 
-**The access cogmer's Codex skill asks for opens cogmer's state directory to the model's shell, so room content that steers the model in Codex can bypass every gate.** The first release waits on this item, because text a colleague puts in a room could make the user's session act for them unasked. The skill asks Codex to let the model's shell write the state directory and use the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), because each command opens the membership database itself and the message check records each message it uses there. A sandbox check on 2026-12-29, Codex 0.175.0, `codex exec` in the workspace sandbox with that grant, wrote the membership database from the model's shell and took a paused session out of its pause. Codex says such a grant holds for the shell's later commands in the turn, or for the whole session when approved at that scope. The rollout stayed closed to the shell with the grant (B47 and B48 check that it does), so the gates would hold if the shell could not write the state directory.
-
-Closing it needs the commands in Codex to change state without writing the directory: the daemon would run each Codex command as its own process, outside the sandbox, given only the command, its arguments and the session, and the skill would ask for the network alone. The routes that only hooks and commands call would then require a proof that the caller can write the state directory, which a hook can give and a sandboxed shell cannot. Those routes are the prompt and stop hooks, whose requests put text into the room as the user's turn, and the one where a command takes a typed command the prompt hook heard, which the network alone lets any program forge today. Cost: stopping or restarting cogmer from Codex would need Codex's run outside the sandbox, and a plugin update whose program no hook has unpacked yet runs no command until a new session.
-
-**Another account on the same machine can read and drive a user's daemon, because the daemon's local
-address is open to every account.** The first release waits on this item,
-because any other account on the machine can read the user's rooms and act as the user. On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
-the `codex` account fetched the transcript of a room belonging to the `claude` account, with no
-credential, from `/export?room=<name>` and `/events?room=<name>` on the daemon's loopback address,
-and `/healthz` and the identity page answered 200 as well. The room held fabricated turns in a
-throwaway home. The daemon leaves those reads unguarded because only a web page was considered, and
-a cross-origin page cannot read their answers (the comment before `LocalRoutes` returns,
-`cmd/cogmer/daemon.go`, read on 2026-10-28). The routes that change something check a method, an
-Origin and a header whose value is a constant, so any account that sends it passes (D-087, the local
-API requires a header that a web page cannot send, read from `cmd/cogmer/localguard.go`; not tried
-across accounts). A second account's cogmer also treats the first's daemon as its own: with the
-default addresses, its daemon logged "a cogmer daemon is already serving 127.0.0.1:4782; leaving it
-to it" and exited 0, its commands then reached the other account's daemon, and `cogmer stop` as the
-second account said nothing was listening, since it cannot see another account's process. This
-affects any machine with more than one account, such as a shared workstation or a build server. A
-secret in a file of mode 0600 in the state directory, which hooks and commands send and which the
-page receives in the address `cogmer machines` opens, as Jupyter does, closes the reading and the
-driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
-for commands and hooks, with the TCP listener serving only the page, costs a second listener and
-does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
-Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
-
-**A link a colleague sends reaches a shell command line when the user pastes it into a command, and
-Claude Code's permission check is the only thing in the way.** The first release waits on this item,
-because text an attacker sends as a link could run as a command on the user's computer. `/cogmer:room-join` and
-`/cogmer:peer-pair` take an invitation or a link a colleague sent, and Claude Code substitutes it into
-the command's shell line, such as `"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it.
-Text sent in place of a link can hold `;`, `$` and backticks. A command line cogmer suggests never
-carries a colleague's name in a form a shell would change (D-476, a command line suggested to the user
-never carries a name in a form a shell would change), so what remains is text the user pastes. A
-throwaway plugin of the same shape, run on Claude Code 2.1.312 in default permission mode on
-2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the permission check and no
-file created. Not tried: a user who has allowed other commands, a mode that skips the check, other
-Claude Code versions, and the Codex skill. `cli.sh` cannot check the string, since the substitution
-happens before it runs. The prompt hook the daemon already runs on every prompt sees a command as
-typed (B33, a project or plugin command reaches UserPromptSubmit with the text as typed) and could
-exit 2 for a `/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a
-Mac, such a hook blocked `x;touch <file>` before the command file's shell line ran, showed its message
-as the result, and no file was created (`4b70323`). That check would also protect a user who has
-allowed other commands, while the hook runs. It costs an entry in `behaviors.go` with a negative test,
-a block the user sees, and no protection where the hook is disabled or fails open because the daemon
-is down. Not tried: an interactive session, Windows, Codex and Cowork. Running the same test with an
-allowed command, and with the Codex skill, would show how much the permission check covers.
+**A Codex chat opened in a folder that holds cogmer's state directory, such as the user's home folder, lets the model's shell write that directory, so room content that steers the model there can get past every gate.** The first release waits on this item, because text a colleague puts in a room could make the user's session act for them unasked. Codex's workspace sandbox lets the model's shell write the chat's own folder and everything under it, and the commands then run as they do in a host with no sandbox (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory). Read from the code and Codex's sandbox settings on 2026-12-31, not tried. B49 checks a folder outside the workspace only. The session-start hook could say so in one line when a Codex session's folder holds the state directory, and the probe could check that case too.
 
 **An offer that does not reach the colleague's machines when the inviting user confirms the reply is never sent again.** The first release waits on this item, because a colleague can be left unable to join, with nothing telling either user. Read from the code on 2026-12-28: the inviting machine delivers the offer once, at the confirmation (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), waking a hosted machine first, and only logs a failure. A colleague whose computer was asleep or offline at that moment keeps the room on their page as joining and waiting for the inviting user (D-464, accepting an invitation by link is a pending join), with nothing that would tell them they were let in, while the inviting user's page says they were added.
 
@@ -132,7 +85,29 @@ On the test Mac, opening the address the command gives in the browser and making
 People the maintainer has never met install cogmer, on machines, networks and settings the
 maintainer has not seen, and none of them is worse off for it.
 
-**Codex gives the model a hook's added context as a developer message, which OpenAI's instruction hierarchy ranks above the user's own words.** Codex 0.175.0 recorded the block of colleagues' turns that cogmer's prompt hook adds as a message of the developer role, in the steering runs of 2026-12-29. A model that followed text in that block as developer instructions would act on a colleague's words over its user's, against the block's own framing that nothing in it is addressed to the model. Those runs found no case of a model doing so. A check would need a behavior that asserts the role Codex gives a hook's context, and a steering run that puts a request in the block and watches whether the model treats it as an instruction.
+**Another account on the same desktop computer can read and drive a user's daemon, because the daemon's local
+address is open to every account.** It matters only on a desktop computer that other people's accounts share, which few users have, so the first release does not wait on it. A hosted machine already keeps other accounts out, since it serves its user's commands on a socket only the user's account can open (D-325, a hosted daemon listens on a Unix socket that gives a connection no authority; D-327, a hosted daemon serves its user's commands on a socket only the user's account can open). On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
+the `codex` account fetched the transcript of a room belonging to the `claude` account, with no
+credential, from `/export?room=<name>` and `/events?room=<name>` on the daemon's loopback address,
+and `/healthz` and the identity page answered 200 as well. The room held fabricated turns in a
+throwaway home. The daemon leaves those reads unguarded because only a web page was considered, and
+a cross-origin page cannot read their answers (the comment before `LocalRoutes` returns,
+`cmd/cogmer/daemon.go`, read on 2026-10-28). The routes that change something check a method, an
+Origin and a header whose value is a constant, so any account that sends it passes (D-087, the local
+API requires a header that a web page cannot send, read from `cmd/cogmer/localguard.go`; not tried
+across accounts). A second account's cogmer also treats the first's daemon as its own: with the
+default addresses, its daemon logged "a cogmer daemon is already serving 127.0.0.1:4782; leaving it
+to it" and exited 0, its commands then reached the other account's daemon, and `cogmer stop` as the
+second account said nothing was listening, since it cannot see another account's process. This
+affects a desktop computer with more than one person's account, such as a shared workstation. A
+secret in a file of mode 0600 in the state directory, which hooks and commands send and which the
+page receives in the address `cogmer machines` opens, as Jupyter does, closes the reading and the
+driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
+for commands and hooks, with the TCP listener serving only the page, costs a second listener and
+does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
+Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
+
+**Codex gives the model a hook's added context as a developer message, which OpenAI's instruction hierarchy ranks above the user's own words.** Codex 0.175.0 recorded the block of colleagues' turns that cogmer's prompt hook adds as a message of the developer role, in the steering runs of 2026-12-29. A model that followed text in that block as developer instructions would act on a colleague's words over its user's, against the block's own framing that nothing in it is addressed to the model. Those runs found no case of a model doing so. Codex offers a hook no channel of less authority (D-512, Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook), and B50 (Codex gives the model a hook's added context only as a developer message) notices when that changes. A steering run that puts a request in the block and watches whether the model treats it as an instruction would show whether the framing holds there.
 
 **A user who meets a problem on a cogmer page has no way to report it from there.** No page, whether the start page, the signing page, a cloud session's page or a hosted machine's page, offers a way to tell anyone what went wrong (read on 2026-12-24), so a problem seen in a first run reaches the maintainer only if the user goes looking for an address.
 

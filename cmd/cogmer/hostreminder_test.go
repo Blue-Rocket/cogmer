@@ -45,6 +45,7 @@ func TestACommandAfterTheHostsReminderIsNoTurnOfTheRoom(t *testing.T) {
 		b, _ := json.Marshal(stopReq{Host: "claude", SessionID: "s", PromptID: promptID, LastAssistantMessage: message})
 		r := httptest.NewRequest(http.MethodPost, "/hook/stop", bytes.NewReader(b))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

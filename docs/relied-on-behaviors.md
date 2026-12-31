@@ -180,7 +180,15 @@ If this changes, room content that steers the model in a sandboxed Codex session
 
 If this changes, a Codex user who allows cogmer's request for access also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.
 
+### B49: With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox keeps its shell from writing cogmer's state directory
+
+If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since a command run in the sandbox is trusted to write nothing and the routes only hooks and commands call take a file in the state directory as proof that a hook sent the request (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.
+
+### B50: Codex gives the model a hook's added context only as a developer message
+
+If this changes so that Codex gives a hook's added context in another role, the delivery check, which reads only developer messages, stops confirming delivery, so colleagues' turns are offered again at every prompt; if that role has less authority than the developer's, such as the user's, the block of colleagues' turns should move there. cogmer's prompt hook can hand Codex the block only as added context, which Codex 0.175.0 gives the model as a developer message, whether the hook prints it plainly or in the structured form, and the developer role ranks above the user's own words, so the block's fence and framing are what keep a colleague's words from reading as instructions (D-512, Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook).
+
 ### B40: Codex's command line lists its feature for asking the user for named access, and leaves it off by default
 
-If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for ~/.cogmer and the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.
+If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.
 

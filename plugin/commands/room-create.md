@@ -7,14 +7,14 @@ disable-model-invocation: true
 
 ## What happened
 
-!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create $ARGUMENTS`
+!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create --typed`
 
 ## If the output above is missing
 
 If the section above shows a note in place of cogmer's output, such as one saying that a shell command was not run or was disabled, or shows the command line itself, the host did not run it. Run it yourself with the Bash tool, once, and take what it prints as that section's output:
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create $ARGUMENTS
+bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create --typed
 ```
 
 If the section above shows cogmer's output, run nothing.
@@ -46,7 +46,10 @@ If the output lists the domains an enclave can allow, which `--custodians` print
 nothing, show the user the line "Machines on computers the people in the room control are always allowed."
 and each domain as a choice none of which is chosen, and ask which, if any, the enclave should
 allow. Then run the command again with `--enclave` and one `--allow <domain>` for each domain the
-user chose. Never pass a domain the list did not show, and never choose one for the user.
+user chose. Never pass a domain the list did not show, and never choose one for the user. Pass them on standard input, never on the command line, where a shell would read them: run
+`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create --stdin` followed by a quoted here-document holding each
+argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you make up
+for this command, which appear nowhere in what the user wrote.
 
 If the output says the room is an enclave, say what that means in a few words: its turns are
 kept only on machines whose users said with their passkey that they control the computer, on

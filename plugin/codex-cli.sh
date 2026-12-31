@@ -19,25 +19,32 @@ case "$CODEX_THREAD_ID" in
       echo
     fi ;;
 esac
-# A command Codex ran inside its sandbox without the access cogmer asks for can neither write
-# cogmer's state nor reach its program on this computer, so it does nothing and says to allow the
-# request (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the
-# sandbox). Codex marks a command it sandboxes in its environment: with CODEX_SANDBOX on a Mac, and
-# with CODEX_SANDBOX_NETWORK_DISABLED wherever the sandbox cuts the network (B38, Codex marks a
-# command it runs in its sandbox in the command's environment). A sandbox that lets the command
-# write the state directory and use the network, as one does once the user grants the access the
-# skill asks for, is left to run it.
-if [ -n "${CODEX_SANDBOX:-}" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
-  state="${COGMER_HOME:-$HOME/.cogmer}"
-  writable=""
-  if (umask 077; mkdir -p "$state") 2>/dev/null && check="$(mktemp "$state/.write-check.XXXXXX" 2>/dev/null)"; then
-    rm -f "$check"
-    writable=1
-  fi
-  if [ -z "$writable" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
-    echo "Codex ran this command inside its sandbox, where cogmer can neither write its own files nor reach its program on this computer, so nothing was done. Run it again and allow cogmer's request for access when Codex asks, or give this chat permissions that allow it, such as Approve for me or Full access."
+# A command Codex runs in its sandbox writes nothing, since a grant that let the model's shell write
+# cogmer's state directory would let room content that steers the model change it past every check.
+# It hands the command to cogmer's daemon over this computer's network, the one access the skill asks
+# for, and the daemon runs it as a process of its own, outside the sandbox (D-510, a Codex command in
+# the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that
+# the caller can write the state directory). A command that can write the state directory runs as
+# any command does, since nothing then stands between the model's shell and the directory in any case.
+# Codex marks a command whose sandbox cuts the network with CODEX_SANDBOX_NETWORK_DISABLED (B38, Codex
+# marks a command it runs in its sandbox in the command's environment).
+if [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
+  echo "Codex ran this command inside its sandbox without the network, where cogmer cannot reach its program on this computer, so nothing was done. Run it again and allow cogmer's request for network access when Codex asks."
+  exit 0
+fi
+state="${COGMER_HOME:-$HOME/.cogmer}"
+writable=""
+if (umask 077; mkdir -p "$state") 2>/dev/null && check="$(mktemp "$state/.write-check.XXXXXX" 2>/dev/null)"; then
+  rm -f "$check"
+  writable=1
+fi
+if [ -z "$writable" ]; then
+  . "$CLAUDE_PLUGIN_ROOT/hooks-handlers/common.sh"
+  if ! bin="$(cogmer_binary)"; then
+    echo "cogmer's program is not on this computer yet. A new Codex session unpacks it, after which the command can run."
     exit 0
   fi
+  exec "$bin" codex-run "$@"
 fi
 # The version of the plugin this command ran from is recorded, since Codex drops its trust in a
 # plugin's hooks at every update: the status and the daemon's page compare it with the version

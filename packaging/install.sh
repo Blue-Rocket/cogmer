@@ -195,8 +195,8 @@ LIST
   [ "$on" = true ] && return 0
   echo
   echo "Turning on Codex's request_permissions_tool feature, so Codex can ask you for the access"
-  echo "cogmer needs: its own folder, ~/.cogmer, and the network. Codex calls the feature under"
-  echo "development and may say so when it starts."
+  echo "cogmer needs: the network, to reach its program on this computer. Codex calls the feature"
+  echo "under development and may say so when it starts."
   "$1" features enable request_permissions_tool < /dev/null > /dev/null ||
     echo "Codex could not turn it on. Run: codex features enable request_permissions_tool"
 }

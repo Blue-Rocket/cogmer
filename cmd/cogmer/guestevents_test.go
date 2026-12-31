@@ -327,6 +327,7 @@ func TestGuestEventsAreNeverInjected(t *testing.T) {
 	body, _ := json.Marshal(promptReq{SessionID: "s", PromptID: "s-1", Prompt: "hello"})
 	r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(body))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	a.d.LocalRoutes().ServeHTTP(w, r)
 	if w.Code != http.StatusOK {

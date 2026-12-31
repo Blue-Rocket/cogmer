@@ -10,6 +10,6 @@
 - *Quoting the name for the shell.* A name would then be shown one way in prose and another in the command, each shell and host quotes differently, and a quotation that is wrong for one of them runs the name there.
 - *Refusing the marks a shell reads in every name.* A name a colleague gives themselves comes from another machine, which no rule here binds, and a user's own names would lose characters people use.
 
-**Limits.** It does not decide what the host does with text the user types or pastes into a command, such as a link a colleague sent.
+**Limits.** It does not decide how text the user types or pastes after a command, such as a link a colleague sent, reaches the command, which D-511 (a typed command's arguments reach the program from what its prompt hook heard, and never through a shell) decides.
 
 **Revisit when** a host passes a command's arguments to it without a shell reading them.

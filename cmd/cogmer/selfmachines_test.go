@@ -60,6 +60,7 @@ func (m *machine) local(t *testing.T, path string, body, out any) string {
 	raw, _ := json.Marshal(body)
 	r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	m.d.LocalRoutes().ServeHTTP(w, r)
 	if w.Code != http.StatusOK {

@@ -158,6 +158,9 @@ var noDataEntryPoints = map[string]bool{
 	"version": true, "behaviors": true, "relay": true, "relay-certify": true,
 	"probe-hook": true, "codex-probe-hook": true, "probe-bighook": true,
 	"bridge": true, "cowork-setup": true,
+	// It writes nothing, since it runs in Codex's sandbox, and the daemon's run of the command makes
+	// these checks (D-510).
+	"codex-run": true,
 }
 
 // guardStateDirectory is what every entry point does before anything else, and it

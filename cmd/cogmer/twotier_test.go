@@ -552,6 +552,7 @@ func TestACardIsMadeOnlyForAKnownColleagueAndRoom(t *testing.T) {
 		raw, _ := json.Marshal(req)
 		r := httptest.NewRequest(http.MethodPost, "/act/ask", bytes.NewReader(raw))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code == http.StatusOK {
@@ -813,6 +814,7 @@ func TestTheTapThatMakesTheIdentityApprovesTheCommandThePageNamed(t *testing.T) 
 			raw, _ := json.Marshal(req)
 			r := httptest.NewRequest(http.MethodPost, "/act/take", bytes.NewReader(raw))
 			r.Header.Set(localGuardHeader, localGuardValue)
+			proveTestRequest(r)
 			w := httptest.NewRecorder()
 			m.d.LocalRoutes().ServeHTTP(w, r)
 			var res struct{ Approved bool }

@@ -77,6 +77,7 @@ func (h *stopHarness) post(endpoint string, payload any) map[string]any {
 	b, _ := json.Marshal(payload)
 	r := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	h.d.LocalRoutes().ServeHTTP(w, r)
 	if w.Code != http.StatusOK {

@@ -25,6 +25,7 @@ func promptOn(t *testing.T, m *machine, session, promptID, text string) string {
 	body, _ := json.Marshal(promptReq{SessionID: session, PromptID: promptID, Prompt: text})
 	r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(body))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	m.d.LocalRoutes().ServeHTTP(w, r)
 	if w.Code != http.StatusOK {

@@ -23,6 +23,7 @@ func hookPost(t *testing.T, d *Daemon, endpoint string, payload any) map[string]
 	b, _ := json.Marshal(payload)
 	req := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
 	req.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequestIn(d.homeDirectory(), req)
 	w := httptest.NewRecorder()
 	d.LocalRoutes().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
