@@ -695,8 +695,8 @@ session's page]", in the user's own view as in every colleague's, so that a coll
 session's turns cannot open the session's page, which lists every room the session holds, or send the
 user the link to approve.
 
-A turn reaches the room with each address of a signing page of its user's domain, and of the
-cogmer page on the computer it was written on, replaced by a placeholder, so that no colleague
+A turn reaches the room with each address of a signing page or a hosted user's page of its user's
+domain, and of the cogmer page on the computer it was written on, replaced by a placeholder, so that no colleague
 holds an address that acts for the user, and no colleague's assistant repeats to them an address
 that would open a page acting for them.
 

@@ -361,8 +361,9 @@ func withoutOwnLinks(text, token string) string {
 // Placeholders for the addresses of pages that act for a session's user, which take their place in a
 // turn before it enters the room.
 const (
-	signLinkPlaceholder  = "[link to a signing page]"
-	localLinkPlaceholder = "[link to a cogmer page on its writer's computer]"
+	signLinkPlaceholder   = "[link to a signing page]"
+	localLinkPlaceholder  = "[link to a cogmer page on its writer's computer]"
+	hostedLinkPlaceholder = "[link to a hosted cogmer page]"
 )
 
 // issuedLink is an http or https address in a turn, its scheme possibly broken by characters drawn
@@ -409,8 +410,9 @@ func samePort(a, b string) bool {
 }
 
 // withoutIssuedLinks is text with each address of a page the daemon gives its user, which acts for
-// that user, replaced by a placeholder: the signing pages of domain, and this computer's cogmer page
-// at local, a loopback host and port, however the host is spelled. A Markdown link whose target is
+// that user, replaced by a placeholder: the signing pages of domain, a hosted user's page at one name
+// under domain, and this computer's cogmer page at local, a loopback host and port, however the host
+// is spelled. A Markdown link whose target is
 // one is replaced whole, and punctuation after an address is left after the placeholder. A colleague's
 // view shows such an address only as text, and this keeps it out of every other route a turn takes,
 // such as the block given to a colleague's assistant, from which it could be repeated as a link.
@@ -430,6 +432,11 @@ func withoutIssuedLinks(text, domain, local string) string {
 			return signLinkPlaceholder
 		case port != "" && samePort(u.Port(), port) && onOwnMachine(host):
 			return localLinkPlaceholder
+		case domain != "" && hostedLabelRe.MatchString(strings.TrimSuffix(host, "."+strings.ToLower(domain))) &&
+			strings.HasSuffix(host, "."+strings.ToLower(domain)):
+			// A hosted user's page, at one name under the domain, which nothing tells from the
+			// domain's other names of one label.
+			return hostedLinkPlaceholder
 		}
 		return ""
 	}

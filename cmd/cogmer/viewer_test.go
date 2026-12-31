@@ -555,6 +555,9 @@ func TestATurnEntersTheRoomWithoutTheAddressesOfPagesThatActForItsUser(t *testin
 		{"http://127.0.0.1:04782/identity", lp},
 		{"h\u200dttps:/\u200b/sign." + testDomain + "/x", sp},
 		{"https://sign." + testDomain + "\u200b/x", sp},
+		{"Your machine: https://k7q2xw." + testDomain + "/room/x.", "Your machine: " + hostedLinkPlaceholder + "."},
+		{"[page](https://K7Q2XW." + strings.ToUpper(testDomain) + "./)", hostedLinkPlaceholder},
+		{"https://a.b." + testDomain + "/ and https://" + testDomain + "/", "https://a.b." + testDomain + "/ and https://" + testDomain + "/"},
 		{"The dev server is at http://localhost:3000/ and https://sign.example.org/x.", "The dev server is at http://localhost:3000/ and https://sign.example.org/x."},
 		{"See https://example.com/a?b=c#d", "See https://example.com/a?b=c#d"},
 	}
