@@ -1,0 +1,77 @@
+package main
+
+import (
+	"encoding/json"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// typeCommand hands the daemon at this process's address the prompt hook's word that session sid's
+// user typed prompt, as the host does before the command's shell line runs.
+func typeCommand(t *testing.T, sid, prompt string) {
+	t.Helper()
+	raw, _ := json.Marshal(promptReq{Host: "claude", SessionID: sid, PromptID: "p-" + prompt, Prompt: prompt})
+	resp, err := localPost(localClient(0), "http://"+addr()+"/hook/prompt", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+}
+
+// A command that takes one name, run through the plugin's command script as a command file runs it,
+// takes the whole of what the user typed as that name, with or without quotation marks around it, and
+// a command that takes more takes a quoted name as one argument (D-511, a typed command's arguments
+// reach the program from what its prompt hook heard, and never through a shell).
+func TestATypedNameWithASpaceReachesTheCommandWholeThroughThePluginsScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the command script runs under bash")
+	}
+	d, _ := testDaemon(t)
+	localTestServer(t, d)
+	root, _ := cliHarness(t)
+	bin := buildVersion(t, t.TempDir(), testBuildVersion)
+	env := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=" + addr(), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=typed-cli"}
+	for _, typed := range []string{"Nora P", `"Nora P"`, "“Nora P”"} {
+		typeCommand(t, "typed-cli", "/cogmer:peer-forget "+typed)
+		out, _ := runCLIWith(t, root, homeDir(), env, "forget", "--typed")
+		// The command names the peer it looked for, which shows the argument it was given.
+		if !strings.Contains(out, `no peer you call "Nora P";`) {
+			t.Errorf("forget typed as %s said %q", typed, out)
+		}
+	}
+	for _, c := range []struct {
+		sub, rest string
+		want      []string
+	}{
+		{"forget", "“Nora P”", []string{"Nora P"}},
+		{"rename", `"Nora P" Nora`, []string{"Nora P", "Nora"}},
+		{"rename", "‘Nora P’ Nora Pérez", []string{"Nora P", "Nora", "Pérez"}},
+		{"join", "https://x.example/i#a;b --show-only", []string{"https://x.example/i#a;b", "--show-only"}},
+		{"create", "", []string{}},
+	} {
+		if got := splitTyped(c.sub, c.rest); strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s %s split into %q, want %q", c.sub, c.rest, got, c.want)
+		}
+	}
+}
+
+// A typed command the daemon did not hear, as when cogmer was not running as the user sent it, does
+// nothing and tells the user plainly to send it again once cogmer is running (D-511).
+func TestATypedCommandTheDaemonDidNotHearSaysToSendItAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the command script runs under bash")
+	}
+	d, _ := testDaemon(t)
+	localTestServer(t, d)
+	root, _ := cliHarness(t)
+	bin := buildVersion(t, t.TempDir(), testBuildVersion)
+	env := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=" + addr(), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=never-typed"}
+	out, _ := runCLIWith(t, root, homeDir(), env, "create", "--typed")
+	if strings.TrimSpace(out) != typedNotHeardLine {
+		t.Errorf("a command the daemon did not hear said %q", out)
+	}
+	if rooms, _ := d.members.Rooms(); len(rooms) != 1 {
+		t.Errorf("a command the daemon did not hear changed the rooms: %d", len(rooms))
+	}
+}

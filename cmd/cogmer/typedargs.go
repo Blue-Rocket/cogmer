@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // --- a typed command's arguments, taken from what the user typed ---
@@ -41,17 +42,84 @@ func typedArgsFor(sid, sub string) ([]string, bool) {
 		Typed   bool     `json:"typed"`
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
+		Rest    string   `json:"rest"`
 	}
 	if err := postLocalWithin("/act/typed-args", typedArgsRequest{Session: sid}, &res, 3*time.Second); err != nil || !res.Typed {
 		return nil, false
 	}
 	for _, s := range typedSubcommands[res.Command] {
 		if s == sub {
-			return res.Args, true
+			return splitTyped(sub, res.Rest), true
 		}
 	}
 	return nil, false
 }
+
+// oneNameSubcommands take one name, which may hold spaces, so the whole of what the user typed after
+// the command is that name.
+var oneNameSubcommands = map[string]bool{"forget": true, "invite": true, "cancel-invite": true, "remove": true, "revoke": true, "name": true}
+
+// quotePairs are the quotation marks a user may put around a name, straight or curly, each with the
+// mark that closes it.
+var quotePairs = map[rune]rune{'"': '"', '\'': '\'', '“': '”', '‘': '’', '«': '»'}
+
+// splitTyped is the arguments of sub in rest, what the user typed after the command. A command that
+// takes one name takes the whole of rest as it, and any other command takes words split on white
+// space, where words inside a pair of quotation marks are one argument. Quotation marks around an
+// argument are removed, and nothing else in it is changed: no shell reads it.
+func splitTyped(sub, rest string) []string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return []string{}
+	}
+	if oneNameSubcommands[sub] {
+		return []string{unquoted(rest)}
+	}
+	var args []string
+	var cur strings.Builder
+	var closing rune
+	inArg := false
+	for _, r := range rest {
+		switch {
+		case closing != 0 && r == closing:
+			closing = 0
+		case closing != 0:
+			cur.WriteRune(r)
+		case unicode.IsSpace(r):
+			if inArg {
+				args = append(args, cur.String())
+				cur.Reset()
+				inArg = false
+			}
+		default:
+			if c, ok := quotePairs[r]; ok && !inArg {
+				closing, inArg = c, true
+				continue
+			}
+			cur.WriteRune(r)
+			inArg = true
+		}
+	}
+	if inArg {
+		args = append(args, cur.String())
+	}
+	return args
+}
+
+// unquoted is s without one pair of quotation marks around the whole of it.
+func unquoted(s string) string {
+	r := []rune(s)
+	if len(r) >= 2 {
+		if c, ok := quotePairs[r[0]]; ok && r[len(r)-1] == c {
+			return strings.TrimSpace(string(r[1 : len(r)-1]))
+		}
+	}
+	return s
+}
+
+// typedNotHeardLine is what a typed command says when the daemon did not hear what the user typed,
+// as when cogmer was not running as they sent it (D-511).
+const typedNotHeardLine = "Nothing was done: cogmer was not running when you sent this command, so it did not hear what you typed. Send the command again once cogmer is running."
 
 // typedArgsOrExit is typedArgsFor for this process's session, or it says why the command did nothing
 // and exits. A command run without the arguments the user gave could do something else, such as
@@ -60,7 +128,7 @@ func typedArgsOrExit(sub string) []string {
 	if args, ok := typedArgsFor(sessionID(), sub); ok {
 		return args
 	}
-	fmt.Println("Nothing was done: cogmer did not hear what you typed after this command, which happens when its program was not running as you sent it. It is running now, so send the command again.")
+	fmt.Println(typedNotHeardLine)
 	os.Exit(0)
 	return nil
 }

@@ -264,9 +264,11 @@ const typedTTL = 2 * time.Minute
 
 // typedPrompt is a command a session's user typed, as the prompt hook handed it to the daemon.
 type typedPrompt struct {
-	Command  string
-	Args     string
-	ArgList  []string
+	Command string
+	Args    string
+	ArgList []string
+	// Rest is what the user typed after the command's name on its first line, as typed.
+	Rest     string
 	PromptID string
 	At       time.Time
 }
@@ -283,7 +285,7 @@ func (d *Daemon) noteTyped(session, promptID, prompt string, cmd typedCommand) {
 			delete(d.typed, k)
 		}
 	}
-	d.typed[session] = typedPrompt{Command: cmd.name, Args: strings.Join(cmd.args, " "), ArgList: cmd.args, PromptID: promptID, At: time.Now()}
+	d.typed[session] = typedPrompt{Command: cmd.name, Args: strings.Join(cmd.args, " "), ArgList: cmd.args, Rest: typedRest(prompt, cmd.name), PromptID: promptID, At: time.Now()}
 }
 
 // forgetTyped drops what session typed, once its turn is over or another prompt began.
@@ -357,7 +359,20 @@ func (d *Daemon) typedArgs(req typedArgsRequest) map[string]any {
 	if args == nil {
 		args = []string{}
 	}
-	return map[string]any{"typed": true, "command": t.Command, "args": args}
+	return map[string]any{"typed": true, "command": t.Command, "args": args, "rest": t.Rest}
+}
+
+// typedRest is what prompt holds after the command named name on its first line, with the white
+// space around it removed.
+func typedRest(prompt, name string) string {
+	text := strings.TrimSpace(withoutHostReminders(prompt))
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		text = text[:i]
+	}
+	if i := strings.Index(text, name); i >= 0 {
+		return strings.TrimSpace(text[i+len(name):])
+	}
+	return ""
 }
 
 // handleTypedArgs is typedArgs for a command.

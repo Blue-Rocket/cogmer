@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-29 · **Status:** active · **Areas:** trust, commands
 
-**Decision.** A command line cogmer suggests for the user to send names a colleague by a name only when a shell would pass that name to the command as written, and otherwise by the colleague's key, which nobody chooses and which a command takes in place of a name, or leaves a place for the user to write a name of their own. The host puts what the user types after a command into the command's shell line before a shell reads it, so a name a colleague chose that held a mark a shell expands or acts on would run as a command on the user's computer when the user copied the suggestion.
+**Decision.** A command line cogmer suggests for the user to send names a colleague by a name only when a shell would pass that name to the command as written, and otherwise by the colleague's key, which nobody chooses and which a command takes in place of a name, or leaves a place for the user to write a name of their own. A suggested line can reach a shell that reads it: the user may paste it into a terminal, and the model may copy it into its own shell when it runs the command for the user. A name a colleague chose that held a mark a shell expands or acts on would then run as a command on the user's computer, and a key, which holds no such mark, passes through as written.
 
 **Why a decision.** It governs every suggestion of a command that names a colleague, wherever it is shown, now and later. Each suggestion is written where its sentence is, by somebody thinking about what the user should do next rather than about how a shell reads a name, so no test, code or comment at one place could hold it.
 

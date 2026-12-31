@@ -57,7 +57,8 @@ depending on the chat's permissions, Codex may approve it itself. Codex offers t
 only with its `request_permissions_tool` feature on, which the install turns on; if you installed
 another way, run `codex features enable request_permissions_tool` and start a new session. A command
 Codex runs inside the sandbox without the network does nothing and says so. `$cogmer self-stop` and
-`$cogmer self-restart` run only outside the sandbox.
+`$cogmer self-restart` run only outside the sandbox. Open each Codex chat in a project's folder,
+never your home folder, since a chat lets its model write everything under its folder.
 
 The first room command on a Codex version runs one isolated behavior-check turn.
 Run `cogmer doctor --host codex` to repeat it. This checks the local Codex runtime, not
