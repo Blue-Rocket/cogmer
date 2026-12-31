@@ -19,7 +19,7 @@ import (
 // --- the routes that only cogmer's hooks and commands call ---
 //
 // A Codex session's model runs its shell in a sandbox that may reach the network but cannot write
-// cogmer's state directory (B48). That shell can send the daemon any request a page or a command
+// cogmer's state directory (B49). That shell can send the daemon any request a page or a command
 // sends, and cogmer's own checks decide whether an act happens (D-477, the model may run any cogmer
 // command, and cogmer decides whether each act happens). Three routes would let it get past those
 // checks, since each takes the caller's word for something only the host knows: the prompt hook's,
