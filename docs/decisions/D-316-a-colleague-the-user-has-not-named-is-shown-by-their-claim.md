@@ -10,8 +10,8 @@
 - *Naming them from their claim when the daemon starts.* It is the automatic adoption D-313 (a colleague has a name only when the user gives one) rejects.
 - *Asking at every view until they are named.* A question that never goes away is one a user learns to ignore.
 - *Showing every unnamed colleague's claim with the end of their key, even when no other colleague is shown alike.* A colleague's name would then change with events that leave them unnamed, such as a forget or a cut-off, so that one person carries two names, and users read the characters as a second person or a fault.
-- *Showing their claim alone even where another colleague is shown by the same name.* Two keys can claim one name, and nothing on screen would tell them apart.
-- *Comparing names character for character.* A claim that differs from another colleague's name only in case, in a character drawn as nothing or in a letter of another alphabet drawn alike is shown alone, and on screen it is that colleague's name.
-- *Comparing a claim only with other claims and the names the user gave.* A claim of the name derived from another colleague's key is shown alone beside that colleague's fingerprint, and a claim of another colleague's name with the end of their key moves that colleague to a longer form, so that the form the user saw reaches someone else.
+- *Showing their claim without the end of their key even where another colleague is shown by the same name.* Two keys can claim one name, and nothing on screen would tell them apart.
+- *Comparing names character for character.* A claim that differs from another colleague's name only in case, in a character drawn as nothing or in a letter of another alphabet drawn alike is shown without the end of their key, and on screen it is that colleague's name.
+- *Comparing a claim only with other claims and the names the user gave.* A claim of the name derived from another colleague's key is shown without the end of their key beside that colleague's fingerprint, and a claim of another colleague's name with the end of their key moves that colleague to a longer form, so that the form the user saw reaches someone else.
 
-**Revisit when** a user is found to take a colleague's claim, shown alone, for a name they gave.
+**Revisit when** a user is found to take a colleague's claim, shown without the end of their key, for a name they gave.

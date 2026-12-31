@@ -63,7 +63,8 @@ func (m *Membership) listIfAbsent(id *Identity, peer string) error {
 }
 
 // standInMark separates a name from the end of a key, and standInChars is how many
-// characters of the key are shown at least (D-315, D-316).
+// characters of the key are shown at least (D-315, a name the user gave more than one key is shown
+// with the end of each key; D-316, a colleague the user has not named is shown by their claim).
 const (
 	standInMark  = "\u00b7"
 	standInChars = 4
@@ -130,7 +131,7 @@ func (m *Membership) names() nameTable {
 	var unnamed []string
 	for _, p := range known {
 		if p.Name != "" {
-			given[p.Name]++
+			given[nameKey(p.Name)]++
 		} else {
 			unnamed = append(unnamed, p.PeerID)
 		}
@@ -156,7 +157,7 @@ func (m *Membership) names() nameTable {
 	base, chars := map[string]string{}, map[string]int{}
 	for _, p := range known {
 		switch c := claimOf(p); {
-		case p.Name != "" && given[p.Name] == 1:
+		case p.Name != "" && given[nameKey(p.Name)] == 1:
 			t.shown[p.PeerID], t.called[p.PeerID] = p.Name, p.Name
 		case p.Name != "":
 			base[p.PeerID], chars[p.PeerID], t.called[p.PeerID] = p.Name, standInChars, p.Name
@@ -279,8 +280,10 @@ func (m *Membership) calledOrKey(peer string) string {
 
 // resolveStandIn finds the colleagues a name followed by the end of a key names: those
 // the user gave that name, or, with no name given, who claim it, as a person reads it, whose
-// key ends in at least standInChars of those characters (D-315, D-316). The mark may be typed
-// as a full stop, which no key holds, or as a character drawn like it.
+// key ends in at least standInChars of those characters (D-315, a name the user gave more than one
+// key is shown with the end of each key; D-316, a colleague the user has not named is shown by
+// their claim). The mark may be typed as a full stop, which no key holds, or as a character drawn
+// like it.
 func (t nameTable) resolveStandIn(arg string) []string {
 	name, end, ok := splitStandIn(arg)
 	if !ok || len(end) < standInChars {
@@ -309,12 +312,17 @@ func (t nameTable) resolveAlone(arg string) []string {
 	return out
 }
 
-// holderOf is a key other than peerID that has name as the name the user gave it, or
-// empty.
+// holderOf is a key other than peerID whose name the user gave looks the same as name, compared
+// as nameKey writes them, or empty (D-315, a name the user gave more than one key is shown with
+// the end of each key).
 func (m *Membership) holderOf(name, peerID string) string {
-	var holder string
-	_ = m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = ? AND peer_id <> ?`, name, peerID).Scan(&holder)
-	return holder
+	known, _ := m.KnownPeers()
+	for _, p := range known {
+		if p.PeerID != peerID && p.Name != "" && sameName(p.Name, name) {
+			return p.PeerID
+		}
+	}
+	return ""
 }
 
 // NameClash is a name the user gave more than one key, with those keys and whether the
@@ -325,30 +333,41 @@ type NameClash struct {
 	Noticed bool
 }
 
-// NameClashes lists every name the user gave more than one key. A clash is noticed
-// once the user dismissed it for every key it holds, so a key that joins it brings the
+// NameClashes lists every name the user gave more than one key, names that look the same
+// compared as nameKey writes them counting as one, under the first of them in order. A clash is
+// noticed once the user dismissed it for every key it holds, so a key that joins it brings the
 // notice back.
 func (m *Membership) NameClashes() []NameClash {
 	rows, err := m.db.Query(`SELECT name, peer_id, clash_noticed_at IS NOT NULL FROM known_peers
-		WHERE name <> '' AND name IN (SELECT name FROM known_peers WHERE name <> '' GROUP BY name HAVING COUNT(*) > 1)
-		ORDER BY name, peer_id`)
+		WHERE name <> '' ORDER BY name, peer_id`)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	var out []NameClash
+	byKey := map[string]*NameClash{}
+	var keys []string
 	for rows.Next() {
 		var name, peer string
 		var noticed bool
 		if rows.Scan(&name, &peer, &noticed) != nil {
 			continue
 		}
-		if len(out) == 0 || out[len(out)-1].Name != name {
-			out = append(out, NameClash{Name: name, Noticed: true})
+		k := nameKey(name)
+		c, ok := byKey[k]
+		if !ok {
+			c = &NameClash{Name: name, Noticed: true}
+			byKey[k] = c
+			keys = append(keys, k)
 		}
-		c := &out[len(out)-1]
 		c.Peers = append(c.Peers, peer)
 		c.Noticed = c.Noticed && noticed
+	}
+	var out []NameClash
+	for _, k := range keys {
+		if c := byKey[k]; len(c.Peers) > 1 {
+			sort.Strings(c.Peers)
+			out = append(out, *c)
+		}
 	}
 	return out
 }
@@ -359,8 +378,10 @@ func (m *Membership) NameClashes() []NameClash {
 func (m *Membership) MarkClashNoticed(name string, peers []string) error {
 	at := time.Now().UTC().Format(time.RFC3339)
 	for _, p := range peers {
-		if _, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE peer_id = ? AND name = ? AND name <> ''`,
-			at, p, name); err != nil {
+		if label := m.Label(p); label == "" || !sameName(label, name) {
+			continue
+		}
+		if _, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE peer_id = ? AND name <> ''`, at, p); err != nil {
 			return err
 		}
 	}

@@ -218,7 +218,8 @@ func TestAnUnnamedGuestIsShownByTheirClaimWithTheFingerprint(t *testing.T) {
 
 // Putting off the view's question about naming a colleague never silences the notice
 // about a name the user gave them that another key has too, and a key that joins the
-// clash shows the notice again (D-315, D-316).
+// clash shows the notice again (D-315, a name the user gave more than one key is shown with the
+// end of each key; D-316, a colleague the user has not named is shown by their claim).
 func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
@@ -340,7 +341,9 @@ func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 
 // A command finds a colleague by a name with the end of their key, named or not, with
 // the mark typed as shown or as a full stop, and refuses a form that fits more than one
-// key (D-315, D-316, D-174).
+// key (D-315, a name the user gave more than one key is shown with the end of each key; D-316, a
+// colleague the user has not named is shown by their claim; D-174, a peer name that matches more
+// than one key is reported and never chosen).
 func TestANameWithTheEndOfAKeyResolvesAndAnAmbiguousOneIsRefused(t *testing.T) {
 	m := testMembership(t)
 	sam, b := testUserID(t), testUserID(t)
@@ -767,5 +770,48 @@ func TestAClaimNobodyCanTellFromAnotherNameIsToldApart(t *testing.T) {
 	recordClaiming(t, m, p, "Софья", 1)
 	if got := m.Called(p); got != "Софья" {
 		t.Errorf("a Cyrillic claim nobody else is shown by is shown as %q", got)
+	}
+}
+
+// Names the user gave that look the same, such as two that differ only in case, are one name: a
+// typed one is refused, and two that reach this machine from the lists are each shown with the end
+// of their key, named in one notice, and reached by neither as typed (D-315).
+func TestNamesTheUserGaveThatLookTheSameAreOneName(t *testing.T) {
+	m := testMembership(t)
+	rosa, other := testUserID(t), testUserID(t)
+	if err := m.Allow(rosa, "Rosa"); err != nil {
+		t.Fatal(err)
+	}
+	var taken *NameTakenError
+	for _, n := range []string{"rosa", "ROSA", "R\u043esa"} {
+		if err := m.Allow(other, n); !errors.As(err, &taken) || taken.Existing != rosa {
+			t.Errorf("a typed name %q that looks like one another key has was not refused: %v", n, err)
+		}
+	}
+	if got, err := resolvePeer(m, "rosa"); err != nil || got != rosa {
+		t.Errorf("the name given, typed in another case, reached %q (%v)", got, err)
+	}
+	if err := m.applyColleague(nil, userLists{}, other, colleagueEntry{Label: "rosa"}); err != nil {
+		t.Fatal(err)
+	}
+	shown := m.ShownNames()
+	if shown[rosa] != "Rosa·"+keyEnd(rosa, 4) || shown[other] != "rosa·"+keyEnd(other, 4) {
+		t.Errorf("two names that look the same are shown as %q and %q", shown[rosa], shown[other])
+	}
+	if m.Called(rosa) != shown[rosa] {
+		t.Errorf("Called gives %q, the view %q", m.Called(rosa), shown[rosa])
+	}
+	clashes := m.NameClashes()
+	if len(clashes) != 1 || len(clashes[0].Peers) != 2 {
+		t.Fatalf("the clash is listed as %+v", clashes)
+	}
+	if _, err := resolvePeer(m, "Rosa"); err == nil {
+		t.Error("a name that looks like two names the user gave reached one key")
+	}
+	if err := m.MarkClashNoticed(clashes[0].Name, clashes[0].Peers); err != nil {
+		t.Fatal(err)
+	}
+	if c := m.NameClashes(); len(c) != 1 || !c[0].Noticed {
+		t.Errorf("dismissing the notice did not mark both keys: %+v", c)
 	}
 }

@@ -808,8 +808,8 @@ and a claim never takes another colleague's place. The view asks the user once t
 offering the name they claim, so that naming them is one action.
 
 Names that differ only in case, in characters drawn as nothing, or in letters of another
-alphabet drawn alike look the same, so that a claim cannot pass for another colleague's name by
-a difference nobody sees.
+alphabet drawn alike look the same, so that neither a claim nor a name the user gave can pass for
+another colleague's name by a difference nobody sees.
 
 A claim that holds the mark between a name and the end of a key, or a character drawn like it,
 or that mixes letters of alphabets drawn alike, such as Latin and Cyrillic, is always shown with
@@ -818,8 +818,8 @@ the end of the claimant's key, so that no claim copies how another colleague is 
 Where the user is present and the colleague claims a name, as a link or an invitation
 carries, it is offered as the name to give, and nothing is written until the user gives it.
 
-A label means one key. Recording a second key under a label already in use is
-refused, and the refusal says so in full, because it is the one moment at which a
+A label means one key. Recording a second key under a label already in use, or under one
+that looks the same, is refused, and the refusal says so in full, because it is the one moment at which a
 changed key and a substituted key look the same. When the key holding the label was
 never verified, the refusal says so and offers to forget it, since nothing has passed
 between the user and it. A machine the peer adds is not a second key, and is covered by

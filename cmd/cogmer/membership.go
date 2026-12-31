@@ -834,8 +834,8 @@ func (m *Membership) Labels() map[string]string {
 }
 
 // NameFree reports whether name may be given to peerID: it holds no mark that tells
-// colleagues apart, and no other key has it as the name the user gives it (D-074, a
-// name means one master key). A name derived from a key is a fingerprint and no name a
+// colleagues apart, and no other key has a name the user gave that looks the same, compared
+// as nameKey writes them (D-074, a name means one master key). A name derived from a key is a fingerprint and no name a
 // user types, so it is never a clash (D-021).
 func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
@@ -844,10 +844,10 @@ func (m *Membership) NameFree(name, peerID string) error {
 	if holdsMark(name) {
 		return &ReservedMarkError{Name: name}
 	}
-	var existing, verified string
-	if err := m.db.QueryRow(`SELECT peer_id, COALESCE(verified_at,'') FROM known_peers WHERE name = ? AND peer_id <> ?`,
-		name, peerID).Scan(&existing, &verified); err == nil {
-		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
+	// A name that looks the same as one another key has is that name (D-315, a name the user gave
+	// more than one key is shown with the end of each key).
+	if existing := m.holderOf(name, peerID); existing != "" {
+		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: m.IsVerified(existing)}
 	}
 	return nil
 }

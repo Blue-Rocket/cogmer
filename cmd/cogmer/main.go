@@ -1071,7 +1071,7 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	names := m.names()
 	var matches []string
 	for _, p := range known {
-		if p.Name != "" && m.Label(p.PeerID) == arg {
+		if p.Name != "" && sameName(p.Name, arg) {
 			matches = append(matches, p.PeerID)
 		}
 	}
