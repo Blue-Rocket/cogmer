@@ -562,15 +562,23 @@ func normalizedWords(s string) string {
 // containsWords reports whether phrase appears in text as whole words, ignoring letter case and
 // punctuation between words.
 func containsWords(text, phrase string) bool {
-	t, p := " "+normalizedWords(text)+" ", normalizedWords(phrase)
-	if p == "" {
+	t, p := wordsWithoutTrailingPunctuation(text), wordsWithoutTrailingPunctuation(phrase)
+	if strings.TrimSpace(p) == "" {
 		return false
 	}
-	// Trailing punctuation a sentence puts after a word, such as a full stop, is not part of it.
+	return strings.Contains(t, p)
+}
+
+// wordsWithoutTrailingPunctuation is s as normalizedWords makes it, with a space before and after,
+// and without the punctuation a sentence puts after a word, such as a full stop, which is not part of
+// it. A phrase is cut as the text is, so that a name such as Nora.-3f9A, whose hyphen reads as a space,
+// matches itself.
+func wordsWithoutTrailingPunctuation(s string) string {
+	w := " " + normalizedWords(s) + " "
 	for _, cut := range []string{". ", "? ", ": ", ", "} {
-		t = strings.ReplaceAll(t, strings.TrimSuffix(cut, " ")+" ", " ")
+		w = strings.ReplaceAll(w, cut, " ")
 	}
-	return strings.Contains(t, " "+p+" ")
+	return w
 }
 
 // --- one act per message ---
