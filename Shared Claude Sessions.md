@@ -4294,11 +4294,11 @@ button made is updated by a button that fills in the update in a new Code tab se
 Codex asks after an update, to trust cogmer's hooks again, is said with the way to update a copy in
 Codex. The notices say what to do, and nothing of how cogmer is installed.
 
-A session whose plugin is older than the oldest plugin its program or its domain still serves shows
-its user one line when it starts, saying that the plugin shares nothing until it updates and how to
+A session in a room whose plugin is older than the oldest plugin its program or its domain still
+serves shows its user one line when it starts, saying that the plugin shares nothing until it updates and how to
 update it, and the user's pages mark that copy as too old, so that a user whose plugin a release has
 left behind is told at once rather than losing collaboration with nothing on the screen. A session
-whose plugin is served is told nothing of it.
+in no room, or whose plugin is served, is told nothing of it.
 
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the

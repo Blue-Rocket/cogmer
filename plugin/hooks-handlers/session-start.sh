@@ -122,14 +122,20 @@ if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = ne
 fi
 
 # A plugin older than the oldest one its program or its domain serves shares nothing, since its hooks
-# fail open, so each session it starts says so, with how to update, while the plugin is that old, and a
-# session whose plugin is served is told nothing (D-504, a program or a domain names the oldest plugin
-# it serves, and a session whose plugin is older says so when it starts). The check reads one file and
-# runs the program for the line only when this plugin is older.
+# fail open, so a session of it that is in a room says so when it starts, with how to update, while the
+# plugin is that old. A session in no room, and a session whose plugin is served, is told nothing (D-504,
+# a program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
+# when it starts). The check reads one file, and the session's own only when this plugin is older, and
+# runs the program for the line only when the session is in a room. The payload names the session; a
+# host that gives none within a second leaves it empty, and the session is then told nothing.
 # A line that ran past its second leaves the notices below to a later hook, so that the session start
 # waits for one second at most here.
 notice_late=0
-if [ -z "$ct_notice" ] && plugin_too_old && notice_bin="$(cogmer_binary)"; then
+start_payload=""
+if [ -z "$ct_notice" ] && plugin_too_old; then
+  IFS= read -r -t 1 -d '' start_payload || true
+fi
+if [ -n "$start_payload" ] && session_in_room "$start_payload" "$host" && notice_bin="$(cogmer_binary)"; then
   plugin_root="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
   old_line="$(CLAUDE_PLUGIN_ROOT="$plugin_root" COGMER_HOST="$host" bounded_line "$notice_bin" notice --plugin)" || notice_late=1
   if [ -n "$old_line" ]; then

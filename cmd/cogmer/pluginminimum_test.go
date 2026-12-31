@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,11 +135,12 @@ func TestTheLineForAPluginTooOldSaysWhatIsNeededAndHowToUpdate(t *testing.T) {
 	}
 }
 
-// pluginAgeHook runs Claude Code's session-start hook of a plugin of version have, with a state
-// directory whose plugin-minimum holds minimum, or none when minimum is "". The stand-in program runs
-// the real program for `cogmer notice`, so that the line is the program's own, and does nothing else,
-// so that no daemon starts.
-func pluginAgeHook(t *testing.T, have, minimum string) map[string]any {
+// pluginAgeHook runs Claude Code's session-start hook of a plugin of version have for the session
+// "s1", with a state directory whose plugin-minimum holds minimum, or none when minimum is "", and in
+// which the session is in a room when inRoom says so. The file is written in the form every release's
+// hook reads, by its literal name and bytes. The stand-in program runs the real program for `cogmer
+// notice`, so that the line is the program's own, and does nothing else, so that no daemon starts.
+func pluginAgeHook(t *testing.T, have, minimum string, inRoom bool) map[string]any {
 	t.Helper()
 	real := buildVersion(t, t.TempDir(), "0.12.1")
 	bin := standInProgram(t, t.TempDir(), "cogmer",
@@ -147,7 +150,8 @@ func pluginAgeHook(t *testing.T, have, minimum string) map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeExecutable(filepath.Join(root, "hooks-handlers", "session-start.sh"), src, 0o755); err != nil {
+	path := filepath.Join(root, "hooks-handlers", "session-start.sh")
+	if err := writeExecutable(path, src, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte(have+"\n"), 0o644); err != nil {
@@ -155,16 +159,36 @@ func pluginAgeHook(t *testing.T, have, minimum string) map[string]any {
 	}
 	home := t.TempDir()
 	if minimum != "" {
-		if err := os.WriteFile(filepath.Join(home, pluginMinimumFile), []byte(minimum+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(home, "plugin-minimum"), []byte(minimum+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return startHookInWith(t, root, home, bin, []string{"COGMER_DISTRIBUTION=Blue-Rocket/cogmer-plugin"})
+	if inRoom {
+		if err := os.MkdirAll(filepath.Join(home, "bound-sessions"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, "bound-sessions", "s1"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", path)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
+		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1", "COGMER_DISTRIBUTION=Blue-Rocket/cogmer-plugin"}
+	cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"SessionStart","source":"resume"}`)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatalf("the hook did not print one JSON value: %v\n%s", err, out)
+	}
+	return v
 }
 
 func TestASessionWhosePluginIsServedIsToldNothingOfItsAge(t *testing.T) {
 	for _, minimum := range []string{"", "0.11.44", "0.11.40", "not a version"} {
-		v := pluginAgeHook(t, "0.11.44", minimum)
+		v := pluginAgeHook(t, "0.11.44", minimum, true)
 		ctx := hookContext(v)
 		if msg := systemMessage(v); msg != "" || strings.Contains(ctx, "too old") {
 			t.Errorf("with plugin-minimum %q a served plugin's session was told %q, context %q", minimum, msg, ctx)
@@ -172,8 +196,15 @@ func TestASessionWhosePluginIsServedIsToldNothingOfItsAge(t *testing.T) {
 	}
 }
 
+func TestASessionInNoRoomIsToldNothingOfItsPluginsAge(t *testing.T) {
+	v := pluginAgeHook(t, "0.11.44", "0.12.0", false)
+	if msg, ctx := systemMessage(v), hookContext(v); msg != "" || strings.Contains(ctx, "too old") {
+		t.Errorf("a session in no room was told %q, context %q", msg, ctx)
+	}
+}
+
 func TestASessionWhosePluginIsTooOldSaysSoAtItsStartWithHowToUpdate(t *testing.T) {
-	v := pluginAgeHook(t, "0.11.44", "0.12.0")
+	v := pluginAgeHook(t, "0.11.44", "0.12.0", true)
 	msg, ctx := systemMessage(v), hookContext(v)
 	for _, want := range []string{"0.11.44", "too old to share anything", "0.12.0 or newer", "claude plugin update cogmer@blue-rocket"} {
 		if !strings.Contains(msg, want) {
@@ -181,6 +212,30 @@ func TestASessionWhosePluginIsTooOldSaysSoAtItsStartWithHowToUpdate(t *testing.T
 		}
 		if !strings.Contains(ctx, want) {
 			t.Errorf("the model's context lacks %q: %q", want, ctx)
+		}
+	}
+}
+
+// The file the daemon keeps is read by the session-start hook of every release from the first one on,
+// so its name and form are permanent: plugin-minimum in the state directory, one line of dotted numbers
+// and a newline, readable by the user alone (D-504).
+func TestThePluginMinimumFileKeepsItsNameAndForm(t *testing.T) {
+	home := t.TempDir()
+	writePluginMinimum(home, "0.12.0")
+	path := filepath.Join(home, "plugin-minimum")
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "0.12.0\n" {
+		t.Fatalf("the file holds %q, %v", b, err)
+	}
+	if fi, err := os.Stat(path); err != nil || (modesMeanSomething() && fi.Mode().Perm() != 0o600) {
+		t.Errorf("the file's mode is %v, %v", fi.Mode(), err)
+	}
+	for _, line := range []string{"0.12.0", "0.12.0\n\n", " 0.12.0 \n"} {
+		if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := readPluginMinimum(home); got != "0.12.0" {
+			t.Errorf("%q read as %q", line, got)
 		}
 	}
 }

@@ -252,6 +252,17 @@ version_older() {
   return 1
 }
 
+# session_in_room succeeds when the session the hook payload $1 names, for host $2, is in a room: its
+# file is in bound-sessions. Every doubt fails it.
+session_in_room() {
+  local payload="$1" host="${2:-claude}" id
+  local re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
+  [[ $payload =~ $re ]] || return 1
+  id="${BASH_REMATCH[1]}"
+  [ "$host" = codex ] && id="codex_$id"
+  [ -e "${COGMER_HOME:-$HOME/.cogmer}/bound-sessions/$id" ]
+}
+
 # plugin_too_old succeeds when the state directory's plugin-minimum, which the daemon keeps as the
 # oldest plugin its program or its domain serves, names a version newer than this plugin's own (D-504,
 # a program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
