@@ -534,7 +534,7 @@ func (d *Daemon) renderTurns(cur Room, evs []uiEvent) {
 	}
 	for i := range evs {
 		e := &evs[i]
-		e.HTML = d.rendered.get(e.EventID, e.Content) + imagesHTML(cur.RoomName, e.Images, held)
+		e.HTML = d.rendered.get(e.EventID, e.Content, d.domain()) + imagesHTML(cur.RoomName, e.Images, held)
 	}
 }
 

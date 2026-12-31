@@ -841,7 +841,7 @@ func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
 	}
-	if strings.Contains(name, standInMark) {
+	if holdsMark(name) {
 		return &ReservedMarkError{Name: name}
 	}
 	var existing, verified string

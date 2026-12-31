@@ -357,6 +357,60 @@ func withoutOwnLinks(text, token string) string {
 	})
 }
 
+// Placeholders for the addresses of pages that act for a session's user, which take their place in a
+// turn before it enters the room.
+const (
+	signLinkPlaceholder  = "[link to a signing page]"
+	localLinkPlaceholder = "[link to a cogmer page on its writer's computer]"
+)
+
+// issuedLink is an http or https address in a turn, its host in brackets when it is an IPv6
+// address, ending before a space, a quotation mark, a bracket or a backtick; markdownIssuedLink is a Markdown link whose target is one.
+var (
+	issuedLink         = regexp.MustCompile(`(?i)https?://(?:\[[0-9a-f:.]+\])?[^\s<>"'\x60()\[\]{}]*`)
+	markdownIssuedLink = regexp.MustCompile(`(?i)\[[^\]\n]*\]\(\s*<?(https?://(?:\[[0-9a-f:.]+\])?[^\s<>"'\x60()\[\]{}]*)>?\s*\)`)
+)
+
+// withoutIssuedLinks is text with each address of a page the daemon gives its user, which acts for
+// that user, replaced by a placeholder: the signing pages of domain, and this computer's cogmer page
+// at local, a loopback host and port, however the host is spelled. A Markdown link whose target is
+// one is replaced whole, and punctuation after an address is left after the placeholder. A colleague's
+// view shows such an address only as text, and this keeps it out of every other route a turn takes,
+// such as the block given to a colleague's assistant, from which it could be repeated as a link.
+func withoutIssuedLinks(text, domain, local string) string {
+	if !strings.Contains(strings.ToLower(text), "http") {
+		return text
+	}
+	_, port, _ := net.SplitHostPort(local)
+	placeholder := func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		host := browserHost(u)
+		switch {
+		case domain != "" && host == "sign."+strings.ToLower(domain):
+			return signLinkPlaceholder
+		case port != "" && u.Port() == port && onOwnMachine(host):
+			return localLinkPlaceholder
+		}
+		return ""
+	}
+	text = markdownIssuedLink.ReplaceAllStringFunc(text, func(m string) string {
+		if ph := placeholder(markdownIssuedLink.FindStringSubmatch(m)[1]); ph != "" {
+			return ph
+		}
+		return m
+	})
+	return issuedLink.ReplaceAllStringFunc(text, func(m string) string {
+		kept := strings.TrimRight(m, ".,;:!?")
+		if ph := placeholder(kept); ph != "" {
+			return ph + m[len(kept):]
+		}
+		return m
+	})
+}
+
 // handleViewLink answers the commands of a cloud session with the link to its room. The link holds
 // the token, so the route is the local daemon's alone, as the others that read a secret are.
 func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {

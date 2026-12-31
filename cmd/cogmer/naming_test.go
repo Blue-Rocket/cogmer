@@ -669,3 +669,103 @@ func TestAClaimIsShownAloneUntilAnotherColleagueIsShownByTheSameName(t *testing.
 		t.Errorf("a name given and a claim of it are shown as %q and %q", s[maya], s[claimant])
 	}
 }
+
+// recordClaiming records peer as a colleague the user has not named, claiming name.
+func recordClaiming(t *testing.T, m *Membership, peer, name string, seq int) {
+	t.Helper()
+	chooseName(t, peer, name, seq)
+	if _, err := m.RecordUnattended(nil, peer, "", "x"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A claim of the name derived from another colleague's key is shown with the end of the
+// claimant's key, and the derived name reaches nobody, so renaming by what the user sees beside
+// a colleague with no claim never reaches the claimant (D-316; D-317, a derived name is a
+// fingerprint that nobody types).
+func TestAClaimOfAnotherColleaguesDerivedNameIsToldApart(t *testing.T) {
+	m := testMembership(t)
+	quiet, claimant := testUserID(t), testUserID(t)
+	if _, err := m.RecordUnattended(nil, quiet, "", "x"); err != nil {
+		t.Fatal(err)
+	}
+	recordClaiming(t, m, claimant, PeerName(quiet), 1)
+	shown := m.ShownNames()
+	if shown[quiet] != PeerName(quiet) || shown[claimant] != PeerName(quiet)+"·"+keyEnd(claimant, 4) {
+		t.Errorf("a colleague with no claim and one claiming their derived name are shown as %q and %q", shown[quiet], shown[claimant])
+	}
+	if got, err := resolvePeer(m, PeerName(quiet)); err == nil {
+		t.Errorf("a derived name reached %q", got)
+	}
+	// A key this machine does not know, claiming a known colleague's derived name, is told apart too.
+	ghost := testUserID(t)
+	chooseName(t, ghost, PeerName(quiet), 2)
+	if got := m.ShownAs(ghost); got != PeerName(quiet)+"·"+keyEnd(ghost, 4) {
+		t.Errorf("an unknown key claiming a colleague's derived name is shown as %q", got)
+	}
+}
+
+// A claim holding the mark, or a character drawn like it, or reading as a name with the end of a
+// key typed with a full stop, is shown with the end of the claimant's key, and a colleague shown
+// with the end of their key keeps the form a command reaches them by (D-316).
+func TestAClaimCopyingANameWithTheEndOfAKeyIsToldApart(t *testing.T) {
+	for _, mark := range []string{"·", "∙", "⋅", "・", "."} {
+		m := testMembership(t)
+		sam1, sam2, claimant := testUserID(t), testUserID(t), testUserID(t)
+		recordClaiming(t, m, sam1, "Sam", 1)
+		recordClaiming(t, m, sam2, "Sam", 2)
+		copied := "Sam" + mark + keyEnd(sam1, 4)
+		recordClaiming(t, m, claimant, copied, 3)
+		shown := m.ShownNames()
+		if shown[sam1] != "Sam·"+keyEnd(sam1, 4) {
+			t.Errorf("%q: the colleague copied is shown as %q", mark, shown[sam1])
+		}
+		if shown[claimant] != copied+"·"+keyEnd(claimant, 4) {
+			t.Errorf("%q: the claimant is shown as %q", mark, shown[claimant])
+		}
+		if got, err := resolvePeer(m, "Sam·"+keyEnd(sam1, 4)); err != nil || got != sam1 {
+			t.Errorf("%q: the copied form reached %q (%v)", mark, got, err)
+		}
+		if got, err := resolvePeer(m, shown[claimant]); err != nil || got != claimant {
+			t.Errorf("%q: the claimant as shown reached %q (%v)", mark, got, err)
+		}
+	}
+	var reserved *ReservedMarkError
+	if err := testMembership(t).NameFree("Sam∙abcd", testUserID(t)); !errors.As(err, &reserved) {
+		t.Errorf("a name holding a character drawn like the mark was not refused: %v", err)
+	}
+}
+
+// A claim that a person cannot tell from a name the user gave, because it differs only in a
+// character drawn as nothing, in case, or in a letter of another alphabet drawn alike, is shown
+// with the end of the claimant's key, and the name the user gave is shown alone (D-316).
+func TestAClaimNobodyCanTellFromAnotherNameIsToldApart(t *testing.T) {
+	for claim, given := range map[string]string{"Rosa\u034f": "Rosa", "Rosa\u3164": "Rosa", "Rosa\u2800": "Rosa", "rosa": "Rosa",
+		"ROSA": "Rosa", "R\u043esa": "Rosa", "\u0405\u0430\u0455\u04bb\u0430": "Sasha"} {
+		m := testMembership(t)
+		rosa, claimant := testUserID(t), testUserID(t)
+		if err := m.Allow(rosa, given); err != nil {
+			t.Fatal(err)
+		}
+		recordClaiming(t, m, claimant, claim, 1)
+		shown := m.ShownNames()
+		if shown[rosa] != given || !strings.HasSuffix(shown[claimant], "·"+keyEnd(claimant, 4)) {
+			t.Errorf("%q: the name given and the claim are shown as %q and %q", claim, shown[rosa], shown[claimant])
+		}
+		if got, err := resolvePeer(m, claim); err == nil && got == claimant {
+			t.Errorf("%q: the claim as typed reached the claimant though it is shown with the end of a key", claim)
+		}
+	}
+	for _, s := range []string{"Rosa\u034f", "Ro\u200dsa", "Rosa\u3164", "Rosa\u2800", "Rosa\ufe0f"} {
+		if got := sanitizeName(s); got != "Rosa" {
+			t.Errorf("sanitizeName(%q) = %q, want Rosa", s, got)
+		}
+	}
+	// A name written in one alphabet with nobody shown alike is shown alone.
+	m := testMembership(t)
+	p := testUserID(t)
+	recordClaiming(t, m, p, "Софья", 1)
+	if got := m.Called(p); got != "Софья" {
+		t.Errorf("a Cyrillic claim nobody else is shown by is shown as %q", got)
+	}
+}

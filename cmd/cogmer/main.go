@@ -1066,6 +1066,9 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The names this machine shows its colleagues by, which the view shows too, so that a
+	// command finds whom the user sees (D-316).
+	names := m.names()
 	var matches []string
 	for _, p := range known {
 		if p.Name != "" && m.Label(p.PeerID) == arg {
@@ -1074,21 +1077,17 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	}
 	standIn, given := false, len(matches) > 1
 	if len(matches) == 0 {
-		matches = m.resolveStandIn(known, arg)
+		matches = names.resolveStandIn(arg)
 		standIn = len(matches) > 1
 		if len(matches) == 0 {
 			// A colleague the user has not named is shown by their claim alone when no other
-			// colleague is shown by it, and that name reaches them (D-316).
-			for peer, name := range m.ShownNames() {
-				if name == arg && name != PeerName(peer) && m.Label(peer) == "" {
-					matches = append(matches, peer)
-				}
-			}
+			// colleague is shown by a name that looks like it, and that name reaches them (D-316).
+			matches = names.resolveAlone(arg)
 		}
 	} else if strings.Contains(arg, ".") {
 		// A name the user gave may hold a full stop, which a name with the end of a key
 		// may also be typed with, so a form that reads both ways names nobody (D-316).
-		for _, k := range m.resolveStandIn(known, arg) {
+		for _, k := range names.resolveStandIn(arg) {
 			if !slices.Contains(matches, k) {
 				matches, standIn = append(matches, k), true
 			}
@@ -2521,6 +2520,8 @@ func sanitizeName(s string) string {
 		switch {
 		case r == '#' || r == '@' || r < 0x20 || r == 0x7f:
 			continue // would break the format, or is not printable
+		case invisible(r):
+			continue // drawn as nothing, so a name holding it looks like one without it
 		case r == ' ' || r == '\t':
 			space = true
 		case !unicode.IsPrint(r):

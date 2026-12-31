@@ -695,6 +695,11 @@ session's page]", in the user's own view as in every colleague's, so that a coll
 session's turns cannot open the session's page, which lists every room the session holds, or send the
 user the link to approve.
 
+A turn reaches the room with each address of a signing page of its user's domain, and of the
+cogmer page on the computer it was written on, replaced by a placeholder, so that no colleague
+holds an address that acts for the user, and no colleague's assistant repeats to them an address
+that would open a page acting for them.
+
 A cloud session that waits for its user's approval says so and gives the link, so that a user does not
 believe a session shares that does not.
 
@@ -796,10 +801,19 @@ relies on.
 A colleague the user has not named is shown by the name they claim on the latest of their
 turns that carries one, and by their derived name when no claim of theirs is known, so that
 each colleague keeps the one name the user knows them by whether or not the user named them.
-Where another colleague is shown by the same name, a name the user gave included, the
-claimant is shown with the last four characters of their key, such as Sam·3f9A, so that the
-user can tell the two apart. The view asks the user once to name each, offering the name they
-claim, so that naming them is one action.
+Where another colleague is shown by a name that looks the same, a name the user gave and the
+name derived from a key included, the claimant is shown with the last four characters of their
+key, such as Sam·3f9A, and the other colleague is not, so that the user can tell the two apart
+and a claim never takes another colleague's place. The view asks the user once to name each,
+offering the name they claim, so that naming them is one action.
+
+Names that differ only in case, in characters drawn as nothing, or in letters of another
+alphabet drawn alike look the same, so that a claim cannot pass for another colleague's name by
+a difference nobody sees.
+
+A claim that holds the mark between a name and the end of a key, or a character drawn like it,
+or that mixes letters of alphabets drawn alike, such as Latin and Cyrillic, is always shown with
+the end of the claimant's key, so that no claim copies how another colleague is shown.
 
 Where the user is present and the colleague claims a name, as a link or an invitation
 carries, it is offered as the name to give, and nothing is written until the user gives it.
@@ -3289,8 +3303,9 @@ The view:
 - offers a file attached to a turn as a download and never opens it in the page, for safety, and says when the file can no longer be had;
 - leaves unrendered what could act in the reader's browser, for safety: markup a colleague typed is
   shown as typed, a link is followable only when it is a web address that is neither on the reader's
-  own machine nor on a signing page, where it would open a page that acts for the reader, and an
-  image is shown as its address and never loaded;
+  own machine, nor on a signing page, nor on the reader's own domain's pages, where it would open a
+  page that acts for the reader, however the address is spelled, and an image is shown as its
+  address and never loaded;
 - shows whether it is connected;
 - shows each of the room's colleagues as one line, offline only when none of their machines that
   joined the room can be reached, by name, and for how long, and says nothing of a colleague who is

@@ -1310,6 +1310,10 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 		// (D-384, a cloud session's daemon puts a placeholder in place of each link to the session's
 		// page before a turn enters the room).
 		content = withoutOwnLinks(content, d.viewToken())
+		// An address of a signing page or of this computer's cogmer page acts for this machine's user,
+		// and reaches no colleague through a turn (D-500, a turn enters the room without the address of
+		// any page that acts for its writer's user).
+		content = withoutIssuedLinks(content, d.domain(), addr())
 	}
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {

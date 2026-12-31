@@ -479,6 +479,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
 - D-480 A prompt that opens off the record is held back from the room with its answer
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## daemon
 
@@ -639,6 +640,7 @@ The local HTTP API and the browser view.
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## commands
 
@@ -966,6 +968,7 @@ What untrusted input and a local web page may do.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## project
 
