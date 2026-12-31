@@ -129,7 +129,7 @@ fi
 # runs the program for the line only when the session is in a room. The payload names the session; a
 # host that gives none within a second leaves it empty, and the session is then told nothing.
 # A line that ran past its second leaves the notices below to a later hook, so that the session start
-# waits for one second at most here.
+# waits for one second at most for the line, after at most one for the session's name.
 notice_late=0
 start_payload=""
 if [ -z "$ct_notice" ] && plugin_too_old; then
