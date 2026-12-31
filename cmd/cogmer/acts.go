@@ -322,6 +322,10 @@ type pendingAct struct {
 	// CutOff is what a removal would also cost the user when they approve, made once for the same
 	// reason as At.
 	CutOff string
+	// Record is the approval record the signing page was given, kept so that the record checked when
+	// the passkey answers is the one the passkey signed, though what it shows, such as where a
+	// colleague's machine runs, may have changed on this machine since.
+	Record *ActApproval
 }
 
 // takenAct is an approval a command took, which the daemon honors once more for the same act within
@@ -771,6 +775,7 @@ func (d *Daemon) approveAct(actID string) (passkeyPage, error) {
 		a.Challenge = change.ref()
 	}
 	rec := d.approvalRecord(a)
+	a.Record = &rec
 	d.acts.mu.Unlock()
 	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
 		return d.finishAct(actID, signed[0].(ActApproval))
@@ -1035,6 +1040,9 @@ func (d *Daemon) finishAct(id string, signed ActApproval) (any, error) {
 		return nil, errors.New("Nothing is waiting for that approval any more.")
 	}
 	want := d.approvalRecord(a)
+	if a.Record != nil {
+		want = *a.Record
+	}
 	if want.Hash() != signed.Hash() {
 		d.acts.mu.Unlock()
 		return nil, errors.New("The approval names something other than what is waiting.")

@@ -236,3 +236,42 @@ func TestTheIdentityPageShowsTheLineOfACarriedInvitation(t *testing.T) {
 		}
 	}
 }
+
+// The approval of inviting a known colleague completes when what this machine keeps of where the
+// colleague's machine runs changes between the signing page's opening and the passkey's answer: the
+// record checked is the one the signing page showed and the passkey signed, not one made again.
+func TestAnInvitationApprovedWhileTheColleaguesHostLineChangesCompletes(t *testing.T) {
+	now := time.Now()
+	a := newMachine(t)
+	p := newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	room, err := a.d.foundRoom(false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(24*time.Hour))
+	user := f.user.id()
+	if err := a.d.members.Allow(user, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.MarkVerified(user); err != nil {
+		t.Fatal(err)
+	}
+	req := actRequest{Act: actInvite, RoomID: room.RoomID, Peer: user, Asked: true, FromPage: true}
+	var asked struct{ ID string }
+	a.local(t, "/act/ask", req, &asked)
+	var page passkeyPage
+	a.local(t, "/act/approve", map[string]string{"id": asked.ID}, &page)
+	if got := a.d.members.colleagueHostLine(user, now); got != hostUnknown {
+		t.Fatalf("before the chain arrives the colleague shows %q, want %q", got, hostUnknown)
+	}
+	// The colleague's chain arrives while the signing page is open, which changes their line.
+	if err := a.d.members.StoreChain(f.chain); err != nil {
+		t.Fatal(err)
+	}
+	var done actResult
+	a.localSign(t, p, "Y3JlZA", page, &done)
+	if done.Status != "act" {
+		t.Fatalf("the approval answered %+v", done)
+	}
+}

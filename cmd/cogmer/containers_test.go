@@ -488,7 +488,10 @@ func (m *box) approveActs(out string) string {
 	_ = json.Unmarshal(raw, &rec)
 	h := rec.Hash()
 	a := m.passkey.assert(t, h[:])
-	var done actResult
+	var done struct {
+		actResult
+		Error string `json:"error"`
+	}
 	m.mustPost("/identity/passkey/signed", passkeySigned{Credential: boxCredential, AuthenticatorData: a.AuthenticatorData,
 		ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}, &done)
 	if done.Status != "act" {
