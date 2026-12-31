@@ -847,7 +847,7 @@ of the key, so that every name a page shows can be typed from an ordinary keyboa
 
 A command that acts on a room, such as removing a colleague from it, also finds a guest of the
 room whom the user's machine does not know, such as one a colleague let in, by the name the
-room's page shows them by, so that the user can remove anyone the page names without the page.
+room's page shows them by, so that the user can remove anyone the page names without opening the page.
 
 The colleague list names, after the colleagues the user knows, every guest of the user's rooms
 whom the machine does not know, with the name the room's page shows them by and their key, so
@@ -2702,7 +2702,8 @@ invitation or a room's guests.
 
 In place of the answer to a turn in which the assistant ran a cogmer command, colleagues and the user
 see a line saying that the answer was kept out of the room and why, so that nobody takes the
-turn's prompt, which the room holds, for a question left unanswered.
+turn's prompt, which the room holds, for a question left unanswered. A colleague's assistant is
+given the line as cogmer's words, so that it never reads them as the writer's assistant speaking.
 
 A prompt that opens with "off the record:" is never sent to the room, and neither is its answer, and
 the assistant is told so, while the session's next prompt is shared as usual, so that a user can

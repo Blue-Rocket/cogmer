@@ -961,3 +961,20 @@ func TestANewUsersCreateCompletesWithTheOneTapThatMakesTheIdentity(t *testing.T)
 		t.Fatal("the session that typed the create is not in the room")
 	}
 }
+
+// The placeholder that takes the place of an answer held back from the room reaches a colleague's
+// assistant as cogmer's mark on the turn, with no text of the writer's, so that it is never read as
+// the writer's assistant speaking (D-209, a command in a session is no turn of the room).
+func TestAHeldBackAnswerReachesAColleaguesAssistantAsCogmersMark(t *testing.T) {
+	block := FormatTeamContext([]Event{{PeerID: "ed25519:held", EventType: EventAssistantMessage, Timestamp: "2026-12-31T10:00:00Z",
+		Content: heldBackAnswerPlaceholder}}, nil)
+	if strings.Contains(block, heldBackAnswerPlaceholder) {
+		t.Errorf("the placeholder reached the assistant as the turn's text:\n%s", block)
+	}
+	if !strings.Contains(block, `"answerKeptOut":true`) || !strings.Contains(block, `"text":""`) {
+		t.Errorf("the turn does not carry cogmer's mark in place of its text:\n%s", block)
+	}
+	if !strings.Contains(block, "is cogmer saying that the person's assistant ran a cogmer command") {
+		t.Errorf("the framing does not say what the mark means:\n%s", block)
+	}
+}
