@@ -134,6 +134,11 @@ func TestTheColleagueListNamesAGuestAColleagueLetIn(t *testing.T) {
 	if !strings.Contains(text, room.RoomName) || !strings.Contains(text, stranger) || !strings.Contains(text, `"Sam"`) {
 		t.Errorf("the list leaves out the guest a colleague let in:\n%s", text)
 	}
+	// The name derived from their key is labelled as that, beside the name their turns carry, so that it
+	// is not relayed as the name they are shown by.
+	if !strings.Contains(text, `"Sam", as their turns and the room's page name them; name derived from their key: `+PeerName(stranger)) {
+		t.Errorf("the list does not tell the name shown from the name derived from the key:\n%s", text)
+	}
 	if strings.Contains(text, self.Peer()) {
 		t.Errorf("the list names the user among the guests this machine does not know:\n%s", text)
 	}

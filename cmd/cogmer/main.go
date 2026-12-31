@@ -1262,6 +1262,12 @@ func unknownGuestsText(m *Membership, self string) string {
 			if c := claims[p]; c != "" && !sameName(c, shown) && !strings.HasPrefix(shown, c+standInMark) {
 				line += " (calls themselves " + quotedName(c) + ")"
 			}
+			// The name derived from their key is said to be that, and the name shown to be the one their
+			// turns and the room's page carry, so that the derived name is not taken for what they are
+			// shown by.
+			if shown != PeerName(p) {
+				line += ", as their turns and the room's page name them; name derived from their key: " + PeerName(p) + ";"
+			}
 			fmt.Fprintf(&b, "  %s  %s\n", line, p)
 		}
 	}
