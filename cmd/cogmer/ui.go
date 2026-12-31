@@ -349,6 +349,12 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			st.hidden = append(st.hidden, e.ID())
 			continue
 		}
+		// An event of a type a later release added is no line of the stream, since this build
+		// cannot say what it means (D-513, an event of a type a machine does not know is kept and
+		// passed on, and never shown or given to an assistant).
+		if !isKnownEventType(e.EventType) {
+			continue
+		}
 		// A vouch changes nobody's place on the list, and the guest list says what vouches
 		// mean for each guest, so a vouch is no line of the room's stream (D-470, a room accepts
 		// the people its verified members verified).

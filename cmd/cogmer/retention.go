@@ -46,6 +46,16 @@ func isTurnType(t string) bool {
 	return t == EventUserPrompt || t == EventAssistantMessage || t == EventUserImage
 }
 
+// isKnownEventType reports whether this build knows what an event of type t means. An event of any
+// other type is a later release's, signed and verified as every event is: it is stored, passed on
+// and withheld from a newcomer to an enclave as a turn is, and it is never shown, counted as a turn
+// or given to an assistant, since this build cannot say what it means (D-513, an event of a type a
+// machine does not know is kept and passed on, and never shown or given to an assistant).
+// TestAnEventOfATypeThisBuildDoesNotKnowIsKeptAndPassedOnAndNeverShownOrGiven holds it.
+func isKnownEventType(t string) bool {
+	return isTurnType(t) || isStructureEventType(t)
+}
+
 // sizeOf is the bytes a stored turn's row counts for against the bound: its text, its metadata
 // and its signer's certificate chain, which Insert records. windowCuts adds the images the turn names.
 const sizeOf = `size`
