@@ -608,7 +608,7 @@ function pendingCard(){
     ${doneText(p)}</div>`;
   if(p.failed) return `<div class="card stop"><h2>${esc(p.command)} did not complete</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
-  if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} comes with you</h2>
+  if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}&rsquo;s invitation to ${esc(p.room)} comes with you</h2>
     <p style="margin:0">One tap makes your passkey, and the second, which signs for your new identity, also accepts it. The next page gives you the reply to send back to ${esc(p.from)}.
     Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} at your next message there.</p>${hostedCard(p)}</div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>

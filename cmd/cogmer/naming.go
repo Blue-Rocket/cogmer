@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -85,6 +88,24 @@ func keyEnd(peer string, n int) string {
 	return body[len(body)-n:]
 }
 
+// ownNaming is the user's own key and the name they chose, as this machine's identity holds them,
+// read without creating anything, and empty where there is none.
+func ownNaming() (key, name string) {
+	data, err := os.ReadFile(filepath.Join(homeDir(), "identity.json"))
+	if err != nil {
+		return "", ""
+	}
+	var id Identity
+	if json.Unmarshal(data, &id) != nil {
+		return "", ""
+	}
+	key = id.Peer()
+	if id.NameChosen {
+		name = sanitizeName(id.UserDisplayName)
+	}
+	return key, name
+}
+
 // ShownNames maps each colleague to the name the view and the commands show them by, as
 // names gives it.
 func (m *Membership) ShownNames() map[string]string {
@@ -143,9 +164,13 @@ func (m *Membership) names() nameTable {
 		}
 		return ""
 	}
-	// Every name a colleague could be shown or recognized by, so that a claim shown alone is
-	// one no other colleague's name looks like.
+	// Every name a colleague could be shown or recognized by, and the user's own, so that a claim
+	// shown alone is one no other colleague's name looks like and a sentence naming the claimant
+	// is never read as one about the user.
 	taken := map[string]int{}
+	if _, own := ownNaming(); own != "" {
+		taken[nameKey(own)]++
+	}
 	for _, p := range known {
 		taken[nameKey(PeerName(p.PeerID))]++
 		if p.Name != "" {
@@ -257,13 +282,22 @@ func (m *Membership) shownAs(peers []string) map[string]string {
 		}
 		return ""
 	}
+	// The user is shown by the name they chose, which the table counts already.
+	ownKey, ownName := ownNaming()
 	for _, p := range rest {
+		if p == ownKey {
+			continue
+		}
 		taken[nameKey(PeerName(p))]++
 		if c := claimOf(p); c != "" {
 			taken[nameKey(c)]++
 		}
 	}
 	for _, p := range rest {
+		if p == ownKey && ownName != "" {
+			out[p] = ownName
+			continue
+		}
 		switch c := claimOf(p); {
 		case c != "" && taken[nameKey(c)] == 1 && !claimTellsApart(c):
 			out[p] = c
@@ -297,19 +331,127 @@ func (m *Membership) calledOrKey(peer string) string {
 // key is shown with the end of each key; D-316, a colleague the user has not named is shown by
 // their claim). The mark may be typed as a full stop, which no key holds, or as a character drawn
 // like it.
+//
+// A keyboard holds no mark, so the form may also be typed with a space or nothing in the mark's
+// place, such as Sam-Pmv for Sam·-Pmv, and every split of arg into a name and the end of a key is
+// read, since a key's end may begin with a character a name may hold too.
 func (t nameTable) resolveStandIn(arg string) []string {
-	name, end, ok := splitStandIn(arg)
-	if !ok || len(end) < standInChars {
-		return nil
-	}
 	var out []string
-	for peer, called := range t.called {
-		if sameName(called, name) && strings.HasSuffix(keyBody(peer), end) {
-			out = append(out, peer)
+	for _, r := range standInReadings(arg) {
+		for peer, called := range t.called {
+			if sameName(called, r.name) && endsKey(peer, r.end) && !slices.Contains(out, peer) {
+				out = append(out, peer)
+			}
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// endsKey reports whether peer's key ends in end, of at least standInChars characters, or of one
+// fewer when the key's character before them is a hyphen or an underscore, which a person reading
+// Sam·-Pmv takes for punctuation and leaves out.
+func endsKey(peer, end string) bool {
+	body := keyBody(peer)
+	if !strings.HasSuffix(body, end) {
+		return false
+	}
+	if len(end) >= standInChars {
+		return true
+	}
+	return len(end) == standInChars-1 && len(body) > len(end) && strings.ContainsRune("-_", rune(body[len(body)-len(end)-1]))
+}
+
+// standInReading is one way to read typed text as a name followed by the end of a key.
+type standInReading struct{ name, end string }
+
+// standInReadings is every way arg reads as a name followed by at least one fewer than
+// standInChars characters of the end of a key, which endsKey judges: split at its last mark, a character drawn like the mark, or full stop, and
+// split before each run of characters a key is written in that ends arg, with any spaces between
+// the name and the run left out.
+func standInReadings(arg string) []standInReading {
+	var out []standInReading
+	if name, end, ok := splitStandIn(arg); ok && len(end) >= standInChars-1 {
+		out = append(out, standInReading{name, end})
+	}
+	for i := len(arg) - (standInChars - 1); i > 0; i-- {
+		end := arg[i:]
+		if !writtenAsKey(end) {
+			break
+		}
+		if name := strings.TrimRight(arg[:i], " "); name != "" {
+			out = append(out, standInReading{name, end})
+		}
+	}
+	return out
+}
+
+// writtenAsKey reports whether s holds only characters a key is written in.
+func writtenAsKey(s string) bool {
+	for _, r := range s {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// resolveInRoom is resolvePeer for a command that acts on one room, which also finds a guest of that
+// room this machine does not know, such as one a colleague let in, by the name the room's page and
+// the room's status show them by: their claim, or their claim followed by the end of their key, typed
+// with the mark, a full stop, a space or nothing between (D-316, a colleague the user has not named is
+// shown by their claim, with the end of their key only where it tells two colleagues apart). Such a
+// guest is looked for only when no colleague the user knows is found, and a form that fits more than
+// one of them names nobody.
+func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
+	pid, err := resolvePeer(m, arg)
+	var none *noPeerCalledError
+	if !errors.As(err, &none) {
+		return pid, err
+	}
+	guests, gerr := m.Guests(roomID)
+	if gerr != nil {
+		return "", err
+	}
+	var unknown []string
+	for _, g := range guests {
+		if g != self && !m.Knows(g) {
+			unknown = append(unknown, g)
+		}
+	}
+	if len(unknown) == 0 {
+		return "", err
+	}
+	t := nameTable{called: map[string]string{}, shown: map[string]string{}, alone: map[string]bool{}}
+	claims := reportedNames(unknown)
+	for p, shown := range m.shownAs(unknown) {
+		c := claims[p]
+		if c == "" || sameName(c, PeerName(p)) {
+			continue
+		}
+		t.called[p], t.shown[p] = c, shown
+		if shown == c {
+			t.alone[p] = true
+		}
+	}
+	matches := t.resolveStandIn(arg)
+	for _, k := range t.resolveAlone(arg) {
+		if !slices.Contains(matches, k) {
+			matches = append(matches, k)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", err
+	case 1:
+		return matches[0], nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s names %d different keys, so it names nobody. Say which:", quotedName(arg), len(matches))
+	for _, k := range matches {
+		fmt.Fprintf(&b, "\n  %s, %s", quotedName(t.shown[k]), k)
+	}
+	return "", errors.New(b.String())
 }
 
 // resolveAlone finds the colleagues the user has not named who are shown by their claim alone

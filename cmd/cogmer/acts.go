@@ -519,7 +519,10 @@ func (d *Daemon) namesFit(req actRequest) bool {
 	switch req.Act {
 	case actCreate, actResume:
 		return len(n) == 0
-	case actInvite, actRevoke, actForget:
+	case actRevoke:
+		pid, err := resolveInRoom(d.members, req.RoomID, d.id.Peer(), joined)
+		return len(n) > 0 && err == nil && pid == req.Peer
+	case actInvite, actForget:
 		if req.Peer == "" {
 			return req.Act == actInvite && len(n) > 0 && sanitizeName(joined) == req.Operand
 		}

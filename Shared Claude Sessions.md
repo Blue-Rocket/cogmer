@@ -802,8 +802,8 @@ A colleague the user has not named is shown by the name they claim on the latest
 turns that carries one, and by their derived name when no claim of theirs is known, so that
 each colleague keeps the one name the user knows them by whether or not the user named them.
 Where another colleague is shown by a name that looks the same, a name the user gave and the
-name derived from a key included, the claimant is shown with the last four characters of their
-key, such as Sam·3f9A, and the other colleague is not, so that the user can tell the two apart
+name derived from a key included, or where the claim looks like the user's own name, the claimant
+is shown with the last four characters of their key, such as Sam·3f9A, and the other colleague is not, so that the user can tell the two apart
 and a claim never takes another colleague's place. The view asks the user once to name each,
 offering the name they claim, so that naming them is one action.
 
@@ -841,11 +841,23 @@ as a way to address that colleague, named or not, so that the user can type what
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
+A keyboard holds no mark, so a name followed by the end of a key may be typed with a full stop,
+a space or nothing in the mark's place, and without a hyphen or an underscore that begins the end
+of the key, so that every name a page shows can be typed from an ordinary keyboard.
+
+A command that acts on a room, such as removing a colleague from it, also finds a guest of the
+room whom the user's machine does not know, such as one a colleague let in, by the name the
+room's page shows them by, so that the user can remove anyone the page names without the page.
+
+The colleague list names, after the colleagues the user knows, every guest of the user's rooms
+whom the machine does not know, with the name the room's page shows them by and their key, so
+that the list holds everyone the user sees in a room.
+
 The mark between a name and the end of a key is kept for that use: a name the user types
 that ends in it followed by characters a key is written in is refused, so that no name copies
-how another colleague is shown. Where the mark is typed as a full stop and the result also reads
-as a name the user gave or a claim shown as it is, the command names nobody until the user types
-the mark as shown or gives the key.
+how another colleague is shown. Where the mark is typed as a full stop, a space or nothing and the result
+also reads as a name the user gave or a claim shown as it is, the command names nobody until the
+user types the mark as shown or gives the key.
 
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification never rests on it, and the derived name is shown beside every colleague not
