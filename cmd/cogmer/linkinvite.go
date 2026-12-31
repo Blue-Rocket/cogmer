@@ -824,6 +824,13 @@ func mismatchText(roomShown string) string {
 // roomShown is a room's name as a passkey's page shows it, quoted, so that a name a colleague chose reads
 // as a name and every route names a room alike.
 func roomShown(name string) string {
+	return pageQuoted(name)
+}
+
+// pageQuoted is a name a person chose as the pages a person reads quote it, between curly quotation
+// marks, the room's name and a colleague's alike. Text given to a model quotes a name otherwise
+// (quotedName).
+func pageQuoted(name string) string {
 	return "\u201c" + name + "\u201d"
 }
 

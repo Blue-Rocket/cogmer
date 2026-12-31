@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -255,17 +256,12 @@ func (d *Daemon) forgetFacts(colleague string) []string {
 // user knows them, whom removing colleague from the room cuts the user off from.
 func (d *Daemon) reachedOnlyThroughIn(roomID, colleague string) []string {
 	trust := d.trustIn(roomID)
-	names, _ := d.members.vouchNames(trust)
 	var out []string
 	for u := range trust.via {
 		if u == colleague || !reachedOnlyThrough(trust, u, colleague) {
 			continue
 		}
-		n := d.knownAs(u)
-		if d.members.Label(u) == "" && names[u] != "" {
-			n = peerNameText(u, names[u])
-		}
-		out = append(out, n)
+		out = append(out, d.knownOnPage(roomID, u))
 	}
 	sort.Strings(out)
 	return out
@@ -454,9 +450,10 @@ func (d *Daemon) handleActAsk(w http.ResponseWriter, r *http.Request) {
 	if !req.Asked && d.namesFit(req) {
 		req.NamedBy = d.colleaguesNaming(req)
 	}
-	// A card names only what this machine knows: a colleague the user knows, a room on this machine,
-	// and a room to join that is offered, on the user's list or recorded here.
-	if req.Peer != "" && !d.members.Knows(req.Peer) {
+	// A card names only what this machine knows: a colleague the user knows, or for a removal a guest on
+	// the room's list, such as one a colleague let in, a room on this machine, and a room to join that is
+	// offered, on the user's list or recorded here.
+	if req.Peer != "" && !d.members.Knows(req.Peer) && !(req.Act == actRevoke && d.isGuestOf(req.RoomID, req.Peer)) {
 		http.Error(w, "no such colleague", http.StatusBadRequest)
 		return
 	}
@@ -528,7 +525,7 @@ func (d *Daemon) namesFit(req actRequest) bool {
 	n := req.Names
 	joined := strings.Join(n, " ")
 	resolves := func(name, peer string) bool {
-		pid, err := resolvePeer(d.members, name)
+		pid, err := resolveForCommand(d.members, d.id.Peer(), req.Session, name)
 		return err == nil && pid == peer
 	}
 	switch req.Act {
@@ -848,7 +845,7 @@ func (d *Daemon) approvalRecord(a *pendingAct) ActApproval {
 	case a.Req.FromPage && a.Req.Act == actResume:
 		rec.Subject, rec.SubjectName = d.sessionHandle(a.Req.Session), a.Req.SessionShown
 	case a.Req.Peer != "":
-		rec.Subject, rec.SubjectName = a.Req.Peer, d.knownAs(a.Req.Peer)
+		rec.Subject, rec.SubjectName = a.Req.Peer, d.knownOnPage(a.Req.RoomID, a.Req.Peer)
 		if a.Req.Operand2 != "" {
 			rec.Subject += " " + a.Req.Operand2
 			rec.SubjectName += " → " + a.Req.Operand2
@@ -971,6 +968,34 @@ func (d *Daemon) knownAs(peer string) string {
 	return PeerName(peer)
 }
 
+// knownOnPage is how a card, a signing page or the page that says what an act did names peer, which a
+// person reads and no model is given: as knownAs names them, with a name a person chose quoted as the
+// pages quote a name, or, for a guest of the room roomID the user has not named whom the user accepts
+// there through a chain, by the name the room shows them by, which the colleague who vouched for them
+// gave them and which is no claim of theirs (D-471, a guest accepted through a chain is shown by the
+// name the guest who verified them gave them).
+func (d *Daemon) knownOnPage(roomID, peer string) string {
+	if d.members.Label(peer) != "" {
+		return pageQuoted(d.members.ShownAs(peer))
+	}
+	if roomID != "" {
+		trust := d.trustIn(roomID)
+		if _, vouched := trust.vouchFor(peer); vouched {
+			return pageQuoted(d.members.roomNamer(trust, nil)(peer))
+		}
+	}
+	return PeerName(peer)
+}
+
+// isGuestOf reports whether peer is on the guest list of the room roomID.
+func (d *Daemon) isGuestOf(roomID, peer string) bool {
+	if roomID == "" {
+		return false
+	}
+	guests, err := d.members.Guests(roomID)
+	return err == nil && slices.Contains(guests, peer)
+}
+
 // joinable reports whether name is a room this machine could put a session in: offered to the user,
 // on the user's room list, or recorded here.
 func (d *Daemon) joinable(name string) bool {
@@ -1042,7 +1067,7 @@ type actResult struct {
 // done, in words for the user's page.
 func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApproval) (string, error) {
 	m := d.members
-	who := d.knownAs(req.Peer)
+	who := d.knownOnPage(req.RoomID, req.Peer)
 	// The change the approval names, with the approval, which is what makes it count on every machine.
 	approved := func() (*Event, error) {
 		if change == nil {
@@ -1170,11 +1195,11 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 	}
 	who := ""
 	if req.Peer != "" {
-		who = d.knownAs(req.Peer)
+		who = d.knownOnPage(req.RoomID, req.Peer)
 	}
 	act := req.Act
 	if act == actInvite && req.Peer == "" {
-		who, act = quotedName(req.Operand), actInviteByLink
+		who, act = pageQuoted(req.Operand), actInviteByLink
 	}
 	if act == actRename && req.FromPage {
 		act = actNameColleague
@@ -1198,7 +1223,7 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 		if len(req.NamedBy) > 0 {
 			var by []string
 			for _, u := range req.NamedBy {
-				by = append(by, d.knownAs(u))
+				by = append(by, d.knownOnPage(req.RoomID, u))
 			}
 			named := actNamed(act, who, room, req.Operand)
 			line := "A turn from " + andWords(by) + " that reached this session names " + named + "."
@@ -1225,7 +1250,7 @@ func (d *Daemon) cutOffLine(req actRequest, room string) string {
 	if len(cut) == 0 {
 		return ""
 	}
-	return "You reach " + andWords(cut) + " in " + room + " only through " + d.knownAs(req.Peer) + ", so you would be cut off from them too."
+	return "You reach " + andWords(cut) + " in " + room + " only through " + d.knownOnPage(req.RoomID, req.Peer) + ", so you would be cut off from them too."
 }
 
 // actNamed is what an act names as a card shows it: the colleague, the room to join, the room to leave
@@ -1233,7 +1258,7 @@ func (d *Daemon) cutOffLine(req actRequest, room string) string {
 func actNamed(act, who, room, operand string) string {
 	switch act {
 	case actJoin, actName, actCancelInvite:
-		return quotedName(operand)
+		return pageQuoted(operand)
 	case actLeave:
 		return room
 	case actCreate, actResume:
@@ -1288,26 +1313,26 @@ func actQuestion(act, who, room, operand, operand2 string, asked bool) actWords 
 		return actWords{pick("Did you really make a new room?", "Make a new room?"),
 			[]string{"This session's turns would start going to a new room."}, "Make it"}
 	case actJoin:
-		return actWords{pick("Did you really join "+quotedName(operand)+"?", "Join "+quotedName(operand)+"?"),
-			[]string{"This session's turns would start going to " + quotedName(operand) + ", and it could never join another room."}, "Join"}
+		return actWords{pick("Did you really join "+pageQuoted(operand)+"?", "Join "+pageQuoted(operand)+"?"),
+			[]string{"This session's turns would start going to " + pageQuoted(operand) + ", and it could never join another room."}, "Join"}
 	case actResume:
 		return actWords{pick("Did you really resume sharing?", "Resume sharing in "+room+"?"),
 			[]string{"This session's turns would start going to " + room + " again."}, "Resume"}
 	case actCancelInvite:
-		return actWords{pick("Did you really cancel the invitation for "+quotedName(operand)+"?", "Cancel the invitation for "+quotedName(operand)+"?"),
-			[]string{"The link you sent " + quotedName(operand) + " would add nobody, and a reply to it would be refused."}, "Cancel it"}
+		return actWords{pick("Did you really cancel the invitation for "+pageQuoted(operand)+"?", "Cancel the invitation for "+pageQuoted(operand)+"?"),
+			[]string{"The link you sent " + pageQuoted(operand) + " would add nobody, and a reply to it would be refused."}, "Cancel it"}
 	case actLeave:
 		return actWords{pick("Did you really leave "+room+"?", "Leave "+room+"?"),
 			[]string{"This session would stop sending to and receiving from " + room + "."}, "Leave"}
 	case actRename:
-		return actWords{pick("Did you really rename "+who+"?", "Rename "+who+" to "+quotedName(operand2)+"?"),
-			[]string{"You would see " + who + " as " + quotedName(operand2) + " from now on."}, "Rename"}
+		return actWords{pick("Did you really rename "+who+"?", "Rename "+who+" to "+pageQuoted(operand2)+"?"),
+			[]string{"You would see " + who + " as " + pageQuoted(operand2) + " from now on."}, "Rename"}
 	case actName:
-		return actWords{pick("Did you really change your name?", "Show yourself as "+quotedName(operand)+"?"),
-			[]string{"Colleagues would see you as " + quotedName(operand) + " on your turns from now on."}, "Change it"}
+		return actWords{pick("Did you really change your name?", "Show yourself as "+pageQuoted(operand)+"?"),
+			[]string{"Colleagues would see you as " + pageQuoted(operand) + " on your turns from now on."}, "Change it"}
 	case actNameColleague:
-		return actWords{pick("Did you really name "+who+"?", "Call "+who+" "+quotedName(operand2)+"?"),
-			[]string{"Every machine of yours would show " + who + " as " + quotedName(operand2) + " from now on, and a request to let them in or remove them would name them so."}, "Name them"}
+		return actWords{pick("Did you really name "+who+"?", "Call "+who+" "+pageQuoted(operand2)+"?"),
+			[]string{"Every machine of yours would show " + who + " as " + pageQuoted(operand2) + " from now on, and a request to let them in or remove them would name them so."}, "Name them"}
 	case actAck:
 		return actWords{pick("Did you really acknowledge "+who+"?", "Share your turns in "+room+" with "+who+"?"),
 			[]string{who + " would receive your turns in " + room + ", those held back since they joined and everything from now on."}, "Acknowledge"}

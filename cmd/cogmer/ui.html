@@ -238,14 +238,62 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
 // An action is a POST that carries the header no other site's page can send (D-087), and a hosted
 // user's page carries it over its session with the machine (D-345). The page that reads a cloud
 // session's room has no actions but pausing and resuming that session.
-// holdWhileShown runs drop when the daemon's own page is hidden and open when it is shown again, so
-// that a tab in the background holds none of the few connections a browser opens to one address,
-// which the streams of a handful of tabs would otherwise use up. A page that reaches its machine
-// another way, which defines VIEW, holds no connection open and is left as it is.
-function holdWhileShown(open,drop){
-  if(VIEW) return;
-  document.addEventListener('visibilitychange',()=>{ if(document.hidden) drop(); else open(); });
-}
+// hub shares one stream of the machine's state among every tab of the machine's own pages in this
+// browser, so that any number of them hold one of the few connections a browser opens to one address,
+// shown or not, and a request from the tab in front, such as making a link, never waits behind them.
+// The tab holding the lock holds the stream, for the rooms every tab asks for, and passes on what it
+// sends; when that tab closes, another takes the lock and the stream. A page that reaches its machine
+// another way, which defines VIEW, or a browser without locks or channels between tabs, opens its own.
+const hub=(()=>{
+  if(VIEW||!window.BroadcastChannel||!navigator.locks) return null;
+  const tab=Math.random().toString(36).slice(2), bc=new BroadcastChannel('cogmer-streams');
+  const mine={}, wants={}, last={};
+  let leading=false, es=null, joined='', live=false;
+  const each=(f)=>Object.values(mine).forEach(f);
+  function deliver(m){
+    if(m.t==='data'&&mine[m.key]) mine[m.key].msg(m.data);
+    else if(m.t==='open') each(h=>h.open&&h.open());
+    else if(m.t==='down') each(h=>h.down&&h.down());
+  }
+  function send(m){ bc.postMessage(m); deliver(m); }
+  function keys(){ const k=new Set(Object.keys(mine)); Object.values(wants).forEach(w=>w.forEach(x=>k.add(x))); return [...k].sort(); }
+  function stream(){
+    const k=keys(), q=k.join('\n');
+    if(es&&q===joined) return;
+    if(es){ es.close(); es=null; }
+    joined=q;
+    if(!k.length) return;
+    const p=new URLSearchParams();
+    k.forEach(x=>x==='rooms'?p.set('rooms','1'):p.append('room',x.slice(5)));
+    es=new EventSource('/streams?'+p);
+    es.onopen=()=>{ live=true; send({t:'open'}); };
+    es.onmessage=ev=>{ const m=JSON.parse(ev.data); last[m.key]=m.data; send({t:'data',key:m.key,data:m.data}); };
+    es.onerror=()=>{ live=false; send({t:'down'}); es.close(); es=null; joined=''; setTimeout(stream,1500); };
+  }
+  function announce(){ bc.postMessage({t:'want',tab,keys:Object.keys(mine)}); }
+  bc.onmessage=ev=>{
+    const m=ev.data;
+    if(leading){
+      if(m.t==='want'){
+        wants[m.tab]=m.keys; stream();
+        m.keys.forEach(k=>{ if(k in last) bc.postMessage({t:'data',key:k,data:last[k]}); });
+        if(live) bc.postMessage({t:'open'});
+      }else if(m.t==='bye'){ delete wants[m.tab]; stream(); }
+      return;
+    }
+    if(m.t==='who') announce();
+    else deliver(m);
+  };
+  navigator.locks.request('cogmer-streams',()=>{ leading=true; bc.postMessage({t:'who'}); stream(); return new Promise(()=>{}); });
+  addEventListener('pagehide',()=>bc.postMessage({t:'bye',tab}));
+  return {subscribe(key,h){
+    mine[key]=h;
+    if(!leading){ announce(); return; }
+    stream();
+    if(key in last) h.msg(last[key]);
+    if(live&&h.open) h.open();
+  }};
+})();
 function post(path,body){
   if(VIEW&&VIEW.post) return VIEW.post(path,body);
   return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
@@ -565,7 +613,8 @@ function read(path){
       parts.push(el('p','Paused: '+(m.paused>1?m.paused+' of your sessions on '+m.name:'your session on '+m.name)+'. '
         +(m.paused>1?'Their turns stay there, and your colleagues\u2019 turns still reach them.':'Its turns stay there, and your colleagues\u2019 turns still reach it.'),'paused'));
     });
-    if(sessions>0||paused>0){
+    // A user removed from the room has nothing to pause, so the page gives no way to.
+    if((sessions>0||paused>0)&&!state.removed){
       const p=el('p',undefined,'commands'); p.id='sharingHint';
       // "By typing" is said only beside a button that pauses or resumes.
       const buttons=CAN_PAUSE&&(state.ownSessions||[]).length>0;
@@ -1081,33 +1130,36 @@ function read(path){
       // so in place of how long their own machines have not answered.
       : '<span><span class="dot '+(p.online||p.through?'live':'down')+'"></span>'
       +esc(p.name)+(p.online?'':p.through?' · reached through other machines':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))+paused(p)
-      +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn)
+      // A colleague who has taken part and whose reachable machines now report no session in the room
+      // left it, or stopped their sessions, which the line says beside their last turn (D-464).
+      +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn)+(p.online&&!p.sessions?' · no session of theirs is in the room now':'')
         // A colleague whose reachable machines report no session in the room has the room on their
         // machine and has not brought Claude in, as the identity page says (D-464).
         :p.online&&!p.sessions?'their machine has the room, and no session of theirs is in it yet':'no turns yet'):'')+'</span>').join(' ');
   }
 
-  // The daemon's own page holds its stream only while the tab is shown, since a browser opens only a
-  // few connections to one address and a request from the tab in front, such as making a link, would
-  // otherwise wait behind the streams of tabs in the background (holdWhileShown).
+  // The daemon's own page shares one stream with its other tabs (hub).
   let es, retry;
+  const live=()=>{document.getElementById('connDot').className='dot live';
+                  document.getElementById('connText').textContent='live';
+                  if(lastState&&!lastState.structure) repaintSharing(lastState);};
+  const got=s=>{draw(s); peers(s.peers);};
+  // A page that reaches its machine through a session says what the machine's state is while the
+  // connection is down, such as that it is asleep, which is normal and needs nothing of the user,
+  // as text or as a node of its own.
+  const down=()=>{document.getElementById('connDot').className='dot down';
+                  document.getElementById('connText').replaceChildren((VIEW&&VIEW.connDown&&VIEW.connDown())||'reconnecting');
+                  if(lastState&&!lastState.structure) repaintSharing(lastState);};
   function connect(){
     clearTimeout(retry);
-    if(es||(!VIEW&&document.hidden)) return;
+    if(es) return;
+    if(hub){ es=true; hub.subscribe('room:'+ROOM,{msg:got,open:live,down}); return; }
     es=VIEW ? VIEW.stream('/stream?room=' + encodeURIComponent(ROOM)) : new EventSource('/stream?room=' + encodeURIComponent(ROOM));
-    es.onopen=()=>{document.getElementById('connDot').className='dot live';
-                   document.getElementById('connText').textContent='live';
-                   if(lastState&&!lastState.structure) repaintSharing(lastState);};
-    es.onmessage=ev=>{const s=JSON.parse(ev.data); draw(s); peers(s.peers);};
-    // A page that reaches its machine through a session says what the machine's state is while the
-    // connection is down, such as that it is asleep, which is normal and needs nothing of the user,
-    // as text or as a node of its own.
-    es.onerror=()=>{document.getElementById('connDot').className='dot down';
-                    document.getElementById('connText').replaceChildren((VIEW&&VIEW.connDown&&VIEW.connDown())||'reconnecting');
-                    if(lastState&&!lastState.structure) repaintSharing(lastState);
-                    es.close(); es=null; retry=setTimeout(connect,1500);};
+    es.onopen=live;
+    es.onmessage=ev=>got(JSON.parse(ev.data));
+    es.onerror=()=>{down(); es.close(); es=null; retry=setTimeout(connect,1500);};
   }
-  if(ROOM){ connect(); holdWhileShown(connect,()=>{ clearTimeout(retry); if(es){ es.close(); es=null; } }); }
+  if(ROOM){ connect(); }
   else {
     // The front page is this page with no room picked: the rooms pane and nothing else.
     document.getElementById('room').textContent='Rooms';
@@ -1314,16 +1366,17 @@ function read(path){
   }
   if(CAN_ACT){ create.hidden=false; createClosed(); }
 
-  // Held only while the tab is shown, as the room's stream is (holdWhileShown).
+  // Shared with the page's other tabs, as the room's stream is (hub).
   let es, retry;
+  const got=list=>{ rooms=list||[]; loaded=true; render(); };
   function connect(){
     clearTimeout(retry);
-    if(es||(!VIEW&&document.hidden)) return;
+    if(es) return;
+    if(hub){ es=true; hub.subscribe('rooms',{msg:got,down:()=>{ if(!loaded) render(); }}); return; }
     es=VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream');
-    es.onmessage=m=>{ rooms=JSON.parse(m.data)||[]; loaded=true; render(); };
+    es.onmessage=m=>got(JSON.parse(m.data));
     es.onerror=()=>{ es.close(); es=null; if(!loaded) render(); retry=setTimeout(connect,1500); };
   }
-  holdWhileShown(connect,()=>{ clearTimeout(retry); if(es){ es.close(); es=null; } });
   document.addEventListener('visibilitychange',render);
   setInterval(render,60000);
   render();

@@ -334,6 +334,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/stream", d.handleStream)
 	mux.HandleFunc("/rooms", d.handleRooms)
 	mux.HandleFunc("/rooms/stream", d.handleRoomsStream)
+	mux.HandleFunc("/streams", d.handleStreams)
 	mux.HandleFunc("/export", d.handleExport)
 	mux.HandleFunc("/image/", d.handleImage)
 	mux.HandleFunc("/names/noticed", guardLocal(d.handleNamesNoticed))

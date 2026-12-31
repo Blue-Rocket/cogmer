@@ -88,12 +88,8 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 		return uiState{}, err
 	}
 	self := d.id.Peer()
-	shownAs := func(u string) string {
-		if u == self {
-			return "you"
-		}
-		return d.members.ShownAs(u)
-	}
+	// One name for each user throughout the room's page (D-471; D-316).
+	shownAs := d.namerIn(cur.RoomID, nil)
 	now := time.Now()
 	judge := d.standingsFor(cur.RoomID)
 	turns, last := map[string]int{}, map[string]time.Time{}
@@ -111,7 +107,7 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 			if terr == nil {
 				at = t.Local().Format("2006-01-02 15:04")
 			}
-			sv.Changes = append(sv.Changes, structureChange{At: at, By: shownAs(e.PeerID), Text: d.structureText(e)})
+			sv.Changes = append(sv.Changes, structureChange{At: at, By: shownAs(e.PeerID), Text: d.structureText(e, shownAs)})
 			continue
 		}
 		turns[e.PeerID]++

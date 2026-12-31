@@ -307,6 +307,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID)), PausedSessions: d.members.PausedInRoom(cur.RoomID)}
 	trust := d.trustIn(cur.RoomID)
 	vouchName, vouchText := d.members.vouchNames(trust)
+	changeName := d.namerIn(cur.RoomID, nil)
 	st.Guests = d.guestView(store, cur.RoomID)
 	st.HeldBack = d.heldBackView(cur.RoomID, trust)
 	st.ChainsBroken = d.brokenView(cur.RoomID, trust)
@@ -423,7 +424,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// never by the name the event carries, which is the user's name when the event was written,
 		// or none while the name was not chosen (D-097, a pairing string carries a chosen name and never a guessed one).
 		if isStructureEventType(e.EventType) {
-			ue.Content = d.structureText(e)
+			ue.Content = d.structureText(e, changeName)
 			ue.NotInSession = false
 			if ue.Mine {
 				ue.Label = "you"
@@ -804,6 +805,87 @@ func (d *Daemon) handleStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-beat.C:
+			fmt.Fprint(w, ": beat\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+// streamed is one message of /streams: what Key names, a room's state for "room:" and its name, or the
+// rooms pane's list for "rooms", and that state.
+type streamed struct {
+	Key  string `json:"key"`
+	Data any    `json:"data"`
+}
+
+// handleStreams pushes, over one stream of server-sent events, each room its query names with room=,
+// as /stream does, and the rooms pane's list when it has rooms=1, as /rooms/stream does, each message
+// saying which it is. The daemon's own pages, in every tab of one browser, share it through one tab,
+// since a browser opens only a few connections to one address, and a stream for each tab, however few
+// of them were shown, would leave a request of the tab in front waiting behind them.
+func (d *Daemon) handleStreams(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	type source struct {
+		key  string
+		room Room
+		snap func(Room) (uiState, error)
+	}
+	var sources []source
+	for _, name := range r.URL.Query()["room"] {
+		if room, ok := d.roomFromPath("/room/" + name); ok {
+			// Somebody opening the room is about to read it, so its addresses are polled at once
+			// (D-305, an address is polled less often while its rooms are quiet).
+			d.roomOpened(room.RoomID)
+			sources = append(sources, source{"room:" + name, room, d.viewSnapshot})
+		} else if room, ok := d.structureRoomFromPath("/structure/" + name); ok {
+			sources = append(sources, source{"room:" + name, room, d.structureSnapshot})
+		}
+	}
+	rooms := r.URL.Query().Get("rooms") == "1"
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	ch := d.subscribe()
+	defer d.unsubscribe(ch)
+	write := func(key string, data any) {
+		if buf, err := json.Marshal(streamed{Key: key, Data: data}); err == nil {
+			fmt.Fprintf(w, "data: %s\n\n", buf)
+		}
+	}
+	sendRooms := func() {
+		if !rooms {
+			return
+		}
+		if list, err := d.roomSummaries(); err == nil {
+			write("rooms", list)
+		}
+	}
+	send := func() {
+		for _, s := range sources {
+			if st, err := s.snap(s.room); err == nil {
+				write(s.key, st)
+			}
+		}
+		sendRooms()
+		flusher.Flush()
+	}
+	send()
+	// A heartbeat keeps intermediaries from closing an idle stream, and carries the rooms pane's list,
+	// whose reachability changes without a room changing, as /rooms/stream does.
+	beat := time.NewTicker(20 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			send()
+		case <-beat.C:
+			sendRooms()
 			fmt.Fprint(w, ": beat\n\n")
 			flusher.Flush()
 		}

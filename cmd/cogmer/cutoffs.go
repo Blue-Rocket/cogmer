@@ -441,21 +441,28 @@ func (d *Daemon) cutoffText(e Event) string {
 	return fmt.Sprintf("marked the turns of the removed machine %s after its turn %d", name, c.Last)
 }
 
-// structureText is what the room view shows for an event of the room's structure.
-func (d *Daemon) structureText(e Event) string {
+// structureText is what the room view shows for an event of the room's structure, with name the name
+// the room shows each user by (Daemon.namerIn).
+func (d *Daemon) structureText(e Event, name func(string) string) string {
 	if e.EventType == EventMachineCutoff {
 		return d.cutoffText(e)
 	}
-	// The reader is "you" in a change to the guest list, as the change's author is when it is the
-	// reader, and never the name derived from their own key, which the reader was never introduced to
-	// (D-094, the name you chose leads in the view).
+	return guestChangeText(e, name)
+}
+
+// namerIn is the name each user of the room roomID is shown by on its page, as roomNamer gives it, with
+// the reader as "you" in a change to the guest list, as the change's author is when it is the reader, and
+// never the name derived from their own key, which the reader was never introduced to (D-094, the name
+// you chose leads in the view).
+func (d *Daemon) namerIn(roomID string, users []string) func(string) string {
 	self := d.id.Peer()
-	return guestChangeText(e, func(u string) string {
+	name := d.members.roomNamer(d.trustIn(roomID), users)
+	return func(u string) string {
 		if u == self {
 			return "you"
 		}
-		return d.members.ShownAs(u)
-	})
+		return name(u)
+	}
 }
 
 // --- the cutoffs a removal notice names ---

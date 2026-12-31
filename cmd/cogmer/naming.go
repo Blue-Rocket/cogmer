@@ -310,6 +310,29 @@ func (m *Membership) shownAs(peers []string) map[string]string {
 	return out
 }
 
+// roomNamer is how one room names each user in it to a person, which every place that names somebody
+// in a room reads, the room's page, its turns, its changes, the room's status, the colleague list and
+// the cards and signing pages of a removal, and which a command that acts on the room reaches them by,
+// so that one person has one name in the room: a guest the user has not named whom the user accepts
+// through a chain by the name the guest before them gave them (D-471, a guest accepted through a chain
+// is shown by the name the guest who verified them gave them), and anybody else as shownAs shows them
+// (D-316, a colleague the user has not named is shown by their claim). users are those the caller will
+// name, whose names are read at once; anybody else is read when named.
+func (m *Membership) roomNamer(t *roomTrust, users []string) func(string) string {
+	vouched, _ := m.vouchNames(t)
+	shown := m.shownAs(users)
+	return func(u string) string {
+		if n := vouched[u]; n != "" && n != "you" && m.Label(u) == "" {
+			return n
+		}
+		if n, ok := shown[u]; ok {
+			return n
+		}
+		shown[u] = m.ShownAs(u)
+		return shown[u]
+	}
+}
+
 // ShownAs is shownAs for one peer.
 func (m *Membership) ShownAs(peer string) string {
 	return m.shownAs([]string{peer})[peer]
@@ -368,7 +391,7 @@ type standInReading struct{ name, end string }
 // standInReadings is every way arg reads as a name followed by at least one fewer than
 // standInChars characters of the end of a key, which endsKey judges: split at its last mark, a character drawn like the mark, or full stop, and
 // split before each run of characters a key is written in that ends arg, with any spaces between
-// the name and the run left out.
+// the name and the run left out, and with any hyphens or underscores just before the run left out too.
 func standInReadings(arg string) []standInReading {
 	var out []standInReading
 	if name, end, ok := splitStandIn(arg); ok && len(end) >= standInChars-1 {
@@ -380,6 +403,11 @@ func standInReadings(arg string) []standInReading {
 			break
 		}
 		if name := strings.TrimRight(arg[:i], " "); name != "" {
+			out = append(out, standInReading{name, end})
+		}
+		// A hyphen or an underscore typed in the mark's place, such as Nora-munY for Nora·munY, is left
+		// out as the mark is.
+		if name := strings.TrimRight(arg[:i], " -_"); name != "" && name != strings.TrimRight(arg[:i], " ") {
 			out = append(out, standInReading{name, end})
 		}
 	}
@@ -397,12 +425,14 @@ func writtenAsKey(s string) bool {
 }
 
 // resolveInRoom is resolvePeer for a command that acts on one room, which also finds a guest of that
-// room this machine does not know, such as one a colleague let in, by the name the room's page and
-// the room's status show them by: their claim, or their claim followed by the end of their key, typed
-// with the mark, a full stop, a space or nothing between (D-316, a colleague the user has not named is
-// shown by their claim, with the end of their key only where it tells two colleagues apart). Such a
-// guest is looked for only when no colleague the user knows is found, and a form that fits more than
-// one of them names nobody.
+// room the user has not named, such as one a colleague let in whom this machine does not know, by every
+// name the room shows them by or a person may read them by: the name roomNamer gives them, which for a
+// guest accepted through a chain is the name the guest before them gave them (D-471, a guest accepted
+// through a chain is shown by the name the guest who verified them gave them), their claim (D-316, a
+// colleague the user has not named is shown by their claim, with the end of their key only where it
+// tells two colleagues apart), or either followed by the end of their key, typed with the mark, a full
+// stop, a hyphen, a space or nothing between. Such a guest is looked for only when no colleague the user
+// knows is found, and a form that fits more than one of them names nobody.
 func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
 	pid, err := resolvePeer(m, arg)
 	var none *noPeerCalledError
@@ -413,34 +443,44 @@ func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
 	if gerr != nil {
 		return "", err
 	}
-	var unknown []string
+	var unnamed []string
 	for _, g := range guests {
-		if g != self && !m.Knows(g) {
-			unknown = append(unknown, g)
+		if g != self && (!m.Knows(g) || m.Label(g) == "") {
+			unnamed = append(unnamed, g)
 		}
 	}
-	if len(unknown) == 0 {
+	if len(unnamed) == 0 {
 		return "", err
 	}
-	t := nameTable{called: map[string]string{}, shown: map[string]string{}, alone: map[string]bool{}}
-	claims := reportedNames(unknown)
-	for p, shown := range m.shownAs(unknown) {
-		c := claims[p]
-		if c == "" || sameName(c, PeerName(p)) {
-			continue
+	name := m.roomNamer(m.RoomTrust(roomID, self), unnamed)
+	claims := reportedNames(unnamed)
+	// shownTable holds the name the room shows each such guest by, and claimTable and vouchTable the
+	// claim and the name a vouch gave them, which a name followed by the end of a key is read against.
+	shownTable := nameTable{called: map[string]string{}, shown: map[string]string{}, alone: map[string]bool{}}
+	claimTable := nameTable{called: map[string]string{}, shown: map[string]string{}, alone: map[string]bool{}}
+	vouchTable := nameTable{called: map[string]string{}, shown: map[string]string{}, alone: map[string]bool{}}
+	for _, p := range unnamed {
+		shown := name(p)
+		shownTable.shown[p] = shown
+		if base, _, ok := strings.Cut(shown, standInMark); ok && base != "" {
+			vouchTable.called[p], vouchTable.shown[p] = base, shown
 		}
-		t.called[p], t.shown[p] = c, shown
-		if shown == c {
-			t.alone[p] = true
+		if c := claims[p]; c != "" && !sameName(c, PeerName(p)) {
+			claimTable.called[p], claimTable.shown[p] = c, c
+			if m.shownAs([]string{p})[p] == c {
+				claimTable.alone[p] = true
+			}
 		}
 	}
-	if k, ok := t.shownAlone(arg); ok {
+	if k, ok := shownTable.shownAlone(arg); ok {
 		return k, nil
 	}
-	matches := t.resolveStandIn(arg)
-	for _, k := range t.resolveAlone(arg) {
-		if !slices.Contains(matches, k) {
-			matches = append(matches, k)
+	var matches []string
+	for _, found := range [][]string{claimTable.resolveStandIn(arg), vouchTable.resolveStandIn(arg), claimTable.resolveAlone(arg)} {
+		for _, k := range found {
+			if !slices.Contains(matches, k) {
+				matches = append(matches, k)
+			}
 		}
 	}
 	switch len(matches) {
@@ -452,7 +492,7 @@ func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s names %d different keys, so it names nobody. Say which:", quotedName(arg), len(matches))
 	for _, k := range matches {
-		fmt.Fprintf(&b, "\n  %s, %s", quotedName(t.shown[k]), k)
+		fmt.Fprintf(&b, "\n  %s, %s", quotedName(shownTable.shown[k]), k)
 	}
 	return "", errors.New(b.String())
 }
@@ -827,7 +867,7 @@ func (d *Daemon) nameFromPage(peer, name string) (string, error) {
 		log.Printf("names: the name of %s was not written to your lists: %v", peer, err)
 	}
 	d.notify()
-	return "You call " + PeerName(peer) + " " + quotedName(name) + " now, on every machine of yours.", nil
+	return "You call " + PeerName(peer) + " " + pageQuoted(name) + " now, on every machine of yours.", nil
 }
 
 func (d *Daemon) handleNamesLater(w http.ResponseWriter, r *http.Request) {

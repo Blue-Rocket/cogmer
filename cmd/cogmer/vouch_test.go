@@ -43,16 +43,33 @@ type chainRoom struct {
 
 func newChainRoom(t *testing.T) *chainRoom {
 	t.Helper()
+	return newChainRoomNamed(t, chainNames{Machines: [4]string{"tara-laptop", "ben-desktop", "cleo-laptop", "dev-desktop"},
+		BenCallsTara: "Tara", TaraCallsBen: "Ben", TaraCallsCleo: "Cleo", CleoCallsTara: "Tara", CleoCallsDev: "Dev", DevCallsCleo: "Cleo"})
+}
+
+// chainNames are the names in a chainRoom: each machine's, which is the name its user gives
+// themselves on their turns, in the order Tara, Ben, Cleo, Dev, and the names each two users who
+// verified each other gave each other.
+type chainNames struct {
+	Machines                     [4]string
+	BenCallsTara, TaraCallsBen   string
+	TaraCallsCleo, CleoCallsTara string
+	CleoCallsDev, DevCallsCleo   string
+}
+
+// newChainRoomNamed is newChainRoom with the names n.
+func newChainRoomNamed(t *testing.T, n chainNames) *chainRoom {
+	t.Helper()
 	c := &chainRoom{taraU: newTestUser(t), benU: newTestUser(t), cleoU: newTestUser(t), devU: newTestUser(t)}
 	var rooms []Room
-	c.tara, rooms = newFounder(t, c.taraU.machine(t, "tara-laptop"), c.taraU, 1)
+	c.tara, rooms = newFounder(t, c.taraU.machine(t, n.Machines[0]), c.taraU, 1)
 	c.room = rooms[0]
-	c.ben = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.benU.machine(t, "ben-desktop"))
-	c.cleo = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.cleoU.machine(t, "cleo-laptop"))
-	c.dev = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.devU.machine(t, "dev-desktop"))
-	linkVerify(t, c.tara, "Ben", c.ben, "Tara")
-	linkVerify(t, c.tara, "Cleo", c.cleo, "Tara")
-	linkVerify(t, c.cleo, "Dev", c.dev, "Cleo")
+	c.ben = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.benU.machine(t, n.Machines[1]))
+	c.cleo = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.cleoU.machine(t, n.Machines[2]))
+	c.dev = newUserPeer(t, c.room.RoomID, c.room.RoomName, c.devU.machine(t, n.Machines[3]))
+	linkVerify(t, c.tara, n.TaraCallsBen, c.ben, n.BenCallsTara)
+	linkVerify(t, c.tara, n.TaraCallsCleo, c.cleo, n.CleoCallsTara)
+	linkVerify(t, c.cleo, n.CleoCallsDev, c.dev, n.DevCallsCleo)
 	for _, u := range []string{c.benU.id, c.cleoU.id} {
 		if err := c.tara.d.InviteUser(c.room.RoomID, u); err != nil {
 			t.Fatal(err)

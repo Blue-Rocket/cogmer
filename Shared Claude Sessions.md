@@ -767,7 +767,11 @@ A guest the user did not verify, whose turns arrive because colleagues the user 
 them (section 25), is shown by the name the colleague next to them gave them, with how they came
 in, such as "Ben, let in by Tara" or "Tara, who let in Cleo", naming that colleague as the user
 knows them, and is not marked unverified, so that the user knows who the person is and through
-whom, and a marker is never shown on turns that a check did pass.
+whom, and a marker is never shown on turns that a check did pass. Every place that names the guest
+uses that name, so that one person has one name in a room: their turns, the line saying who let
+them in, the list of who is in the room, the room's status, the colleague list and a question about
+removing them. Where the name looks like any other name the user could read for somebody, the
+user's own name included, the guest is shown with the end of their key.
 
 ## Three names, and what each is for
 
@@ -848,16 +852,19 @@ more than one key, and refuses a name the user gave more than one key, listing e
 the end of its key.
 
 A keyboard holds no mark, so a name followed by the end of a key may be typed with a full stop,
-a space or nothing in the mark's place, and without a hyphen or an underscore that begins the end
-of the key, so that every name a page shows can be typed from an ordinary keyboard.
+a hyphen, a space or nothing in the mark's place, and without a hyphen or an underscore that begins
+the end of the key, so that every name a page shows can be typed from an ordinary keyboard.
 
-A command that acts on a room, such as removing a colleague from it, also finds a guest of the
-room whom the user's machine does not know, such as one a colleague let in, by the name the
-room's page shows them by, so that the user can remove anyone the page names without opening the page.
+A command run in a session that is in a room, such as removing a colleague from it, also finds a
+guest of the room the user has not named, such as one a colleague let in whom the user's machine
+does not know, by the name the room's page shows them by, by the name they claim, or by either
+followed by the end of their key, and carries the act to the user's passkey as it does for a
+colleague the user knows, so that the user can remove anyone the page names without opening the page.
 
 The colleague list names, after the colleagues the user knows, every guest of the user's rooms
-whom the machine does not know, with the name the room's page shows them by and their key, so
-that the list holds everyone the user sees in a room.
+whom the machine does not know, with the name the room's page shows them by, the name they claim
+where it differs, and their key, so that the list holds everyone the user sees in a room, by the
+same name.
 
 The mark between a name and the end of a key is kept for that use: a name the user types
 that ends in it followed by characters a key is written in is refused, so that no name copies
@@ -2735,6 +2742,9 @@ what their colleagues are told of them.
 The room's status says whether the session it is asked in is sharing its turns or is paused, so
 that a user can check before doing something private.
 
+The room's page of a user removed from the room offers no way to pause or resume their sessions in
+it, by button or by naming the commands, since nothing of theirs reaches the room to keep back.
+
 The reply of creating or joining a room says first how to pause and resume, and then how to leave,
 and the reply of leaving says how to rejoin and pause instead, because a user who wants to keep a
 session's turns to themselves usually still wants to read their colleagues', and asks their
@@ -3365,9 +3375,11 @@ The view:
   whether that peer is verified, leaving out each turn whose text has not reached this machine and
   saying how many it left out;
 - recovers missed events by itself;
-- holds no connection to the machine open from a tab in the background, and catches up when the tab
-  is shown again, so that any number of the machine's pages open at once never leave the one in
-  front waiting for an answer.
+- shares one connection to the machine among all of the machine's pages open in one browser, shown
+  or not, so that any number of them open at once never leave the one in front waiting for an
+  answer;
+- says beside a colleague who has taken part, when their machine answers and reports no session of
+  theirs in the room any more, as when they left it, that no session of theirs is in the room now.
 
 ## Thanking a colleague
 

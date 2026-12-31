@@ -460,7 +460,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now()),
 			Disclosure: d.disclosureOf(u), Joined: joined[u], TookPart: tookPart[u]}
 		if !v.Self {
-			v.Known = d.knownAs(u)
+			v.Known = d.knownOnPage(roomID, u)
 		}
 		if claim := claims[u].HostedBy; claim != "" && v.Joined && !confirmsHost(v.HostedBy, claim) {
 			v.Unconfirmed = claim
