@@ -43,7 +43,10 @@ func releasePlugins(t *testing.T, n int) (tags []string, dirs map[string]string)
 		t.Skip("this is not a git checkout")
 	}
 	for _, tag := range strings.Fields(string(out)) {
-		if len(tags) == n {
+		// A program that names the oldest plugin it serves serves none older (D-504, a program or a
+		// domain names the oldest plugin it serves, and a session whose plugin is older says so when it
+		// starts), and the tags come newest first.
+		if len(tags) == n || pluginOlderThan(strings.TrimPrefix(tag, "v"), oldestPluginServed) {
 			break
 		}
 		tags = append(tags, tag)

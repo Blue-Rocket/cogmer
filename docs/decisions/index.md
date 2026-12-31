@@ -543,6 +543,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-432 Every way in to cogmer on a computer names the room command first
 - D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
 - D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
+- D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
 
 ## view
 
@@ -755,6 +756,7 @@ Installing, versions and releasing.
 - D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
 - D-456 A user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex
 - D-468 Each domain publishes the distribution its users install from beside the newest release's version
+- D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
 
 ## storage
 
@@ -846,6 +848,7 @@ Hosts other than Claude Code.
 - D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
 - D-477 The model may run any cogmer command, and cogmer decides whether each act happens
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
 
 ## trust
 

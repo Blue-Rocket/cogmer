@@ -1019,10 +1019,15 @@ async function checkRelease() {
   } catch {
     return;
   }
-  if (!st || !st.outdated) return;
-  outdated.textContent = 'This cloud session runs cogmer ' + st.version + ', and the newest release is ' + st.newest +
-    '. Your Claude account\u2019s copy of the plugin has not updated: on claude.ai, under Settings, Customize, Plugins, open ' +
-    'Manage marketplaces and choose Check for updates on cogmer\u2019s marketplace. A session started after that runs ' + st.newest + '.';
+  if (!st || !(st.outdated || st.tooOld)) return;
+  // A session older than the oldest plugin its domain serves shares nothing until it updates, and the line
+  // says so (D-504).
+  const lead = st.tooOld
+    ? 'This cloud session runs cogmer ' + st.version + ', which is too old to share anything until it updates.'
+    : 'This cloud session runs cogmer ' + st.version + ', and the newest release is ' + st.newest + '.';
+  outdated.textContent = lead +
+    ' Your Claude account\u2019s copy of the plugin has not updated: on claude.ai, under Settings, Customize, Plugins, open ' +
+    'Manage marketplaces and choose Check for updates on cogmer\u2019s marketplace. A session started after that runs ' + (st.newest || 'the newest release') + '.';
   outdated.hidden = false;
 }
 

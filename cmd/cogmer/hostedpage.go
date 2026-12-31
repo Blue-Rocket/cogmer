@@ -693,6 +693,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/room/guests", sessionAction(d.handleGuestChange))
 	mux.HandleFunc("/room/ack", sessionAction(d.handleRoomAck))
 	mux.HandleFunc("/room/revoke", sessionAction(d.handleRoomRevoke))
+	mux.HandleFunc("/room/invite", sessionAction(d.handleRoomInvite))
 	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))

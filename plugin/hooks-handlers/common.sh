@@ -235,6 +235,35 @@ start_daemon_if_needed() {
   return 0
 }
 
+# version_older succeeds when the dotted numbers $1 are an older version than the dotted numbers $2,
+# and fails for anything else, an empty or malformed version included.
+version_older() {
+  local a="$1" b="$2" x y
+  case "$a" in ''|*[!0-9.]*) return 1 ;; esac
+  case "$b" in ''|*[!0-9.]*) return 1 ;; esac
+  while [ -n "$a" ] || [ -n "$b" ]; do
+    x="${a%%.*}" y="${b%%.*}"
+    if [ "$a" = "$x" ]; then a=""; else a="${a#*.}"; fi
+    if [ "$b" = "$y" ]; then b=""; else b="${b#*.}"; fi
+    x=$((10#${x:-0})) y=$((10#${y:-0}))
+    [ "$x" -lt "$y" ] && return 0
+    [ "$x" -gt "$y" ] && return 1
+  done
+  return 1
+}
+
+# plugin_too_old succeeds when the state directory's plugin-minimum, which the daemon keeps as the
+# oldest plugin its program or its domain serves, names a version newer than this plugin's own (D-504,
+# a program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
+# when it starts). With no such file, as whenever every plugin is served, it reads one missing file.
+plugin_too_old() {
+  local min have
+  min="$(head -1 "${COGMER_HOME:-$HOME/.cogmer}/plugin-minimum" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$min" ] || return 1
+  have="$(tr -d '[:space:]' < "$(dirname "${BASH_SOURCE[0]}")/../VERSION" 2>/dev/null)"
+  version_older "$have" "$min"
+}
+
 # bounded_line runs a program and prints the first line it wrote when it ends within a second
 # with success, and otherwise prints nothing. A program still running after the second is ended,
 # and bounded_line then fails, so that a caller runs nothing more that could wait. A hook's requests

@@ -144,6 +144,9 @@ type pluginCopy struct {
 	Host    string      `json:"host"`
 	Version string      `json:"version"`
 	Step    *updateStep `json:"step,omitempty"`
+	// TooOld says that the copy is older than the oldest plugin the program or the domain serves, so
+	// that it shares nothing until it updates (D-504).
+	TooOld bool `json:"tooOld,omitempty"`
 }
 
 // outdatedCopies is each host's copy of the plugin that a command last recorded and that is older

@@ -72,10 +72,17 @@ func takeInstallNotice() string {
 // runNotice is `cogmer notice`, which the session-start hook runs when the installer left its
 // mark: it prints the line, once. `cogmer notice --restored`, which the hook runs when `cogmer
 // rekey` left its mark, prints the line for a restored machine that waits for its user's passkey,
-// at every Claude Code session until the passkey signs. The hook shows the line to the person
+// at every Claude Code session until the passkey signs. `cogmer notice --plugin`, which the hook runs
+// when its plugin is older than the oldest plugin served, prints the line that says so (D-504). The hook shows the line to the person
 // alone, waits a second at most for it, and leaves the state directory's migration to the daemon
 // and the commands, as a hook does (guardStateDirectory).
 func runNotice(args []string) {
+	if len(args) == 1 && args[0] == "--plugin" {
+		if line := pluginTooOldNotice(); line != "" {
+			fmt.Println(line)
+		}
+		return
+	}
 	if len(args) == 1 && args[0] == "--restored" {
 		if line := restoredNotice(); line != "" {
 			fmt.Println(line)
