@@ -857,7 +857,8 @@ The mark between a name and the end of a key is kept for that use: a name the us
 that ends in it followed by characters a key is written in is refused, so that no name copies
 how another colleague is shown. Where the mark is typed as a full stop, a space or nothing and the result
 also reads as a name the user gave or a claim shown as it is, the command names nobody until the
-user types the mark as shown or gives the key.
+user types the mark as shown or gives the key. A name typed as a page shows one colleague always
+reaches that colleague, so that every name shown can be typed.
 
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification never rests on it, and the derived name is shown beside every colleague not

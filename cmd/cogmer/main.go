@@ -1069,6 +1069,12 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	// The names this machine shows its colleagues by, which the view shows too, so that a
 	// command finds whom the user sees (D-316).
 	names := m.names()
+	// A name typed as the view shows one colleague, compared as the view compares names, reaches that
+	// colleague before any reading of it as a name with the end of a key, so that every name shown can
+	// be typed (D-316).
+	if k, ok := names.shownAlone(arg); ok {
+		return k, nil
+	}
 	var matches []string
 	for _, p := range known {
 		if p.Name != "" && sameName(p.Name, arg) {

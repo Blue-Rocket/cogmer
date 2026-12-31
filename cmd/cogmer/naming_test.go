@@ -586,8 +586,8 @@ func TestDismissingAClashMarksOnlyTheKeysShown(t *testing.T) {
 
 // A name holding the mark that separates a name from the end of a key is refused, so no
 // name copies how another colleague is shown; a name with a full stop that reads also as
-// a name with the end of another key names nobody (D-316).
-func TestTheMarkIsReservedAndAFullStopNeverReadsTwoWays(t *testing.T) {
+// a name with the end of another key reaches the colleague the view shows by it (D-316).
+func TestTheMarkIsReservedAndANameWithAFullStopReachesTheColleagueShownByIt(t *testing.T) {
 	m := testMembership(t)
 	other, p := testUserID(t), testUserID(t)
 	chooseName(t, other, "Sam", 1)
@@ -602,8 +602,8 @@ func TestTheMarkIsReservedAndAFullStopNeverReadsTwoWays(t *testing.T) {
 	if err := m.Allow(p, dotted); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolvePeer(m, dotted); err == nil || !strings.Contains(err.Error(), "reads as a name you gave and as a name with the end of a key") {
-		t.Errorf("a form that reads two ways resolved: %v", err)
+	if got, err := resolvePeer(m, dotted); err != nil || got != p {
+		t.Errorf("a name given with a full stop, typed as shown, reached %q (%v)", got, err)
 	}
 	if got, err := resolvePeer(m, m.Called(other)); err != nil || got != other {
 		t.Errorf("the mark typed as shown resolved to %q (%v)", got, err)

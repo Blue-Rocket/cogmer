@@ -172,3 +172,26 @@ func TestAColleagueClaimingTheUsersOwnNameIsToldApartFromTheUser(t *testing.T) {
 		t.Errorf("a guest claiming the user's own name is shown as %q", shown[stranger])
 	}
 }
+
+// A name typed exactly as the view shows one colleague reaches that colleague, even where it also
+// reads as another colleague's name followed by the end of their key, so that every name a page
+// shows can be typed (D-316, a colleague the user has not named is shown by their claim).
+func TestANameTypedAsShownReachesThatColleagueBeforeAnyKeyEnding(t *testing.T) {
+	m := testMembership(t)
+	sam := testUserID(t)
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	claimant := testUserID(t)
+	claim := "Sam " + keyEnd(sam, 4)
+	recordClaiming(t, m, claimant, claim, 1)
+	if got := m.Called(claimant); got != claim {
+		t.Fatalf("the claimant is shown as %q, want %q", got, claim)
+	}
+	if got, err := resolvePeer(m, claim); err != nil || got != claimant {
+		t.Errorf("%q, typed as shown, reached %q (%v)", claim, got, err)
+	}
+	if got, err := resolvePeer(m, "Sam"+standInMark+keyEnd(sam, 4)); err != nil || got != sam {
+		t.Errorf("the named colleague's name with the mark reached %q (%v)", got, err)
+	}
+}

@@ -434,6 +434,9 @@ func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
 			t.alone[p] = true
 		}
 	}
+	if k, ok := t.shownAlone(arg); ok {
+		return k, nil
+	}
 	matches := t.resolveStandIn(arg)
 	for _, k := range t.resolveAlone(arg) {
 		if !slices.Contains(matches, k) {
@@ -452,6 +455,22 @@ func resolveInRoom(m *Membership, roomID, self, arg string) (string, error) {
 		fmt.Fprintf(&b, "\n  %s, %s", quotedName(t.shown[k]), k)
 	}
 	return "", errors.New(b.String())
+}
+
+// shownAlone is the one colleague the view shows by arg, compared as nameKey writes names, or false
+// when it shows nobody or more than one so. A name derived from a key reaches nobody, since it is a
+// fingerprint that nobody types (D-317).
+func (t nameTable) shownAlone(arg string) (string, bool) {
+	found := ""
+	for peer, shown := range t.shown {
+		if shown != PeerName(peer) && sameName(shown, arg) {
+			if found != "" {
+				return "", false
+			}
+			found = peer
+		}
+	}
+	return found, found != ""
 }
 
 // resolveAlone finds the colleagues the user has not named who are shown by their claim alone
