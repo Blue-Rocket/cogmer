@@ -198,3 +198,28 @@ func TestInvitingAKnownColleagueShowsTheLine(t *testing.T) {
 		t.Errorf("a colleague on a computer they control shows %q, want %q", got, hostSelf)
 	}
 }
+
+// The page that makes a new user's identity with an invitation carried in shows, before its tap, the
+// line the machine verified from the invitation's records, and "Host unknown" for an invitation whose
+// record was altered (D-469, an invitation link says when the inviting user's machine is hosted, and the
+// colleague is told before accepting).
+func TestTheIdentityPageShowsTheLineOfACarriedInvitation(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustParseLink(t, invitation)
+	c := *p.Runs.Custody
+	c.Where = CustodyHosted
+	p.Runs = &linkRuns{Custody: &c}
+	_, domain, _ := splitUserID(a.d.id.User)
+	for _, l := range []struct{ link, want string }{{invitation, hostSelf}, {linkURL(domain, p), hostUnknown}} {
+		if err := b.d.savePendingCommand(pendingCommand{Intent: taskIntent{Op: "join", Session: "s1", Host: "claude", Args: []string{l.link}}, Asked: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if v := b.d.pendingView(); v == nil || v.Host != l.want {
+			t.Errorf("the identity page's kept invitation shows %+v, want the line %q", v, l.want)
+		}
+	}
+}

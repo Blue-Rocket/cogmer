@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -679,8 +680,8 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 				t.Fatal(err)
 			}
 			reply := mustParseLink(t, res.Reply)
-			if reply.HostedBy != "" || reply.Runs == nil || reply.Runs.Custody == nil || reply.Runs.Custody.Machine != b.d.id.PeerID {
-				t.Fatalf("the reply carries %+v and the host %q, want its machine's custody record and no host", reply.Runs, reply.HostedBy)
+			if reply.Runs == nil || reply.Runs.Custody == nil || reply.Runs.Custody.Machine != b.d.id.PeerID {
+				t.Fatalf("the reply carries %+v, want its machine's custody record", reply.Runs)
 			}
 			a.use(t)
 			want := map[bool]string{true: "Hosted by " + domain, false: "Self-hosted"}[hosted]
@@ -767,37 +768,49 @@ func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	}
 }
 
-// An invitation a hosted machine makes, or one made by a user whose default machine is hosted, names
-// the inviting user's own domain as the host, and one a computer makes names none, so that the
-// colleague is told before accepting it (D-469, an invitation link says when the inviting user's
-// machine is hosted, and the colleague is told before accepting).
-func TestAHostedMachinesInvitationSaysSo(t *testing.T) {
+// An invitation carries its machine's custody record, and the colleague is shown before accepting
+// "Hosted by" the inviting user's domain for a machine their passkey says is hosted and "Self-hosted" for
+// one on a computer they control, and "Host unknown" for an invitation whose record was altered (D-469,
+// an invitation link says when the inviting user's machine is hosted, and the colleague is told before
+// accepting; D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+func TestAnInvitationCarriesWhereItsMachineRunsAndTheColleagueIsShownTheLine(t *testing.T) {
 	for _, hosted := range []bool{false, true} {
 		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
-			a, _, pa, _, room := linkPair(t)
+			a, b, pa, _, room := linkPair(t)
 			_, domain, _ := splitUserID(a.d.id.User)
 			if hosted {
 				c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
 				a.d.id.Chain.Custody = &c
 			}
-			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+			now := time.Now()
+			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := mustParseLink(t, invitation).HostedBy, map[bool]string{true: domain}[hosted]; got != want {
-				t.Errorf("the invitation names %q as its sender's host, want %q", got, want)
+			p := mustParseLink(t, invitation)
+			if p.Runs == nil || p.Runs.Custody == nil || p.Runs.Custody.Machine != a.d.id.PeerID {
+				t.Fatalf("the invitation carries %+v, want its machine's custody record", p.Runs)
+			}
+			b.use(t)
+			want := map[bool]string{true: "Hosted by " + domain, false: "Self-hosted"}[hosted]
+			if got := b.d.previewLink(p, now).Host; got != want {
+				t.Errorf("opening the invitation shows %q, want %q", got, want)
+			}
+			altered := p
+			c := *p.Runs.Custody
+			c.Where = map[bool]string{true: CustodyControlled, false: CustodyHosted}[hosted]
+			altered.Runs = &linkRuns{Custody: &c}
+			if got := b.d.previewLink(altered, now).Host; got != hostUnknown {
+				t.Errorf("opening an invitation whose record was altered shows %q, want %q", got, hostUnknown)
 			}
 		})
 	}
 }
 
-// An invitation that names a host other than its sender's own domain, and a reply that names any host,
-// is no link cogmer reads, so that an invitation can say nothing about a machine's host but the one
-// thing an honest hosted machine says (D-469, an invitation link says when the inviting user's machine
-// is hosted, and the colleague is told before accepting), and a reply says it only by records its
-// receiver verifies (D-506, a colleague is shown where a newcomer's machine runs before admitting
-// them).
-func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
+// A link that names a host of its own is no link cogmer reads, so that a link says where its sender's
+// machine runs only by records its receiver verifies (D-506, a colleague is shown where a newcomer's
+// machine runs before admitting them).
+func TestALinkNamingAHostOfItsOwnIsRefused(t *testing.T) {
 	a, b, _, _, room := linkPair(t)
 	now := time.Now()
 	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
@@ -810,24 +823,12 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 	}
 	_, domain, _ := splitUserID(b.d.id.User)
 	_, inviterDomain, _ := splitUserID(a.d.id.User)
-	for _, c := range []struct {
-		link, host string
-		ok         bool
-	}{
-		{res.Reply, "", true},
-		{res.Reply, domain, false},
-		{res.Reply, "evil.example", false},
-		{res.Reply, domain + "<script>", false},
-		{res.Reply, strings.Repeat("a", 300), false},
-		{invitation, inviterDomain, true},
-		{invitation, "evil.example", false},
-		{invitation, inviterDomain + "<script>", false},
-	} {
-		p := mustParseLink(t, c.link)
-		p.HostedBy = c.host
-		_, _, err := parseLink(linkURL(domain, p))
-		if (err == nil) != c.ok {
-			t.Errorf("a %s link naming the host %.40q read with %v, want accepted=%v", p.Kind, c.host, err, c.ok)
+	for _, c := range []struct{ link, host string }{{res.Reply, domain}, {res.Reply, "evil.example"}, {invitation, inviterDomain}, {invitation, "evil.example"}} {
+		raw, _ := json.Marshal(mustParseLink(t, c.link))
+		named := strings.Replace(string(raw), "{", `{"h":`+strconv.Quote(c.host)+`,`, 1)
+		kind := map[bool]string{true: "r", false: "i"}[c.link == res.Reply]
+		if _, _, err := parseLink(signBase(domain) + "/" + kind + "#" + base64.RawURLEncoding.EncodeToString([]byte(named))); err == nil {
+			t.Errorf("a %s link naming the host %q was read", kind, c.host)
 		}
 	}
 	// A key spelled in another case, which Go's decoder would match and the link's page would not, is

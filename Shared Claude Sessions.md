@@ -3808,18 +3808,13 @@ tells them, and that a new invitation, made on the room's page, which the page n
 reply's page does, is how to add the colleague after all, so that neither user is left with a question
 they cannot answer or without a next step.
 
-An invitation made on a hosted machine, or by a user whose default machine is hosted and so keeps the
-room's turns, says so, naming the inviting user's own domain as the host, and the invitation's page
-says before anything can accept it that the inviting user's machine is hosted by that domain, that the
-room's newest turns, the colleague's included, are kept on a server that domain's operator runs, which
-the operator can read, and that closing the page records nothing, so that a colleague learns where their turns will be kept before
-they join a room with a hosted user, as the hosted sign-up promises its users. The page that makes a
-new user's identity with such an invitation carried in says the same before its tap.
-
-An invitation that names a host other than its sender's own domain is refused, since only the
-operator of a user's own domain hosts their machines, and so is a reply that names any host, since a
-reply says where its sender's machine runs only by the records its receiver verifies, so that a link
-cannot name a host it could only mislead with.
+Before the tap that accepts an invitation, on the invitation's page and on the page that makes a new
+user's identity with the invitation carried in, the colleague is shown the same one line of where the
+inviting user's machine runs, worked out from the same records, which an invitation carries as a reply
+does, and which the invitation's page verifies itself when the colleague has no machine yet, so that a
+colleague learns where their turns will be kept before they join a room with a hosted user, as the
+hosted sign-up promises its users. A link that names a host of its own is refused, so that a link says
+where its sender's machine runs only by records its receiver verifies.
 
 Once a machine of the colleague's has joined the room, the room's page says plainly, outside the
 closed list of who is in the room, when the colleague's reply showed their machine hosted on their

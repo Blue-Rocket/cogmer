@@ -96,14 +96,13 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 		t.Errorf("the invitation's page says %q of what cogmer is", what)
 	}
 	_, inviterDomain, _ := splitUserID(a.d.id.User)
-	_, _, inviterName := parsePairing(mustParseLink(t, invitation).Peer)
-	inviterMeaning := "That means the newest turns of " + room.RoomName + ", yours included, are kept on a server the operator of " + inviterDomain + " runs, and that operator can read them."
-	for _, line := range []string{firstNonEmpty(inviterName, "The colleague who invited you") + "'s machine is hosted by " + inviterDomain + ".", inviterMeaning} {
-		above, _ := eval[bool](colleague, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent.replace("\u2019", "'") === `+jsString(line)+`);
-			return !!n && !!(n.compareDocumentPosition(document.getElementById("confirm")) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
-		if above != hosted {
-			t.Errorf("the invitation's page says %q above the passkey's button: %v, want %v", line, above, hosted)
-		}
+	// Where the inviting user's machine runs is the first line above the passkey's button, which the page
+	// verified from the invitation's records itself (D-469, an invitation link says when the inviting
+	// user's machine is hosted, and the colleague is told before accepting).
+	inviterLine := map[bool]string{true: "Hosted by " + inviterDomain, false: "Self-hosted"}[hosted]
+	if shown, _ := eval[string](colleague, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
+		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != inviterLine {
+		t.Errorf("the invitation's page shows %q first above the passkey's button, want %q", shown, inviterLine)
 	}
 	// The invitation is a question whose safe answer is the easy one: a large, focused No before a small
 	// passkey button, under the cogmer header the other signing pages carry.

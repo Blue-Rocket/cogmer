@@ -591,13 +591,13 @@ function pendingDone(kind, deadline){
     setTimeout(async () => { try { state = await post('/identity/state'); } catch(e){} pendingDone(kind, deadline); }, 1500);
   }
 }
-// hostedCard is what the page says, before the tap that accepts an invitation, when the invitation says
-// the inviting user's machine is hosted, in the words the invitation's own page gives (D-469, an
-// invitation link says when the inviting user's machine is hosted, and the colleague is told before
-// accepting).
+// hostedCard is the one line the page shows, before the tap that accepts an invitation, of where the
+// inviting user's machine runs, which this machine worked out from the records the invitation carries
+// (D-469, an invitation link says when the inviting user's machine is hosted, and the colleague is told
+// before accepting; D-506, a colleague is shown where a newcomer's machine runs before admitting them).
 function hostedCard(p){
-  if(!p.hostedBy) return '';
-  return `<p id="hostedBy" style="margin:8px 0 0">${esc(p.from)}'s machine is hosted by ${esc(p.hostedBy)}. That means the newest turns of ${esc(p.room)}, yours included, are kept on a server the operator of ${esc(p.hostedBy)} runs, and that operator can read them. If you would rather not join, close this page: nothing is recorded unless you go on.</p>`;
+  if(!p.host) return '';
+  return `<p id="host" class="host" style="margin:8px 0 0">${esc(p.host)}</p>`;
 }
 function pendingCard(){
   const p = state && state.pending;

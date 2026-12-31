@@ -1,8 +1,9 @@
 # How the line about where a newcomer's machine runs is worked out
 
 Before a user's passkey admits somebody to a room, the page shows one line about where that
-person's machine runs. This walks through what each line rests on, and why the two kinds of
-line deserve different amounts of trust.
+person's machine runs. Before somebody accepts an invitation, the invitation's page shows the
+same line about the inviting user's machine. This walks through what each line rests on, and
+why the two kinds of line deserve different amounts of trust.
 
 Written 2026-12-31 against the code on the branch that added the line.
 
@@ -22,7 +23,7 @@ certificate naming the operator's domain and key, for a period. The operator's k
 signs a certificate for each machine it holds, naming the user, the machine's key and the
 machine's public name under the operator's domain.
 
-When a reply carries both certificates, the inviting user's machine checks that the root
+When a reply or an invitation carries both certificates, the inviting user's machine checks that the root
 signed the first, that the operator's key signed the second, that both name the same domain,
 that the newcomer is a user of that domain, that the operator's period has started and not
 ended, and that cogmer has not revoked the operator's key. Only then does the page say
@@ -78,9 +79,20 @@ certificate for any of their machines first, then their custody records.
 
 ## Where the line appears
 
-The reply's page, before the passkey's button. The card on the user's own page and the signing
+The reply's page and the invitation's page, before the passkey's button. The identity page
+that accepts an invitation a newcomer carried in. The card on the user's own page and the signing
 page, when the user invites a colleague they already know. The output of the command a session
 runs with a reply link, and what a session is told once a known colleague is added.
 
 The page never explains any of this. It states where the machine runs, and this document is
 where the difference between the two kinds of line is written down.
+
+## Invitations carry the same records
+
+An invitation carries the inviting user's custody record, and their operator's certificates
+when they have them, in the same form as a reply. Somebody new to cogmer opens the invitation
+with no machine of their own, so the invitation's page checks the records itself, in the
+browser: the passkey's signature on the custody record, the machine's signature, and the two
+certificates. It cannot check whether cogmer revoked an operator, because that list lives with
+machines. Once the newcomer has a machine, the machine checks the records again, revocation
+included, before it shows the line.

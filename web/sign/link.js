@@ -10,7 +10,8 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, hostLine, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
+import { runsLine } from './hosting.js';
+import { readLink, question, hostLine, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -55,6 +56,19 @@ if (resumed) fragment = (pendingLink.get() || {}).fragment || '';
 // invitation is accepted, so that the page reloaded later, as a user waiting to be let in does, reads
 // the invitation again and shows where it stands rather than a link it cannot read.
 if (resumed && fragment) history.replaceState(null, '', location.pathname + '#' + fragment);
+
+// showHost puts the one line of where the link's sender's machine runs first among the page's notes,
+// as its own paragraph (D-506, a colleague is shown where a newcomer's machine runs before admitting
+// them).
+function showHost(line) {
+  const h = document.createElement('p');
+  h.id = 'host';
+  h.className = 'host';
+  h.textContent = line;
+  const old = document.getElementById('host');
+  if (old) old.remove();
+  $('notes').prepend(h);
+}
 
 function note(text, cls) {
   const p = document.createElement('p');
@@ -397,10 +411,12 @@ async function main() {
     note('This invitation has expired, since an invitation can be answered for 30 days. Ask ' + (link.name || 'whoever sent it') + ' for a new one.', 'warn');
     return;
   }
-  // Where the inviting user's machine runs is said before anything can accept the invitation, as the
-  // hosted sign-up promises the inviting user's colleagues (D-469, an invitation link says when the
-  // inviting user's machine is hosted, and the colleague is told before accepting).
-  for (const n of hostedNotes(link)) note(n, 'hosted');
+  // Where the inviting user's machine runs is said in one line before anything can accept the
+  // invitation, from the records the invitation carries, which this page verifies itself, since a
+  // colleague new to cogmer has no machine to ask (D-469, an invitation link says when the inviting
+  // user's machine is hosted, and the colleague is told before accepting; D-506, a colleague is shown
+  // where a newcomer's machine runs before admitting them).
+  if (link.kind === 'i') showHost(await runsLine(link.sender, link.runs));
   if (link.kind === 'i') note('Confirm only an invitation that reached you from ' + (link.name || 'the colleague it names') + ' in a chat or email you share with them.');
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
@@ -488,13 +504,7 @@ async function main() {
   // Where the colleague's machine runs is the first thing said before the passkey's tap, in one line
   // the machine gave once it verified the reply's records (D-506, a colleague is shown where a
   // newcomer's machine runs before admitting them).
-  if (link.kind === 'r') {
-    const h = document.createElement('p');
-    h.id = 'host';
-    h.className = 'host';
-    h.textContent = hostLine(a.ask);
-    $('notes').prepend(h);
-  }
+  if (link.kind === 'r') showHost(hostLine(a.ask));
   for (const n of a.ask.notes || []) note(n);
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';

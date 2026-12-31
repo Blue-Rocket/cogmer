@@ -90,16 +90,11 @@ type linkPayload struct {
 	Invitation string `json:"i"`
 	Machine    string `json:"m"`
 	Made       int64  `json:"t,omitempty"`
-	// HostedBy is, in an invitation made on a hosted machine or by a user whose default machine is
-	// hosted, the domain whose operator keeps the user's rooms, which is the sending user's own domain,
-	// since an operator hosts machines only for its own users, so that the colleague is told before
-	// accepting the invitation (D-469, an invitation link says when the inviting user's machine is
-	// hosted, and the colleague is told before accepting). A reply carries Runs in its place.
-	HostedBy string `json:"h,omitempty"`
-	// Runs is, in a reply, the records that say where the machine keeping the replying user's copy of
-	// the room runs, which the inviting user's machine verifies and shows as one line before the
-	// passkey's tap admits the colleague (D-506, a colleague is shown where a newcomer's machine runs
-	// before admitting them).
+	// Runs is, in an invitation and in a reply, the records that say where the machine keeping the
+	// sender's copy of the room runs, which whoever opens the link verifies and shows as one line
+	// before anything accepts the invitation or admits the colleague (D-506, a colleague is shown where
+	// a newcomer's machine runs before admitting them; D-469, an invitation link says when the inviting
+	// user's machine is hosted, and the colleague is told before accepting).
 	Runs *linkRuns `json:"w,omitempty"`
 	// Shown and Approval are, in an invitation and in a reply, which copies them, the digest of what
 	// the signing page showed beside the invitation's record and the assertion the inviting user's
@@ -138,7 +133,7 @@ func isLinkArg(s, kind string) bool {
 }
 
 // linkKeys is every key a link's JSON can hold, as its page reads them.
-var linkKeys = map[string]bool{"k": true, "p": true, "r": true, "n": true, "i": true, "m": true, "t": true, "h": true, "w": true, "s": true, "a": true}
+var linkKeys = map[string]bool{"k": true, "p": true, "r": true, "n": true, "i": true, "m": true, "t": true, "w": true, "s": true, "a": true}
 
 // linkKeysExact reports whether every key of a link's JSON is one of linkKeys, spelled exactly, so that
 // no key that Go's decoder matches regardless of case reads differently on the link's page, which
@@ -193,15 +188,6 @@ func parseLink(s string) (linkPayload, string, error) {
 			return p, "", errors.New("this reply answers an invitation your passkey did not approve; make a new invitation and ask for a reply to it")
 		}
 		return p, "", errors.New("this invitation carries no approval of its sender's passkey; ask whoever sent it for a new one")
-	}
-	// An invitation names as its sender's host only the sending user's own domain, the one operator
-	// that can host a machine of theirs, so that it can say nothing else there. A reply says where its
-	// sender's machine runs only by records its receiver verifies, and an invitation carries none.
-	if _, domain, err := splitUserID(peer); p.HostedBy != "" && (p.Kind != linkKindInvitation || err != nil || p.HostedBy != domain) {
-		return p, "", fmt.Errorf("the %s names a host other than its sender's own domain", map[string]string{linkKindInvitation: "invitation", linkKindReply: "reply"}[p.Kind])
-	}
-	if p.Runs != nil && p.Kind != linkKindReply {
-		return p, "", errors.New("the invitation carries records only a reply carries; ask whoever sent it for a new one")
 	}
 	return p, frag, nil
 }
@@ -655,7 +641,7 @@ func (d *Daemon) makeSignedLinkInvitation(rec LinkInvite) (string, error) {
 	}
 	a := rec.Assertion
 	p := linkPayload{Kind: linkKindInvitation, Peer: pairingString(id.Peer(), d.advertised(), chosenName(id)),
-		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: rec.At, HostedBy: d.hostedBy(),
+		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: rec.At, Runs: d.ownRuns(),
 		Shown: rec.Shown, Approval: []string{a.AuthenticatorData, a.ClientDataJSON, a.Signature}}
 	log.Printf("link: an invitation to %s for %s", room.RoomName, rec.Label)
 	d.notify()
@@ -680,11 +666,11 @@ func (d *Daemon) keepUnapprovedInvitation(rec LinkInvite) error {
 }
 
 // linkTemplate is what an invitation link carries besides what the passkey signs: the user's pairing
-// string, this machine and the domain hosting the user's rooms, which the signing page joins to the
-// record it shows and the passkey's approval to show the link itself.
+// string, this machine and the records of where the machine keeping the user's rooms runs, which the
+// signing page joins to the record it shows and the passkey's approval to show the link itself.
 func (d *Daemon) linkTemplate() string {
 	raw, _ := json.Marshal(linkPayload{Kind: linkKindInvitation, Peer: pairingString(d.id.Peer(), d.advertised(), chosenName(d.id)),
-		Machine: d.id.PeerID, HostedBy: d.hostedBy()})
+		Machine: d.id.PeerID, Runs: d.ownRuns()})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
@@ -811,9 +797,9 @@ type linkAsk struct {
 	// which the reply's page checks against the approval the reply carries before it names the room the
 	// user approved.
 	Approved *LinkInvite `json:"approved,omitempty"`
-	// Host is, for a reply the user can confirm, the one line that says where the colleague's machine
-	// runs, which the page shows before the passkey's tap (D-506, a colleague is shown where a
-	// newcomer's machine runs before admitting them).
+	// Host is, for a link the user can confirm, the one line that says where the sender's machine runs,
+	// which the page shows before the passkey's tap (D-506, a colleague is shown where a newcomer's
+	// machine runs before admitting them).
 	Host string `json:"host,omitempty"`
 	// Done is, for a reply the user confirmed already, that there is nothing more to confirm, which the
 	// page says under a heading of its own in place of asking again.
@@ -910,6 +896,11 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 			a.Notes = append(a.Notes, fmt.Sprintf("You call the colleague with this key %s, and the invitation says they call themselves %s.", l, claimed))
 		}
 	}
+	// Where the inviting user's machine runs is said before anything accepts the invitation, in one line
+	// from the records the invitation carries, which this machine verifies first (D-469, an invitation
+	// link says when the inviting user's machine is hosted, and the colleague is told before accepting;
+	// D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+	a.Host, _, _ = d.members.hostLine(inviter, p.Runs, now)
 	// The signing page says before this answer to confirm only an invitation that reached the user from
 	// the colleague (web/sign/link.js), so the note says only what confirming does.
 	a.Notes = append(a.Notes, "Accepting this invitation confirms that it reached you from "+from+", and gives you a reply to send back the same way.")
@@ -1363,31 +1354,6 @@ func (d *Daemon) describeAcceptance(res *linkResult, roomID, inviter string, now
 	if hostingStamp(d.homeDirectory()) == "" {
 		res.MachinePage = "http://" + addr() + "/"
 	}
-}
-
-// hostedBy is the domain whose operator keeps the user's rooms, which is the user's own domain, when
-// this machine is hosted or the user's default machine is, and "" otherwise, which an invitation names.
-// The default joins every ordinary room the user is in and keeps its turns (D-443, the user's first
-// machine is their default machine, which joins every ordinary room and keeps its turns until the user
-// designates another), so the room's turns, the colleague's among them, reach the operator's server
-// whichever machine made the invitation (D-469, an invitation link says when the inviting user's
-// machine is hosted, and the colleague is told before accepting).
-func (d *Daemon) hostedBy() string {
-	id := d.id
-	if !id.HasUser() || id.Chain == nil {
-		return ""
-	}
-	_, domain, err := splitUserID(id.User)
-	if err != nil {
-		return ""
-	}
-	if id.Chain.Hosting != nil || (id.Chain.Custody != nil && id.Chain.Custody.Where == CustodyHosted) {
-		return domain
-	}
-	if def := d.members.defaultMachine(id.User); def != "" && d.members.countingMachines(id.User)[def].Where == CustodyHosted {
-		return domain
-	}
-	return ""
 }
 
 // linkHost is where a colleague's confirmed reply showed their machine runs: the domain hosting it, or

@@ -89,3 +89,28 @@ func TestChromeAReplyWithoutItsRecordsShowsHostUnknown(t *testing.T) {
 		t.Errorf("the reply's page shows %q first above the passkey's button, want %q", shown, hostUnknown)
 	}
 }
+
+// A colleague new to cogmer, whose browser knows no machine, is shown on the invitation's page before
+// anything can accept it the line the page verified from the invitation's own records: "Self-hosted" for
+// the inviting user's machine on a computer they control, and "Host unknown" for an invitation whose
+// records were taken out (D-469, an invitation link says when the inviting user's machine is hosted, and
+// the colleague is told before accepting; D-506, a colleague is shown where a newcomer's machine runs
+// before admitting them).
+func TestChromeAnInvitationsPageShowsTheLineItsRecordsVerifyBeforeAnyMachine(t *testing.T) {
+	a, _, _, _, room := linkPair(t)
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustParseLink(t, invitation)
+	p.Runs = nil
+	_, domain, _ := splitUserID(a.d.id.User)
+	bare := linkURL(domain, p)
+	site := newCloudPageSite(t, "ws://127.0.0.1:1")
+	for _, c := range []struct{ link, want string }{{invitation, hostSelf}, {bare, hostUnknown}} {
+		br := openChrome(t, site)
+		br.open(c.link)
+		br.waitFor("the invitation's page showing where the inviting user's machine runs",
+			`(() => { const n = document.getElementById("host"); return !!n && n === document.querySelector("#notes p") && n.textContent === `+jsString(c.want)+`; })()`)
+	}
+}

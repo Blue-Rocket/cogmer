@@ -3,7 +3,8 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, hostedNotes, hostLine, askOrder, openedAt, confirmation, checkAcceptance, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy } from './link-confirm.js';
+import { runsLine } from './hosting.js';
+import { readLink, question, hostLine, askOrder, openedAt, confirmation, checkAcceptance, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -64,28 +65,33 @@ test('the page asks the machine that opened an invitation first, only when the b
   assert.equal(readLink(openedAt(f + '&machine=ed25519%3Aa').fragment).invitation, inv.invitation);
 });
 
-test('an invitation from a hosted machine has its page say so before anything is accepted, and only then', () => {
+// An invitation's page shows one line of where the inviting user's machine runs, from the records the
+// invitation carries, which the page verifies itself, and reads no link that names a host of its own
+// (D-469, an invitation link says when the inviting user's machine is hosted, and the colleague is told
+// before accepting; D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+test('an invitation\u2019s page shows the line its own records verify, and only that', async () => {
   const plain = readLink(frag(env.COGMER_TEST_INVITATION));
-  assert.equal(plain.hostedBy, '');
-  assert.deepEqual(hostedNotes(plain), []);
-  assert.deepEqual(hostedNotes(readLink(frag(env.COGMER_TEST_REPLY))), []);
+  assert.equal(await runsLine(plain.sender, plain.runs), 'Self-hosted');
   const hosted = readLink(frag(env.COGMER_TEST_HOSTED_INVITATION));
-  assert.equal(hosted.hostedBy, env.COGMER_TEST_HOST);
-  const who = env.COGMER_TEST_NAME || 'The colleague who invited you';
-  assert.deepEqual(hostedNotes(hosted), [
-    who + '\u2019s machine is hosted by ' + env.COGMER_TEST_HOST + '.',
-    'That means the newest turns of ' + env.COGMER_TEST_ROOM + ', yours included, are kept on a server the operator of ' + env.COGMER_TEST_HOST + ' runs, and that operator can read them.',
-    'If you would rather not join, close this page: nothing is recorded unless you accept.',
-  ]);
-  // A link naming any host but its sender's own domain is no link the page reads.
-  const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(frag(env.COGMER_TEST_HOSTED_INVITATION).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
-  const enc = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  for (const h of ['evil.example', 7]) {
+  assert.equal(await runsLine(hosted.sender, hosted.runs), 'Hosted by ' + env.COGMER_TEST_HOST);
+  // A record altered after the passkey signed it, one of another user's, and none at all are each shown
+  // as unknown.
+  const altered = JSON.parse(JSON.stringify(hosted.runs));
+  altered.c.where = 'controlled';
+  assert.equal(await runsLine(hosted.sender, altered), 'Host unknown');
+  assert.equal(await runsLine(env.COGMER_TEST_OTHER, hosted.runs), 'Host unknown');
+  assert.equal(await runsLine(plain.sender, null), 'Host unknown');
+  const unsigned = JSON.parse(JSON.stringify(plain.runs));
+  unsigned.c.signature = unsigned.c.signature.slice(0, -4) + 'AAAA';
+  assert.equal(await runsLine(plain.sender, unsigned), 'Host unknown');
+  // A certificate that does not verify makes the line unknown whatever the custody record says.
+  assert.equal(await runsLine(plain.sender, { ...plain.runs, o: { operator: { scheme: 1, domain: 'evil.example' }, machine: { scheme: 1, machine: plain.runs.c.machine, publicName: 'x.evil.example' } } }), 'Host unknown');
+  // A link naming a host of its own is no link the page reads.
+  const p = JSON.parse(Buffer.from(frag(env.COGMER_TEST_HOSTED_INVITATION), 'base64url').toString());
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  for (const h of [env.COGMER_TEST_HOST, 'evil.example', 7, null]) {
     assert.throws(() => readLink(enc(Object.assign({}, p, { h }))), Error, String(h));
   }
-  // Only a passkey user's identifier names a domain, so a machine key with an address names no host.
-  assert.throws(() => readLink(enc(Object.assign({}, p, { p: 'ed25519:abc@relay.example:443#Bob', h: 'relay.example:443' }))), Error, 'a machine key');
-  assert.equal(readLink(enc(Object.assign({}, p, { h: null }))).hostedBy, '');
 });
 
 test('a confirmation names the link by its sender and its hash, as the machine computes them', () => {
@@ -189,6 +195,4 @@ test('the reply\u2019s page shows one line of where the colleague\u2019s machine
   const reply = JSON.parse(Buffer.from(frag(env.COGMER_TEST_REPLY), 'base64url').toString());
   const domain = reply.p.split('#')[0].split('@')[1];
   assert.throws(() => readLink(Buffer.from(JSON.stringify({ ...reply, h: domain })).toString('base64url')), Error);
-  const inv = JSON.parse(Buffer.from(frag(env.COGMER_TEST_INVITATION), 'base64url').toString());
-  assert.throws(() => readLink(Buffer.from(JSON.stringify({ ...inv, w: reply.w || {} })).toString('base64url')), Error);
 });
