@@ -23,10 +23,10 @@ import (
 // passkey signs the link and the machine's challenge, and the page shows the reply to send back;
 // the inviting user's page does the same with the reply, and the colleague is on the room's guest
 // list (D-404, an invitation link and its reply verify two colleagues over a channel they trust,
-// with no call). The reply's page says before the tap that the colleague's machine is hosted only
-// when it is, and once the colleague is added names the one way they bring Claude in (D-465, a reply
-// link says when the replier's machine is hosted, and the inviting user is told before admitting
-// them).
+// with no call). The reply's page says before the tap where the colleague's machine runs, in one line
+// (D-506, a colleague is shown where a newcomer's machine runs before admitting them), and once the
+// colleague is added names the one way they bring Claude in (D-465, a reply link says when the
+// replier's machine is hosted, and the inviting user is told before admitting them).
 func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 	confirmLinksInChrome(t, false, false)
 }
@@ -96,13 +96,13 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 		t.Errorf("the invitation's page says %q of what cogmer is", what)
 	}
 	_, inviterDomain, _ := splitUserID(a.d.id.User)
-	_, _, inviterName := parsePairing(mustParseLink(t, invitation).Peer)
-	for _, line := range []string{firstNonEmpty(inviterName, "The colleague who invited you") + "'s machine is hosted by " + inviterDomain + ".", hostedMeaning(room.RoomName, inviterDomain)} {
-		above, _ := eval[bool](colleague, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent.replace("\u2019", "'") === `+jsString(line)+`);
-			return !!n && !!(n.compareDocumentPosition(document.getElementById("confirm")) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
-		if above != hosted {
-			t.Errorf("the invitation's page says %q above the passkey's button: %v, want %v", line, above, hosted)
-		}
+	// Where the inviting user's machine runs is the first line above the passkey's button, which the page
+	// verified from the invitation's records itself (D-469, an invitation link says when the inviting
+	// user's machine is hosted, and the colleague is told before accepting).
+	inviterLine := map[bool]string{true: "Hosted by " + inviterDomain, false: "Self-hosted"}[hosted]
+	if shown, _ := eval[string](colleague, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
+		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != inviterLine {
+		t.Errorf("the invitation's page shows %q first above the passkey's button, want %q", shown, inviterLine)
 	}
 	// The invitation is a question whose safe answer is the easy one: a large, focused No before a small
 	// passkey button, under the cogmer header the other signing pages carry.
@@ -127,16 +127,14 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	remember(inviter, a)
 	inviter.waitFor("the inviting machine asking whether to add Ben",
 		`document.body.innerText.includes("” to `+room.RoomName+`?") && document.body.innerText.includes("You made this invitation for Ben")`)
+	// Where Ben's machine runs is the first line above the passkey's button, verified by the inviting
+	// machine from the reply's records (D-506, a colleague is shown where a newcomer's machine runs
+	// before admitting them).
 	_, domain, _ := splitUserID(b.d.id.User)
-	hostLine := "Ben's machine is hosted by " + domain + "."
-	before, _ := eval[bool](inviter, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent === `+jsString(hostLine)+`);
-		return !!n && !!(n.compareDocumentPosition(document.getElementById("confirm")) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
-	if before != hosted {
-		t.Errorf("the reply's page says %q above the passkey's button: %v, want %v", hostLine, before, hosted)
-	}
-	meaning := hostedMeaning(room.RoomName, domain)
-	if shown, _ := eval[bool](inviter, `[...document.querySelectorAll("#notes p")].some((p) => p.textContent === `+jsString(meaning)+`)`); shown != hosted {
-		t.Errorf("the reply's page says %q: %v, want %v", meaning, shown, hosted)
+	hostLine := map[bool]string{true: "Hosted by " + domain, false: "Self-hosted"}[hosted]
+	if shown, _ := eval[string](inviter, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
+		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != hostLine {
+		t.Errorf("the reply's page shows %q first above the passkey's button, want %q", shown, hostLine)
 	}
 	if decline {
 		secondary, _ := eval[bool](inviter, `(() => { const d = document.getElementById("decline"), c = document.getElementById("confirm");

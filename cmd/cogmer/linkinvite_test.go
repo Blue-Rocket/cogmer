@@ -485,7 +485,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 	if err != nil {
 		t.Skip("no node on PATH")
 	}
-	a, b, _, _, room := linkPair(t)
+	a, b, pa, _, room := linkPair(t)
 	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -495,10 +495,12 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, from := parsePairing(mustParseLink(t, invitation).Peer)
-	// The same invitation as a hosted machine of the inviting user's makes it, naming their domain.
+	// The same invitation as a hosted machine of the inviting user's makes it, carrying the custody
+	// record their passkey signed saying the machine is hosted.
 	_, domain, _ := splitUserID(a.d.id.User)
 	hosted := mustParseLink(t, invitation)
-	hosted.HostedBy = domain
+	held := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+	hosted.Runs = &linkRuns{Custody: &held}
 	// The invitation the reply's confirmation adds, as the inviting machine makes it, with a challenge
 	// that commits to it and one that commits to the same colleague in another room (D-497, the user's
 	// tap that makes a change to who reads a room is the approval the change carries).
@@ -545,7 +547,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 		"COGMER_TEST_ADMISSION="+string(adm), "COGMER_TEST_INVITER="+a.d.id.User, "COGMER_TEST_OTHER="+b.d.id.User,
 		"COGMER_TEST_SIGNED="+string(signed), "COGMER_TEST_APPROVED="+string(approved), "COGMER_TEST_REPLY_ROOMHASH="+conf.RoomHash)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 10") {
+	if err != nil || !strings.Contains(string(out), "# pass 11\n") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

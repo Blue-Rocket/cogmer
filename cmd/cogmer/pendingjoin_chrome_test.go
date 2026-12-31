@@ -287,7 +287,7 @@ func TestChromeAHostedRoomSaysWhatBringingClaudeInAsksAndKeepsItsTopInSight(t *t
 // (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
 // admitting them).
 func TestChromeTheRoomPageSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
-	a, b, _, _, room := linkPair(t)
+	a, b, _, pb, room := linkPair(t)
 	_, domain, _ := splitUserID(b.d.id.User)
 	now := time.Now()
 	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
@@ -298,8 +298,12 @@ func TestChromeTheRoomPageSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The reply carries the custody record of another machine of Ben's, which his passkey says is
+	// hosted and for which no operator's certificate ever arrives.
 	reply := mustParseLink(t, res.Reply)
-	reply.HostedBy = domain
+	box := stateKeyFrom("ben/hosted")
+	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+	reply.Runs = &linkRuns{Custody: &held}
 	a.use(t)
 	if _, err := a.d.actOnLink(reply, now); err != nil {
 		t.Fatal(err)

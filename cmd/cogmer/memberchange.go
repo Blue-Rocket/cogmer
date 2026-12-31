@@ -271,7 +271,7 @@ func changeApproval(c memberChange, roomName, subjectName string, asked bool) Ac
 func (p memberProof) bare() memberProof {
 	if p.Act != nil {
 		a := *p.Act
-		a.RoomName, a.SubjectName, a.Unasked, a.FromPage, a.Salt = "", "", false, false, ""
+		a.RoomName, a.SubjectName, a.Host, a.Unasked, a.FromPage, a.Salt = "", "", "", false, false, ""
 		p.Act = &a
 	}
 	return p

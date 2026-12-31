@@ -1,0 +1,225 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// The line shown of a newcomer's machine before they are admitted is "Hosted by" the operator's domain
+// for a machine whose operator's certificates verify and count now, "Hosted by" the user's own domain
+// for one their passkey says is hosted with no certificate, "Self-hosted" for one their passkey says
+// runs on a computer they control, and "Host unknown" when no record is carried (D-506, a colleague is
+// shown where a newcomer's machine runs before admitting them).
+func TestTheHostLineSaysWhereANewcomersMachineRuns(t *testing.T) {
+	now := time.Now()
+	m := newMachine(t).d.members
+	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(24*time.Hour))
+	user := f.user.id()
+	controlled := signedTestCustody(t, f.user.p.key, NewCustody(user, f.machine.id, "laptop", 1, CustodyControlled), f.machine.priv)
+	for _, c := range []struct {
+		name     string
+		runs     *linkRuns
+		want     string
+		hostedBy string
+		pair     bool
+	}{
+		{"certified by its operator", &linkRuns{Custody: f.chain.Custody, Hosting: f.chain.Hosting}, "Hosted by " + testDomain, testDomain, true},
+		{"certified, though the passkey says the user controls it", &linkRuns{Custody: &controlled, Hosting: f.chain.Hosting}, "Hosted by " + testDomain, testDomain, true},
+		{"hosted by the passkey's word alone", &linkRuns{Custody: f.chain.Custody}, "Hosted by " + testDomain, testDomain, false},
+		{"on a computer the user controls", &linkRuns{Custody: &controlled}, "Self-hosted", "", false},
+		{"no records", nil, "Host unknown", "", false},
+		{"no custody record", &linkRuns{Hosting: f.chain.Hosting}, "Host unknown", "", false},
+	} {
+		line, hostedBy, pair := m.hostLine(user, c.runs, now)
+		if line != c.want || hostedBy != c.hostedBy || (pair != nil) != c.pair {
+			t.Errorf("%s: the line is %q, hosted by %q, certificates kept %v; want %q, %q, %v", c.name, line, hostedBy, pair != nil, c.want, c.hostedBy, c.pair)
+		}
+	}
+}
+
+// A carried operator's certificate the root did not sign, a machine certificate the operator's key did
+// not sign, one whose operator the root revoked or whose period has ended, and a custody record the
+// newcomer's passkey or machine did not sign are each shown as "Host unknown", never as hosted or
+// self-hosted (D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+func TestAForgedOrUncountedRecordShowsHostUnknown(t *testing.T) {
+	now := time.Now()
+	m := newMachine(t).d.members
+	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(24*time.Hour))
+	user := f.user.id()
+	controlled := signedTestCustody(t, f.user.p.key, NewCustody(user, f.machine.id, "laptop", 1, CustodyControlled), f.machine.priv)
+
+	forgedOp := *f.chain.Hosting
+	forgedOp.Operator = signOperator(t, newSoftRoot(t), testDomain, f.opKey, now.Add(-time.Hour), now.Add(24*time.Hour))
+
+	forgedMachine := *f.chain.Hosting
+	impostor := stateKeyFrom("operator/impostor")
+	forgedMachine.Machine = CertifyHosted(impostor.priv, testDomain, user, f.machine.pub, "k3x9q."+testDomain)
+
+	ended := *f.chain.Hosting
+	ended.Operator = signOperator(t, f.root, testDomain, f.opKey, now.Add(-48*time.Hour), now.Add(-time.Hour))
+
+	stranger := newPasskeyUser(t, "stranger")
+	byStranger := signedTestCustody(t, stranger.key, NewCustody(user, f.machine.id, "laptop", 1, CustodyControlled), f.machine.priv)
+	unsignedByMachine := controlled
+	unsignedByMachine.Signature = ""
+	other := stateKeyFrom("hosted-user/other")
+	byOtherMachine := signedTestCustody(t, f.user.p.key, NewCustody(user, f.machine.id, "laptop", 1, CustodyControlled), other.priv)
+
+	for _, c := range []struct {
+		name string
+		user string
+		runs *linkRuns
+	}{
+		{"an operator certificate the root did not sign", user, &linkRuns{Custody: &controlled, Hosting: &forgedOp}},
+		{"a machine certificate another key signed", user, &linkRuns{Custody: &controlled, Hosting: &forgedMachine}},
+		{"an operator certificate whose period ended", user, &linkRuns{Custody: f.chain.Custody, Hosting: &ended}},
+		{"a custody record another passkey signed", user, &linkRuns{Custody: &byStranger}},
+		{"a custody record its machine did not sign", user, &linkRuns{Custody: &unsignedByMachine}},
+		{"a custody record another machine signed", user, &linkRuns{Custody: &byOtherMachine}},
+		{"records of another user's machine", stranger.id(t), &linkRuns{Custody: &controlled}},
+	} {
+		if line, hostedBy, pair := m.hostLine(c.user, c.runs, now); line != hostUnknown || hostedBy != "" || pair != nil {
+			t.Errorf("%s: the line is %q, hosted by %q, certificates kept %v; want %q and nothing kept", c.name, line, hostedBy, pair != nil, hostUnknown)
+		}
+	}
+
+	// An operator the root revoked counts for nothing.
+	if _, err := m.HoldRevocations(signRevocations(t, f.root, 1, f.opKey.id)); err != nil {
+		t.Fatal(err)
+	}
+	if line, _, _ := m.hostLine(user, &linkRuns{Custody: f.chain.Custody, Hosting: f.chain.Hosting}, now); line != hostUnknown {
+		t.Errorf("a machine of a revoked operator shows %q, want %q", line, hostUnknown)
+	}
+}
+
+// Every way an invitation link is made, from the room's page, by a command the user typed, and by a
+// session the user's message did not ask, leads to a reply whose confirmation shows the line before the
+// passkey's tap, on a computer and on a hosted machine alike, and the command given the reply prints the
+// same line for the session to tell its user; a reply whose records were altered shows "Host unknown"
+// (D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+func TestEveryRouteToAdmissionByLinkShowsTheLine(t *testing.T) {
+	for _, hostedInviter := range []bool{false, true} {
+		for _, route := range []struct {
+			name              string
+			unasked, fromPage bool
+		}{{"the room's page", false, true}, {"a command the user typed", false, false}, {"a session's own request", true, false}} {
+			t.Run(route.name, func(t *testing.T) {
+				a, b, pa, _, room := linkPair(t)
+				if hostedInviter {
+					// The inviting machine is hosted: its user's passkey says so, and it runs under its
+					// operator's hosting file, as a machine whose page is the hosted page does.
+					c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+					a.d.id.Chain.Custody = &c
+					if err := os.WriteFile(filepath.Join(a.d.homeDirectory(), hostingFile), []byte("{}"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				now := time.Now()
+				rec, err := a.d.prepareLinkInvite(room.RoomID, "Ben", route.unasked, route.fromPage, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h := rec.Hash()
+				sig := pa.assert(t, h[:])
+				rec.Assertion = &sig
+				invitation, err := a.d.makeSignedLinkInvitation(rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.use(t)
+				reply := mustParseLink(t, res.Reply)
+				if got := a.d.previewLink(reply, now).Host; got != hostSelf {
+					t.Errorf("confirming the reply shows %q, want %q", got, hostSelf)
+				}
+				if got := a.d.members.replyHostLine(res.Reply, now); got != hostSelf {
+					t.Errorf("the command given the reply prints %q, want %q", got, hostSelf)
+				}
+				altered := reply
+				c := *reply.Runs.Custody
+				c.Where = CustodyHosted
+				altered.Runs = &linkRuns{Custody: &c}
+				if got := a.d.previewLink(altered, now).Host; got != hostUnknown {
+					t.Errorf("confirming a reply whose custody record was altered shows %q, want %q", got, hostUnknown)
+				}
+			})
+		}
+	}
+}
+
+// Inviting a colleague the user knows, which needs no link, shows the line of where the colleague's
+// machine runs on the card before the passkey, on the signing page's record, under the digest of what
+// that page shows, and in what the session is told once they are added (D-506, a colleague is shown where
+// a newcomer's machine runs before admitting them).
+func TestInvitingAKnownColleagueShowsTheLine(t *testing.T) {
+	now := time.Now()
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(24*time.Hour))
+	user := f.user.id()
+	if got := a.d.members.colleagueHostLine(user, now); got != hostUnknown {
+		t.Errorf("a colleague of whose machines nothing is kept shows %q, want %q", got, hostUnknown)
+	}
+	if err := a.d.members.StoreChain(f.chain); err != nil {
+		t.Fatal(err)
+	}
+	want := "Hosted by " + testDomain
+	act := &pendingAct{ID: "x", Req: actRequest{Act: actInvite, RoomID: room.RoomID, Peer: user, Asked: true}, Salt: "c2FsdA"}
+	if got := a.d.cardFor(act).Host; got != want {
+		t.Errorf("the card shows %q, want %q", got, want)
+	}
+	rec := a.d.approvalRecord(act)
+	if rec.Host != want {
+		t.Errorf("the signing page's record shows %q, want %q", rec.Host, want)
+	}
+	other := rec
+	other.Host = hostSelf
+	if other.shownDigest() == rec.Shown {
+		t.Error("the digest of what the signing page shows does not cover the line")
+	}
+	if (memberProof{Act: &rec}).bare().Act.Host != "" {
+		t.Error("an event that carries the approval carries the line")
+	}
+
+	// A colleague whose only machine their passkey says runs on a computer they control.
+	g := newPasskeyUser(t, "self-hoster")
+	box := stateKeyFrom("self-hoster/laptop")
+	cust := signedTestCustody(t, g.key, NewCustody(g.id(t), box.id, "laptop", 1, CustodyControlled), box.priv)
+	if err := a.d.members.StoreChain(Chain{Stamp: testStamp(t, g.id(t)), Custody: &cust}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.d.members.colleagueHostLine(g.id(t), now); got != hostSelf {
+		t.Errorf("a colleague on a computer they control shows %q, want %q", got, hostSelf)
+	}
+}
+
+// The page that makes a new user's identity with an invitation carried in shows, before its tap, the
+// line the machine verified from the invitation's records, and "Host unknown" for an invitation whose
+// record was altered (D-469, an invitation link says when the inviting user's machine is hosted, and the
+// colleague is told before accepting).
+func TestTheIdentityPageShowsTheLineOfACarriedInvitation(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustParseLink(t, invitation)
+	c := *p.Runs.Custody
+	c.Where = CustodyHosted
+	p.Runs = &linkRuns{Custody: &c}
+	_, domain, _ := splitUserID(a.d.id.User)
+	for _, l := range []struct{ link, want string }{{invitation, hostSelf}, {linkURL(domain, p), hostUnknown}} {
+		if err := b.d.savePendingCommand(pendingCommand{Intent: taskIntent{Op: "join", Session: "s1", Host: "claude", Args: []string{l.link}}, Asked: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if v := b.d.pendingView(); v == nil || v.Host != l.want {
+			t.Errorf("the identity page's kept invitation shows %+v, want the line %q", v, l.want)
+		}
+	}
+}

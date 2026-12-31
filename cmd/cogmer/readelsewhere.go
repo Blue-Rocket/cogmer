@@ -41,8 +41,10 @@ const (
 	// roomReadFor is how long a read request counts after it is signed. The page sends it as soon as
 	// it has it, and the session it opens lasts as long as the page keeps it open.
 	roomReadFor = time.Minute
-	// roomReadMaxLine is the longest first line a session that reads a room sends.
-	roomReadMaxLine = 4096
+	// roomReadMaxLine is the longest first line a session here sends, which a hosted machine's page
+	// session also allows, so that an accepted invitation carrying its sender's records and the first
+	// run's assertion fits.
+	roomReadMaxLine = hostedMaxLine
 )
 
 // roomReadRequest is what the page's machine signs to say that the page holding the Noise session

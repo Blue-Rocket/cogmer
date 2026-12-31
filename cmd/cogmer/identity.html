@@ -486,8 +486,8 @@ function invitedTogetherView(n){
 // they took, since this machine cannot tell: the session where they sent the invitation's join command
 // joins at their next message there (D-466, a session whose user sent the join with an invitation
 // before being let in joins the room once let in), and any other joins when they send the room's join
-// command in it. A reply that named no host leaves out the hosted machine's page, and one that names a
-// host, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
+// command in it. A reply whose line showed no hosted machine leaves out the hosted machine's page, and
+// one whose line showed one, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
 // is hosted, and the inviting user is told before admitting them).
 function joinsWhen(n){
   const join = '/cogmer:room-join ' + n.room;
@@ -591,13 +591,13 @@ function pendingDone(kind, deadline){
     setTimeout(async () => { try { state = await post('/identity/state'); } catch(e){} pendingDone(kind, deadline); }, 1500);
   }
 }
-// hostedCard is what the page says, before the tap that accepts an invitation, when the invitation says
-// the inviting user's machine is hosted, in the words the invitation's own page gives (D-469, an
-// invitation link says when the inviting user's machine is hosted, and the colleague is told before
-// accepting).
+// hostedCard is the one line the page shows, before the tap that accepts an invitation, of where the
+// inviting user's machine runs, which this machine worked out from the records the invitation carries
+// (D-469, an invitation link says when the inviting user's machine is hosted, and the colleague is told
+// before accepting; D-506, a colleague is shown where a newcomer's machine runs before admitting them).
 function hostedCard(p){
-  if(!p.hostedBy) return '';
-  return `<p id="hostedBy" style="margin:8px 0 0">${esc(p.from)}'s machine is hosted by ${esc(p.hostedBy)}. That means the newest turns of ${esc(p.room)}, yours included, are kept on a server the operator of ${esc(p.hostedBy)} runs, and that operator can read them. If you would rather not join, close this page: nothing is recorded unless you go on.</p>`;
+  if(!p.host) return '';
+  return `<p id="host" class="host" style="margin:8px 0 0">${esc(p.host)}</p>`;
 }
 function pendingCard(){
   const p = state && state.pending;

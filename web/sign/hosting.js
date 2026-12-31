@@ -8,7 +8,7 @@
 // domain and key for a period). The page checks every signature itself, so it trusts
 // nothing the page that sent the user here says, and nothing the copy says that no key signed.
 
-import { Bytes, b64u, unb64u, parseClientData } from "./record.js";
+import { Bytes, b64u, unb64u, parseClientData, recordHash } from "./record.js";
 
 // ROOT_KEYS are cogmer's root keys (D-361, cogmer's root is an AWS KMS key and a security key
 // kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them.
@@ -178,4 +178,57 @@ export async function userOfCredential(credential, assertion, hash) {
     }
   }
   return "";
+}
+
+// The line an invitation's page shows of where the inviting user's machine runs, before anything
+// accepts the invitation, from the records the invitation carries, which this page verifies itself,
+// since a colleague new to cogmer has no machine to ask (D-506, a colleague is shown where a newcomer's
+// machine runs before admitting them). It is worked out as the daemon's hostLine works it out, except
+// that this page holds no list of revoked operators.
+export const HOST_SELF = "Self-hosted";
+export const HOST_UNKNOWN = "Host unknown";
+
+// custodySignedBy reports whether the custody record c of user's machine carries the assertion of
+// user's passkey over its hash, alone or through the first-run or restore record that names the hash,
+// and the signature of the machine it names over that hash.
+async function custodySignedBy(c, user) {
+  if (!c || c.scheme !== 14 || (c.user && c.user !== user) || typeof c.machine !== "string" || !c.machine.startsWith("ed25519:")) return false;
+  if (typeof c.signature !== "string" || !c.assertion) return false;
+  const h = await recordHash({ scheme: 14, user: c.user || "", machine: c.machine, name: c.name, serial: c.serial, where: c.where });
+  const a = c.assertion;
+  let over = h;
+  if (a.approval) return false;
+  if (a.firstRun && a.restore) return false;
+  if (a.firstRun) {
+    if (a.firstRun.scheme !== 15 || a.firstRun.custody !== b64u(h)) return false;
+    over = await recordHash(a.firstRun);
+  } else if (a.restore) {
+    if (a.restore.scheme !== 16 || a.restore.custody !== b64u(h)) return false;
+    over = await recordHash(a.restore);
+  }
+  const site = userDomain(user);
+  if (!(await verifyAssertion(site, "https://sign." + site, user, a, over))) return false;
+  const key = await subtle.importKey("raw", unb64u(c.machine.slice(8)), { name: "Ed25519" }, false, ["verify"]);
+  return subtle.verify({ name: "Ed25519" }, key, unb64u(c.signature), h);
+}
+
+// runsLine is the line shown of user's machine that runs describes: "Hosted by" the operator's domain
+// for a pair of certificates that verifies and counts now, "Hosted by" user's own domain for a custody
+// record that says hosted with no certificate, HOST_SELF for one that says controlled, and HOST_UNKNOWN
+// for anything else, a carried pair that fails among it.
+export async function runsLine(user, runs, roots = ROOT_KEYS, now = Date.now()) {
+  try {
+    const c = runs && runs.c;
+    if (!(await custodySignedBy(c, user))) return HOST_UNKNOWN;
+    if (runs.o) {
+      const name = runs.o.machine && runs.o.machine.publicName;
+      if (typeof name !== "string" || runs.o.machine.machine !== c.machine) return HOST_UNKNOWN;
+      if (!(await verifyHosting(runs.o, user, name, roots, now))) return HOST_UNKNOWN;
+      return "Hosted by " + runs.o.operator.domain;
+    }
+    if (c.where === "hosted") return "Hosted by " + userDomain(user);
+    return c.where === "controlled" ? HOST_SELF : HOST_UNKNOWN;
+  } catch {
+    return HOST_UNKNOWN;
+  }
 }

@@ -618,14 +618,15 @@ function hostedSends() {
 
 // linkTemplate is what an invitation link carries besides the record the passkey signs, as the page that
 // sent the user here gives it, or null for anything that is not that for record's user: the user's
-// pairing string, the inviting machine and the domain hosting the user's rooms.
+// pairing string, the inviting machine and the records of where the machine keeping the user's rooms
+// runs, which whoever opens the link verifies (D-506, a colleague is shown where a newcomer's machine
+// runs before admitting them).
 function linkTemplate(raw, record) {
   if (!raw) return null;
   try {
     const t = JSON.parse(new TextDecoder().decode(unb64u(raw)));
-    const domain = String(record.user).split("@")[1] || "";
     if (!t || t.k !== "i" || typeof t.p !== "string" || senderOf(t.p) !== record.user || typeof t.m !== "string" || !t.m.startsWith("ed25519:")) return null;
-    if (t.h !== undefined && t.h !== "" && t.h !== domain) return null;
+    if (t.h !== undefined || (t.w !== undefined && (t.w === null || typeof t.w !== "object" || Array.isArray(t.w)))) return null;
     return t;
   } catch {
     return null;
@@ -637,7 +638,7 @@ function linkTemplate(raw, record) {
 // which then lists the invitation as awaiting its reply.
 function showLink(record, template, s) {
   const payload = { k: "i", p: template.p, r: record.room, n: record.roomName, i: record.invitation, m: template.m, t: record.at };
-  if (template.h) payload.h = template.h;
+  if (template.w) payload.w = template.w;
   payload.s = inviteShownDigest(record);
   payload.a = [s.authenticatorData, s.clientDataJSON, s.signature];
   const link = location.origin + "/i#" + b64u(new TextEncoder().encode(JSON.stringify(payload)));

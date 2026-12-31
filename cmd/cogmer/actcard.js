@@ -37,6 +37,9 @@ function actCardNode(c){
   card.setAttribute('aria-labelledby', h.id);
   card.append(h);
   if(c.unasked) card.append(actNode('p', 'never', c.unasked));
+  // Where the colleague's machine runs, in one line, before anything admits them (D-506, a colleague is
+  // shown where a newcomer's machine runs before admitting them).
+  if(c.host){ const hl = actNode('p', 'host', c.host); hl.id = 'actcard-host'; card.append(hl); }
   for(const s of (c.stakes || [])) card.append(actNode('p', '', s));
   const safe = actNode('button', 'safe', c.approved ? 'Close' : c.safe);
   safe.type = 'button';

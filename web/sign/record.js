@@ -262,8 +262,9 @@ export function signingBytes(r) {
 function shownDigest(r) {
   const b = new Bytes();
   const cutOff = typeof r.cutOff === "string" ? r.cutOff : "";
-  b.str(NS + (cutOff ? "/act-shown/v21" : "/act-shown/v20"));
+  b.str(NS + (cutOff ? "/act-shown/v27" : "/act-shown/v26"));
   b.str(r.salt); b.str(typeof r.roomName === "string" ? r.roomName : ""); b.str(typeof r.subjectName === "string" ? r.subjectName : "");
+  b.str(typeof r.host === "string" ? r.host : "");
   b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0); b.num(r.byWords ? 1 : 0); b.num(r.typed ? 1 : 0);
   if (cutOff) b.str(cutOff);
   return b64u(sha256(b.done()));
@@ -404,6 +405,9 @@ export async function describe(r, site, ret) {
     const byLink = r.act === "invite" && !/^(p256|ed25519):/.test(r.subject || "");
     lines.push(["What", byLink ? "Making a link that invites a colleague" : ACTS[r.act]]);
     if (r.subjectName) lines.push([r.act === "join" ? "Room" : r.act === "name" ? "Name" : "Who", r.subjectName]);
+    // Where the colleague's machine runs, in one line, before the tap admits them (D-506, a colleague
+    // is shown where a newcomer's machine runs before admitting them).
+    if (r.act === "invite" && typeof r.host === "string" && r.host) lines.push(["Host", r.host]);
     if (r.roomName) lines.push(["Room", r.roomName]);
     if (typeof r.cutOff === "string" && r.cutOff) lines.push(["Warning", r.cutOff]);
     tech("You", r.user);

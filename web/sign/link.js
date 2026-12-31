@@ -10,7 +10,8 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
+import { runsLine } from './hosting.js';
+import { readLink, question, hostLine, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -55,6 +56,19 @@ if (resumed) fragment = (pendingLink.get() || {}).fragment || '';
 // invitation is accepted, so that the page reloaded later, as a user waiting to be let in does, reads
 // the invitation again and shows where it stands rather than a link it cannot read.
 if (resumed && fragment) history.replaceState(null, '', location.pathname + '#' + fragment);
+
+// showHost puts the one line of where the link's sender's machine runs first among the page's notes,
+// as its own paragraph (D-506, a colleague is shown where a newcomer's machine runs before admitting
+// them).
+function showHost(line) {
+  const h = document.createElement('p');
+  h.id = 'host';
+  h.className = 'host';
+  h.textContent = line;
+  const old = document.getElementById('host');
+  if (old) old.remove();
+  $('notes').prepend(h);
+}
 
 function note(text, cls) {
   const p = document.createElement('p');
@@ -313,8 +327,8 @@ function showReply(res, link) {
     // The inviting user's machine cannot tell whether the colleague sent the invitation's join command
     // in a session, which joins by itself at its next message once they are let in (D-466, a session
     // whose user sent the join with an invitation before being let in joins the room once let in), or
-    // will send the room's join command in a session later, so the page names both. A reply that names
-    // a host puts the hosted machine's page first (D-465, a reply link says when the replier's machine
+    // will send the room's join command in a session later, so the page names both. A reply whose line
+    // showed a hosted machine puts the hosted machine's page first (D-465, a reply link says when the replier's machine
     // is hosted, and the inviting user is told before admitting them).
     note('The room reaches their machines now. ' + joinsWhen(res.added, res.roomName, res.hosted), '');
     // The computer that made the invitation names its room's page, at its loopback address, which is
@@ -397,10 +411,12 @@ async function main() {
     note('This invitation has expired, since an invitation can be answered for 30 days. Ask ' + (link.name || 'whoever sent it') + ' for a new one.', 'warn');
     return;
   }
-  // Where the inviting user's machine runs is said before anything can accept the invitation, as the
-  // hosted sign-up promises the inviting user's colleagues (D-469, an invitation link says when the
-  // inviting user's machine is hosted, and the colleague is told before accepting).
-  for (const n of hostedNotes(link)) note(n, 'hosted');
+  // Where the inviting user's machine runs is said in one line before anything can accept the
+  // invitation, from the records the invitation carries, which this page verifies itself, since a
+  // colleague new to cogmer has no machine to ask (D-469, an invitation link says when the inviting
+  // user's machine is hosted, and the colleague is told before accepting; D-506, a colleague is shown
+  // where a newcomer's machine runs before admitting them).
+  if (link.kind === 'i') showHost(await runsLine(link.sender, link.runs));
   if (link.kind === 'i') note('Confirm only an invitation that reached you from ' + (link.name || 'the colleague it names') + ' in a chat or email you share with them.');
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
@@ -485,6 +501,10 @@ async function main() {
     vc.close();
     return;
   }
+  // Where the colleague's machine runs is the first thing said before the passkey's tap, in one line
+  // the machine gave once it verified the reply's records (D-506, a colleague is shown where a
+  // newcomer's machine runs before admitting them).
+  if (link.kind === 'r') showHost(hostLine(a.ask));
   for (const n of a.ask.notes || []) note(n);
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
@@ -492,9 +512,8 @@ async function main() {
   // passkey's Yes small beneath it, as on every signing page, so that the safe answer is the easy one
   // (D-482, a request the user's message did not make is put to the user as a question whose safe
   // answer is the easier one). The inviting user can decline a reply, which the hosting disclosure
-  // promises a hosted colleague's inviter can do once told where the colleague's machine runs (D-465, a
-  // reply link says when the replier's machine is hosted, and the inviting user is told before admitting
-  // them). Declining signs nothing and sends nothing, so the machine records nothing (D-163, only a
+  // promises a hosted colleague's inviter can do once told where the colleague's machine runs (D-506, a
+  // colleague is shown where a newcomer's machine runs before admitting them). Declining signs nothing and sends nothing, so the machine records nothing (D-163, only a
   // person's confirmation of a link records a verification, and a refused link records nothing). A
   // declined reply's invitation can still be answered, so the page leads to the room's page, where its
   // user cancels it, and a declined invitation can still be opened again.

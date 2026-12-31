@@ -59,7 +59,7 @@ const actNameColleague = "name-colleague"
 // ActApproval is the record the user's passkey signs to approve one act: what the act is, the
 // user, the room it changes or the empty string, what it names (a colleague's key, a room's name,
 // a new name or a link) and a challenge from this machine, so that each approval acts once.
-// RoomName, SubjectName, Unasked, FromPage, ByWords and Typed are what the page shows beside the record. They are
+// RoomName, SubjectName, Host, Unasked, FromPage, ByWords and Typed are what the page shows beside the record. They are
 // signed only through Shown, a digest of them with Salt, a random value of this machine's that the
 // page is given, so that whoever hands the signing page the record cannot change what it shows without
 // the approval failing, and an event that carries the approval carries the digest and none of the
@@ -74,7 +74,11 @@ type ActApproval struct {
 	Assertion   *Assertion `json:"assertion,omitempty"`
 	RoomName    string     `json:"roomName,omitempty"`
 	SubjectName string     `json:"subjectName,omitempty"`
-	Unasked     bool       `json:"unasked,omitempty"`
+	// Host is, for an invitation of a colleague, the one line that says where their machine runs,
+	// which the page shows before the tap admits them (D-506, a colleague is shown where a newcomer's
+	// machine runs before admitting them).
+	Host    string `json:"host,omitempty"`
+	Unasked bool   `json:"unasked,omitempty"`
 	// FromPage says the act was asked for by a click on the computer's own page, which any program
 	// on the computer can also make.
 	FromPage bool `json:"fromPage,omitempty"`
@@ -102,13 +106,14 @@ func (r ActApproval) shownDigest() string {
 	// A removal that would cut the user off from colleagues is shown with that, under a form of its
 	// own, so that every other act's digest is as it was.
 	if r.CutOff != "" {
-		b.str(protocolNamespace + "/act-shown/v21")
+		b.str(protocolNamespace + "/act-shown/v27")
 	} else {
-		b.str(protocolNamespace + "/act-shown/v20")
+		b.str(protocolNamespace + "/act-shown/v26")
 	}
 	b.str(r.Salt)
 	b.str(r.RoomName)
 	b.str(r.SubjectName)
+	b.str(r.Host)
 	flag := func(v bool) uint64 {
 		if v {
 			return 1
@@ -337,6 +342,8 @@ type actCard struct {
 	Asked   bool     `json:"asked"`
 	Heading string   `json:"heading"`
 	Stakes  []string `json:"stakes"`
+	// Host is, for an invitation of a colleague, the one line that says where their machine runs.
+	Host string `json:"host,omitempty"`
 	// Unasked is the line that says the user never typed this, empty when they did.
 	Unasked string `json:"unasked,omitempty"`
 	// Safe is the large answer, which is also what Enter, closing and ignoring the card do.
@@ -847,6 +854,9 @@ func (d *Daemon) approvalRecord(a *pendingAct) ActApproval {
 		rec.Subject, rec.SubjectName = d.sessionHandle(a.Req.Session), a.Req.SessionShown
 	case a.Req.Peer != "":
 		rec.Subject, rec.SubjectName = a.Req.Peer, d.knownOnPage(a.Req.RoomID, a.Req.Peer)
+		if a.Req.Act == actInvite {
+			rec.Host = d.members.colleagueHostLine(a.Req.Peer, time.Now())
+		}
 		if a.Req.Operand2 != "" {
 			rec.Subject += " " + a.Req.Operand2
 			rec.SubjectName += " → " + a.Req.Operand2
@@ -1097,7 +1107,7 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 		if err != nil {
 			return "", fmt.Errorf("%s was not added to %s: %v", who, room.RoomName, err)
 		}
-		out := fmt.Sprintf("%s may now enter %s.", who, room.RoomName)
+		out := fmt.Sprintf("%s may now enter %s. Where their machine runs: %s.", who, room.RoomName, m.colleagueHostLine(req.Peer, time.Now()))
 		if !m.IsVerified(req.Peer) {
 			return out + " They are not verified yet, so nothing passes between you until an invitation link and its reply verify them.", nil
 		}
@@ -1206,6 +1216,11 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 	}
 	q := actQuestion(act, who, room, req.Operand, req.Operand2, req.Asked)
 	c.Heading, c.Stakes = q.heading, q.stakes
+	// Where the colleague's machine runs is said in one line before the tap admits them (D-506, a
+	// colleague is shown where a newcomer's machine runs before admitting them).
+	if act == actInvite && req.Peer != "" {
+		c.Host = d.members.colleagueHostLine(req.Peer, time.Now())
+	}
 	if line := d.cutOffLine(req, room); line != "" {
 		c.Stakes = append(c.Stakes, line)
 	}

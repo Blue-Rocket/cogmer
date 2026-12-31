@@ -402,11 +402,11 @@ type uiGuest struct {
 	// guest's Remove before the user presses it (D-470, a room accepts the people its verified members
 	// verified).
 	CutsOff []string `json:"cutsOff,omitempty"`
-	// Unconfirmed is the domain the guest's reply link said hosts their machine, when a machine of
-	// theirs has joined the room and no certificate of that domain's operator for a machine of theirs
-	// counts here, so that the view says plainly that what the inviting user was told is not
-	// confirmed (D-465, a reply link says when the replier's machine is hosted, and the inviting user
-	// is told before admitting them).
+	// Unconfirmed is the domain the guest's passkey alone said, in their reply, hosts their machine,
+	// when a machine of theirs has joined the room and no certificate of that domain's operator for a
+	// machine of theirs counts here, so that the view says plainly that what the inviting user was
+	// told is not confirmed (D-465, a reply link says when the replier's machine is hosted, and the
+	// inviting user is told before admitting them).
 	Unconfirmed string `json:"unconfirmed,omitempty"`
 }
 
@@ -467,7 +467,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			v.Known = d.knownOnPage(roomID, u)
 			v.OfferWaiting = !v.Joined && d.members.offerWaiting(u, roomID)
 		}
-		if claim := claims[u].HostedBy; claim != "" && v.Joined && !confirmsHost(v.HostedBy, claim) {
+		if claim := claims[u].HostedBy; claim != "" && !claims[u].Certified && v.Joined && !confirmsHost(v.HostedBy, claim) {
 			v.Unconfirmed = claim
 		}
 		// The fingerprint is shown beside a guest who is not verified or has no label,

@@ -10,8 +10,6 @@ import { b64u, unb64u, recordHash, invitationHash, roomCommit, parseClientData, 
 import { signedByUser } from './hosting.js';
 
 export const LINK_SCHEME = 25;
-// HOST_NAME is a lowercase host name of two labels or more, the form a passkey user's domain takes.
-const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const dec = new TextDecoder();
 
 // NOT_A_LINK is what the page says, under its heading that the link cannot be used, of a fragment that
@@ -42,7 +40,7 @@ export function mismatchText(roomShown) {
 }
 
 // MAX_LINK bounds a link's fragment, as the machine that reads it does.
-const MAX_LINK = 4096;
+const MAX_LINK = 8192;
 
 // readLink is what the link's fragment carries, or throws for one that is no cogmer link.
 export function readLink(fragment) {
@@ -55,17 +53,11 @@ export function readLink(fragment) {
   const at = p.p.indexOf('#');
   const name = at >= 0 ? p.p.slice(at + 1) : '';
   const made = typeof p.t === 'number' ? p.t * 1000 : 0;
-  // A link names as its sender's host only the sending user's own domain, the part of their identifier
-  // after its first @, as the machine that reads it requires (D-469, an invitation link says when the
-  // inviting user's machine is hosted, and the colleague is told before accepting).
-  // Only a passkey user's identifier names a domain, which is a lowercase host name.
-  let hostedBy = '';
-  if (p.h !== undefined && p.h !== null && p.h !== '') {
-    const id = at >= 0 ? p.p.slice(0, at) : p.p;
-    const domain = id.startsWith('p256:') ? id.split('@')[1] || '' : '';
-    if (typeof p.h !== 'string' || p.h !== domain || !HOST_NAME.test(domain)) throw new Error('Ask whoever sent it to send you a new one.');
-    hostedBy = p.h;
-  }
+  // A link says where its sender's machine runs only by the records it carries in w, which the page or
+  // the machine that reads it verifies, and names no host of its own (D-506, a colleague is shown where
+  // a newcomer's machine runs before admitting them).
+  if (p.h !== undefined) throw new Error(p.k === 'r' ? 'Make a new invitation from the room\u2019s page and send it again.' : 'Ask whoever sent it to send you a new one.');
+  const runs = p.w !== null && typeof p.w === 'object' && !Array.isArray(p.w) ? p.w : null;
   if (p.k === 'r' && (typeof p.r !== 'string' || !p.r || typeof p.n !== 'string' || !p.n)) {
     throw new Error('Make a new invitation from the room\u2019s page and send it again.');
   }
@@ -75,7 +67,7 @@ export function readLink(fragment) {
       !Number.isSafeInteger(p.t) || p.t <= 0) {
     throw new Error(p.k === 'r' ? 'Make a new invitation from the room\u2019s page and send it again.' : 'Ask whoever sent it to send you a new one.');
   }
-  return { kind: p.k, sender: senderOf(p.p), name, room: p.r || '', roomName: p.n || '', made, t: p.t, invitation: p.i, machine: p.m || '', hostedBy,
+  return { kind: p.k, sender: senderOf(p.p), name, room: p.r || '', roomName: p.n || '', made, t: p.t, invitation: p.i, machine: p.m || '', runs,
     shown: p.s, approval: { authenticatorData: p.a[0], clientDataJSON: p.a[1], signature: p.a[2] } };
 }
 
@@ -90,20 +82,16 @@ export function senderOf(pairing) {
   return at > 0 ? s.slice(0, at) : s;
 }
 
-// hostedNotes is what an invitation's page says, before anything is accepted, when the invitation says
-// the inviting user's machine is hosted: who hosts it, and what that means for the colleague, in the
-// words the inviting user is given for a hosted colleague's reply, and that declining records nothing
-// (D-469, an invitation link says when the inviting user's machine is hosted, and the colleague is told
-// before accepting). It is empty for any other link.
-export function hostedNotes(link) {
-  if (link.kind !== 'i' || !link.hostedBy) return [];
-  const who = link.name || 'The colleague who invited you';
-  const room = link.roomName || 'the room';
-  return [
-    who + '\u2019s machine is hosted by ' + link.hostedBy + '.',
-    'That means the newest turns of ' + room + ', yours included, are kept on a server the operator of ' + link.hostedBy + ' runs, and that operator can read them.',
-    'If you would rather not join, close this page: nothing is recorded unless you accept.',
-  ];
+// HOST_LINE is the form of the one line a link's page shows of where the sender's machine runs, as the
+// machine that verified the link's records gives it (D-506, a colleague is shown where a
+// newcomer's machine runs before admitting them).
+const HOST_LINE = /^(Self-hosted|Host unknown|Hosted by [a-z0-9.-]{1,253})$/;
+
+// hostLine is the line a link's page shows of where the sender's machine runs, from the machine's
+// answer, or 'Host unknown' when the answer gives no line of that form, so that the page shows a line
+// before every tap that admits a colleague or accepts an invitation.
+export function hostLine(ask) {
+  return ask && typeof ask.host === 'string' && HOST_LINE.test(ask.host) ? ask.host : 'Host unknown';
 }
 
 // THIRTY_DAYS is how long an invitation can be answered.
