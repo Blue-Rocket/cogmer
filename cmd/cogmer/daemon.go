@@ -747,7 +747,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// What the model said about a command is for the person who typed it (D-209), and so is what it
-	// said in a turn in which it ran one.
+	// said in a turn in which it ran one, whose place a placeholder takes.
 	ranCommand := takeCommandRan(d.homeDirectory(), req.SessionID)
 	d.forgetTyped(req.SessionID)
 	if d.commandPrompts.has(req.SessionID, req.PromptID) {
@@ -780,13 +780,20 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	// An answer captured while the session is paused, or to a prompt it took while paused, is never
 	// sent (D-462, pausing makes a session's turns private); what it showed of delivery is still
 	// recorded above.
-	if ranCommand || d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
+	if d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
 		if confirmed {
 			keepTranscriptCursor(store, req.SessionID, t)
 		}
-		log.Printf("ASSISTANT_MESSAGE session=%.8s paused, withheld or ran a command, not sent", req.SessionID)
+		log.Printf("ASSISTANT_MESSAGE session=%.8s paused or withheld, not sent", req.SessionID)
 		writeJSON(w, map[string]any{"stored": false})
 		return
+	}
+	// The prompt of a turn in which the session ran a command reached the room when it was submitted,
+	// so the answer's place is taken by a placeholder, which tells colleagues and the user alike that
+	// the answer was kept out of the room rather than leaving the prompt looking unanswered (D-209).
+	if ranCommand {
+		turn.Text = heldBackAnswerPlaceholder
+		log.Printf("ASSISTANT_MESSAGE session=%.8s ran a command, so a placeholder takes the answer's place", req.SessionID)
 	}
 	if strings.TrimSpace(turn.Text) == "" {
 		if confirmed {

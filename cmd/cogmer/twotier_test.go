@@ -386,7 +386,8 @@ func TestAnActApprovalHashesItsFields(t *testing.T) {
 
 // --- turns held back from the room ---
 
-// A turn in which the session ran a cogmer command is held back: its answer is not stored, and the
+// A turn in which the session ran a cogmer command is held back: its answer is not stored, a
+// placeholder takes its place so that the prompt the room holds does not look unanswered, and the
 // next turn is shared as usual (D-209).
 func TestATurnInWhichTheSessionRanACommandIsHeldBack(t *testing.T) {
 	r := newPauseRig(t)
@@ -398,6 +399,9 @@ func TestATurnInWhichTheSessionRanACommandIsHeldBack(t *testing.T) {
 	r.answer("p1", "Tom and Dev are here.")
 	if r.sent("Tom and Dev") {
 		t.Fatal("the answer of a turn that ran a command was stored")
+	}
+	if !r.sent(heldBackAnswerPlaceholder) {
+		t.Fatal("no placeholder took the place of the answer of a turn that ran a command")
 	}
 	r.prompt("p2", "thanks")
 	r.answer("p2", "You are welcome.")

@@ -2688,6 +2688,10 @@ what the assistant says about them never reach colleagues. What the assistant sa
 which it ran a cogmer command never reaches colleagues either, since a command's output can hold an
 invitation or a room's guests.
 
+In place of the answer to a turn in which the assistant ran a cogmer command, colleagues and the user
+see a line saying that the answer was kept out of the room and why, so that nobody takes the
+turn's prompt, which the room holds, for a question left unanswered.
+
 A prompt that opens with "off the record:" is never sent to the room, and neither is its answer, and
 the assistant is told so, while the session's next prompt is shared as usual, so that a user can
 keep one question from colleagues without pausing and remembering to resume.
