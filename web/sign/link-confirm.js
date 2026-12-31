@@ -42,7 +42,7 @@ export function mismatchText(roomShown) {
 }
 
 // MAX_LINK bounds a link's fragment, as the machine that reads it does.
-const MAX_LINK = 4096;
+const MAX_LINK = 8192;
 
 // readLink is what the link's fragment carries, or throws for one that is no cogmer link.
 export function readLink(fragment) {
@@ -55,17 +55,22 @@ export function readLink(fragment) {
   const at = p.p.indexOf('#');
   const name = at >= 0 ? p.p.slice(at + 1) : '';
   const made = typeof p.t === 'number' ? p.t * 1000 : 0;
-  // A link names as its sender's host only the sending user's own domain, the part of their identifier
-  // after its first @, as the machine that reads it requires (D-469, an invitation link says when the
-  // inviting user's machine is hosted, and the colleague is told before accepting).
-  // Only a passkey user's identifier names a domain, which is a lowercase host name.
+  // An invitation names as its sender's host only the sending user's own domain, the part of their
+  // identifier after its first @, as the machine that reads it requires (D-469, an invitation link says
+  // when the inviting user's machine is hosted, and the colleague is told before accepting).
+  // Only a passkey user's identifier names a domain, which is a lowercase host name. A reply names no
+  // host: it carries records of where its sender's machine runs, which the inviting user's machine
+  // verifies and shows as one line (D-506, a colleague is shown where a newcomer's machine runs before
+  // admitting them).
   let hostedBy = '';
   if (p.h !== undefined && p.h !== null && p.h !== '') {
     const id = at >= 0 ? p.p.slice(0, at) : p.p;
     const domain = id.startsWith('p256:') ? id.split('@')[1] || '' : '';
+    if (p.k !== 'i') throw new Error('Make a new invitation from the room\u2019s page and send it again.');
     if (typeof p.h !== 'string' || p.h !== domain || !HOST_NAME.test(domain)) throw new Error('Ask whoever sent it to send you a new one.');
     hostedBy = p.h;
   }
+  if (p.k === 'i' && p.w !== undefined) throw new Error('Ask whoever sent it to send you a new one.');
   if (p.k === 'r' && (typeof p.r !== 'string' || !p.r || typeof p.n !== 'string' || !p.n)) {
     throw new Error('Make a new invitation from the room\u2019s page and send it again.');
   }
@@ -104,6 +109,18 @@ export function hostedNotes(link) {
     'That means the newest turns of ' + room + ', yours included, are kept on a server the operator of ' + link.hostedBy + ' runs, and that operator can read them.',
     'If you would rather not join, close this page: nothing is recorded unless you accept.',
   ];
+}
+
+// HOST_LINE is the form of the one line a reply's page shows of where the colleague's machine runs,
+// as the machine that verified the reply's records gives it (D-506, a colleague is shown where a
+// newcomer's machine runs before admitting them).
+const HOST_LINE = /^(Self-hosted|Host unknown|Hosted by [a-z0-9.-]{1,253})$/;
+
+// hostLine is the line a reply's page shows of where the colleague's machine runs, from the machine's
+// answer, or 'Host unknown' when the answer gives no line of that form, so that the page shows a line
+// before every tap that admits a colleague.
+export function hostLine(ask) {
+  return ask && typeof ask.host === 'string' && HOST_LINE.test(ask.host) ? ask.host : 'Host unknown';
 }
 
 // THIRTY_DAYS is how long an invitation can be answered.

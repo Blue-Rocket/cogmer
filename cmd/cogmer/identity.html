@@ -486,8 +486,8 @@ function invitedTogetherView(n){
 // they took, since this machine cannot tell: the session where they sent the invitation's join command
 // joins at their next message there (D-466, a session whose user sent the join with an invitation
 // before being let in joins the room once let in), and any other joins when they send the room's join
-// command in it. A reply that named no host leaves out the hosted machine's page, and one that names a
-// host, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
+// command in it. A reply whose line showed no hosted machine leaves out the hosted machine's page, and
+// one whose line showed one, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
 // is hosted, and the inviting user is told before admitting them).
 function joinsWhen(n){
   const join = '/cogmer:room-join ' + n.room;

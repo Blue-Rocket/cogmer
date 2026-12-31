@@ -256,8 +256,10 @@ type nextStepView struct {
 }
 
 // colleagueRuns is where colleague u's machine runs as far as this machine knows: "hosted" when a
-// certificate of an operator for a machine of theirs counts here or their reply link said so,
-// "computer" when their reply said nothing of a host, and "" when no reply of theirs is on record.
+// certificate of an operator for a machine of theirs counts here or their reply's line showed it
+// hosted, "computer" when their reply's line showed it self-hosted, and "" when no reply of theirs
+// whose line was known is on record (D-506, a colleague is shown where a newcomer's machine runs before
+// admitting them).
 func (d *Daemon) colleagueRuns(u string, now time.Time) string {
 	if len(d.members.HostedBy(u, now)) > 0 {
 		return "hosted"

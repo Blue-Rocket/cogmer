@@ -545,7 +545,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 		"COGMER_TEST_ADMISSION="+string(adm), "COGMER_TEST_INVITER="+a.d.id.User, "COGMER_TEST_OTHER="+b.d.id.User,
 		"COGMER_TEST_SIGNED="+string(signed), "COGMER_TEST_APPROVED="+string(approved), "COGMER_TEST_REPLY_ROOMHASH="+conf.RoomHash)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 10") {
+	if err != nil || !strings.Contains(string(out), "# pass 11") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

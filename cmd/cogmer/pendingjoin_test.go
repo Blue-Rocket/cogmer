@@ -654,10 +654,12 @@ func TestAHostedMachineIsSaidToBeHostedBeforeItsOperatorsCertificatesArrive(t *t
 	}
 }
 
-// A reply a hosted machine makes names its user's own domain as the machine's host, and one a
-// computer makes names none; the inviting user is told before confirming, and is told once the
-// colleague is admitted the one way they bring Claude in (D-465, a reply link says when the replier's
-// machine is hosted, and the inviting user is told before admitting them).
+// A reply carries its machine's custody record, and the inviting user is shown before confirming
+// "Hosted by" the replier's domain for a machine their passkey says is hosted and "Self-hosted" for one
+// on a computer they control (D-506, a colleague is shown where a newcomer's machine runs before
+// admitting them), and is told once the colleague is admitted the one way they bring Claude in (D-465,
+// a reply link says when the replier's machine is hosted, and the inviting user is told before
+// admitting them).
 func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *testing.T) {
 	for _, hosted := range []bool{false, true} {
 		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
@@ -677,15 +679,13 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 				t.Fatal(err)
 			}
 			reply := mustParseLink(t, res.Reply)
-			want := map[bool]string{true: domain}[hosted]
-			if reply.HostedBy != want {
-				t.Errorf("the reply names %q as its machine's host, want %q", reply.HostedBy, want)
+			if reply.HostedBy != "" || reply.Runs == nil || reply.Runs.Custody == nil || reply.Runs.Custody.Machine != b.d.id.PeerID {
+				t.Fatalf("the reply carries %+v and the host %q, want its machine's custody record and no host", reply.Runs, reply.HostedBy)
 			}
 			a.use(t)
-			line := "Ben's machine is hosted by " + domain + "."
-			meaning := "That means the newest turns of " + room.RoomName + ", yours included, are kept on a server the operator of " + domain + " runs, and that operator can read them."
-			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted || slices.Contains(ask.Notes, meaning) != hosted {
-				t.Errorf("confirming the reply says %q, want the lines %q and %q only for a hosted machine", ask.Notes, line, meaning)
+			want := map[bool]string{true: "Hosted by " + domain, false: "Self-hosted"}[hosted]
+			if ask := a.d.previewLink(reply, now); ask.Host != want {
+				t.Errorf("confirming the reply shows the line %q, want %q", ask.Host, want)
 			}
 			added, err := a.d.actOnLink(reply, now)
 			if err != nil {
@@ -702,14 +702,14 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 	}
 }
 
-// Once a colleague's machine has joined the room, the room's guest list says their reply's word that
-// their machine is hosted is not confirmed when no certificate from that domain's operator for a
-// machine of theirs counts here, and says nothing for a colleague whose reply named no host, however
-// long after the invitation (D-465).
+// Once a colleague's machine has joined the room, the room's guest list says their passkey's word in
+// their reply that their machine is hosted is not confirmed when no certificate from that domain's
+// operator for a machine of theirs counts here, and says nothing for a colleague whose reply showed a
+// machine on a computer they control, however long after the invitation (D-465).
 func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	for _, claims := range []bool{false, true} {
 		t.Run(fmt.Sprint("claims=", claims), func(t *testing.T) {
-			a, b, _, _, room := linkPair(t)
+			a, b, _, pb, room := linkPair(t)
 			_, domain, _ := splitUserID(b.d.id.User)
 			now := time.Now()
 			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
@@ -720,10 +720,13 @@ func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// A reply from a computer whose sender altered it to say the machine is hosted.
+			// A reply from a computer that carries the custody record of another machine of Ben's, which
+			// his passkey says is hosted and for which no operator's certificate ever arrives.
 			reply := mustParseLink(t, res.Reply)
 			if claims {
-				reply.HostedBy = domain
+				box := stateKeyFrom("ben/hosted")
+				held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+				reply.Runs = &linkRuns{Custody: &held}
 			}
 			a.use(t)
 			if _, err := a.d.actOnLink(reply, now); err != nil {
@@ -788,8 +791,12 @@ func TestAHostedMachinesInvitationSaysSo(t *testing.T) {
 	}
 }
 
-// A link that names a host other than its sender's own domain is no link cogmer reads, so that a link
-// can say nothing about a machine's host but the one thing an honest hosted machine says (D-465; D-469).
+// An invitation that names a host other than its sender's own domain, and a reply that names any host,
+// is no link cogmer reads, so that an invitation can say nothing about a machine's host but the one
+// thing an honest hosted machine says (D-469, an invitation link says when the inviting user's machine
+// is hosted, and the colleague is told before accepting), and a reply says it only by records its
+// receiver verifies (D-506, a colleague is shown where a newcomer's machine runs before admitting
+// them).
 func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 	a, b, _, _, room := linkPair(t)
 	now := time.Now()
@@ -807,7 +814,8 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 		link, host string
 		ok         bool
 	}{
-		{res.Reply, domain, true},
+		{res.Reply, "", true},
+		{res.Reply, domain, false},
 		{res.Reply, "evil.example", false},
 		{res.Reply, domain + "<script>", false},
 		{res.Reply, strings.Repeat("a", 300), false},
@@ -835,8 +843,8 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 // host, since the default joins the room and keeps its turns, so the room's turns reach the
 // operator's server whichever machine replied (D-443, the user's first machine is their default
 // machine, which joins every ordinary room and keeps its turns until the user designates another), and
-// the inviting user is to be told so (D-465, a reply link says when the replier's machine is hosted,
-// and the inviting user is told before admitting them).
+// the inviting user is shown that machine's line (D-506, a colleague is shown where a newcomer's
+// machine runs before admitting them).
 func TestAReplyFromAComputerNamesTheHostOfTheUsersHostedDefault(t *testing.T) {
 	a, b, _, pb, room := linkPair(t)
 	box := stateKeyFrom("ben/hosted")
@@ -860,7 +868,12 @@ func TestAReplyFromAComputerNamesTheHostOfTheUsersHostedDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, domain, _ := splitUserID(b.d.id.User)
-	if got := mustParseLink(t, res.Reply).HostedBy; got != domain {
-		t.Errorf("the reply from a computer of a user whose default is hosted names the host %q, want %q", got, domain)
+	reply := mustParseLink(t, res.Reply)
+	if reply.Runs == nil || reply.Runs.Custody == nil || reply.Runs.Custody.Machine != box.id {
+		t.Fatalf("the reply from a computer of a user whose default is hosted carries %+v, want the default's custody record", reply.Runs)
+	}
+	a.use(t)
+	if got, want := a.d.previewLink(reply, now).Host, "Hosted by "+domain; got != want {
+		t.Errorf("confirming the reply shows %q, want %q", got, want)
 	}
 }

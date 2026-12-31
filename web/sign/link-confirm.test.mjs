@@ -3,7 +3,7 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, hostedNotes, askOrder, openedAt, confirmation, checkAcceptance, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy } from './link-confirm.js';
+import { readLink, question, hostedNotes, hostLine, askOrder, openedAt, confirmation, checkAcceptance, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -175,4 +175,20 @@ test('the page tells a reply to the user\u2019s own invitation that names it oth
     ['a name a colleague chose', { theirs: !rec.theirs }], ['another label', { label: 'Mallory' }], ['no salt', { salt: '' }], ['another user', { user: other }]]) {
     assert.equal(await approvedRecord(Object.assign({}, rec, change), swapped, inviter), false, why);
   }
+});
+
+// The reply's page shows the line its machine gave of where the colleague's machine runs, and
+// "Host unknown" for an answer with no line of that form, and reads no reply that names a host itself,
+// since a reply says where its sender's machine runs only by records the inviting user's machine
+// verifies (D-506, a colleague is shown where a newcomer's machine runs before admitting them).
+test('the reply\u2019s page shows one line of where the colleague\u2019s machine runs', () => {
+  for (const line of ['Self-hosted', 'Host unknown', 'Hosted by example.test']) assert.equal(hostLine({ host: line }), line);
+  for (const bad of [undefined, {}, { host: '' }, { host: 'Hosted by <b>x</b>' }, { host: 'Self-hosted, trust me' }, { host: 7 }]) {
+    assert.equal(hostLine(bad), 'Host unknown', JSON.stringify(bad));
+  }
+  const reply = JSON.parse(Buffer.from(frag(env.COGMER_TEST_REPLY), 'base64url').toString());
+  const domain = reply.p.split('#')[0].split('@')[1];
+  assert.throws(() => readLink(Buffer.from(JSON.stringify({ ...reply, h: domain })).toString('base64url')), Error);
+  const inv = JSON.parse(Buffer.from(frag(env.COGMER_TEST_INVITATION), 'base64url').toString());
+  assert.throws(() => readLink(Buffer.from(JSON.stringify({ ...inv, w: reply.w || {} })).toString('base64url')), Error);
 });

@@ -123,6 +123,7 @@ Who may enter a room: guest lists, invitations, joining and forgetting a peer.
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 
 ## identity
 
@@ -247,6 +248,7 @@ A peer's key, its name, and what its signatures cover.
 - D-490 A room's founding counts whatever the cutoff of the machine that signed it
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+- D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 
 ## pairing
 
@@ -284,6 +286,7 @@ Verifying a colleague, by an invitation link and its reply.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 
 ## sync
 
@@ -641,6 +644,7 @@ The local HTTP API and the browser view.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 
 ## commands
 
@@ -969,6 +973,7 @@ What untrusted input and a local web page may do.
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
 
 ## project
 

@@ -3770,16 +3770,22 @@ differ, when another reply to the invitation came first, when the invitation is 
 key is already a colleague's under another name, so that the user confirms knowing what is
 unusual about it.
 
-A reply made on a hosted machine, or by a user whose default machine is hosted and so keeps the
-room's turns, says so, naming the replying user's own domain as the host, and confirming it says
-before the passkey's tap that the colleague's machine is hosted by that domain, so that the inviting
-user learns where the colleague's turns will be kept before admitting them, as the hosted sign-up
-promises its users.
+Before any passkey's tap that admits a colleague to a room, whether it confirms a reply to an
+invitation link however the invitation was made, or invites a colleague the user already knows, the
+user is shown one line saying where the colleague's machine runs, and a session given the reply, or
+asked to invite the colleague, tells its user the same line. The line is "Hosted by" and the
+operator's domain for a machine whose operator's certificate the user's machine verified, "Hosted by"
+and the colleague's own domain for one the colleague's passkey says is hosted, "Self-hosted" for one
+the colleague's passkey says runs on a computer they control, and "Host unknown" when nothing that
+verifies says either, so that the inviting user learns where the colleague's turns will be kept before
+admitting them, as the hosted sign-up promises its users, and is never shown a place nothing
+confirms.
 
-Confirming such a reply also says in one sentence what it means for the inviting user: that the
-room's newest turns, theirs included, are kept on a server that domain's operator runs, which the
-operator can read, in no more words than the hosting disclosure gives the hosted user, so that the
-inviting user decides knowing what admitting the colleague exposes.
+A reply carries the record the replying user's passkey signed of where the machine keeping their copy
+of the room runs, which is their default machine when that machine is hosted, and that machine's
+operator's certificates when it has them, and the inviting user's machine verifies both before it
+shows the line, so that the line rests on what neither the reply's sender nor whoever carried it can
+change.
 
 Confirming a reply offers, beside the passkey's button and plainly secondary to it, a button that
 declines it, so that an inviting user told where the colleague's turns would be kept, or anything else
@@ -3804,26 +3810,28 @@ they cannot answer or without a next step.
 
 An invitation made on a hosted machine, or by a user whose default machine is hosted and so keeps the
 room's turns, says so, naming the inviting user's own domain as the host, and the invitation's page
-says before anything can accept it that the inviting user's machine is hosted by that domain, what that
-means for the colleague in the words confirming a hosted colleague's reply gives the inviting user, and
-that closing the page records nothing, so that a colleague learns where their turns will be kept before
+says before anything can accept it that the inviting user's machine is hosted by that domain, that the
+room's newest turns, the colleague's included, are kept on a server that domain's operator runs, which
+the operator can read, and that closing the page records nothing, so that a colleague learns where their turns will be kept before
 they join a room with a hosted user, as the hosted sign-up promises its users. The page that makes a
 new user's identity with such an invitation carried in says the same before its tap.
 
-A link that names a host other than its sender's own domain is refused, since only the operator of a
-user's own domain hosts their machines, so that a link cannot name a host it could only mislead with.
+An invitation that names a host other than its sender's own domain is refused, since only the
+operator of a user's own domain hosts their machines, and so is a reply that names any host, since a
+reply says where its sender's machine runs only by the records its receiver verifies, so that a link
+cannot name a host it could only mislead with.
 
 Once a machine of the colleague's has joined the room, the room's page says plainly, outside the
-closed list of who is in the room, when the colleague's reply said their machine is hosted and no
-certificate from that domain's operator for a machine of theirs counts there, so that a user who
-admitted a colleague on that word learns that it is not confirmed.
+closed list of who is in the room, when the colleague's reply showed their machine hosted on their
+passkey's word alone and no certificate from that domain's operator for a machine of theirs counts
+there, so that a user who admitted a colleague on that word learns that no operator confirms it.
 
 After confirming a reply, the reply's page and the inviting user's identity page say how a session of
 the colleague's joins, in words true whichever way the colleague took, since the inviting user's
 machine cannot tell: the session where the colleague pasted the invitation's join command joins at
 their next message there, and any other joins when they send the room's join command in it. The two
-pages put the hosted machine's page first when the reply or an operator's certificate names one, and leave it out
-when the reply names no host, so that the inviting user never tells a colleague to send a command
+pages put the hosted machine's page first when the reply's line or an operator's certificate shows a
+hosted machine, and leave it out otherwise, so that the inviting user never tells a colleague to send a command
 their session does not need.
 
 A link establishes a colleague who is new and never replaces the key of one the user has,

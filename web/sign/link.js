@@ -10,7 +10,7 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
+import { readLink, question, hostedNotes, hostLine, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -313,8 +313,8 @@ function showReply(res, link) {
     // The inviting user's machine cannot tell whether the colleague sent the invitation's join command
     // in a session, which joins by itself at its next message once they are let in (D-466, a session
     // whose user sent the join with an invitation before being let in joins the room once let in), or
-    // will send the room's join command in a session later, so the page names both. A reply that names
-    // a host puts the hosted machine's page first (D-465, a reply link says when the replier's machine
+    // will send the room's join command in a session later, so the page names both. A reply whose line
+    // showed a hosted machine puts the hosted machine's page first (D-465, a reply link says when the replier's machine
     // is hosted, and the inviting user is told before admitting them).
     note('The room reaches their machines now. ' + joinsWhen(res.added, res.roomName, res.hosted), '');
     // The computer that made the invitation names its room's page, at its loopback address, which is
@@ -485,6 +485,16 @@ async function main() {
     vc.close();
     return;
   }
+  // Where the colleague's machine runs is the first thing said before the passkey's tap, in one line
+  // the machine gave once it verified the reply's records (D-506, a colleague is shown where a
+  // newcomer's machine runs before admitting them).
+  if (link.kind === 'r') {
+    const h = document.createElement('p');
+    h.id = 'host';
+    h.className = 'host';
+    h.textContent = hostLine(a.ask);
+    $('notes').prepend(h);
+  }
   for (const n of a.ask.notes || []) note(n);
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
@@ -492,9 +502,8 @@ async function main() {
   // passkey's Yes small beneath it, as on every signing page, so that the safe answer is the easy one
   // (D-482, a request the user's message did not make is put to the user as a question whose safe
   // answer is the easier one). The inviting user can decline a reply, which the hosting disclosure
-  // promises a hosted colleague's inviter can do once told where the colleague's machine runs (D-465, a
-  // reply link says when the replier's machine is hosted, and the inviting user is told before admitting
-  // them). Declining signs nothing and sends nothing, so the machine records nothing (D-163, only a
+  // promises a hosted colleague's inviter can do once told where the colleague's machine runs (D-506, a
+  // colleague is shown where a newcomer's machine runs before admitting them). Declining signs nothing and sends nothing, so the machine records nothing (D-163, only a
   // person's confirmation of a link records a verification, and a refused link records nothing). A
   // declined reply's invitation can still be answered, so the page leads to the room's page, where its
   // user cancels it, and a declined invitation can still be opened again.
