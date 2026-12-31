@@ -891,9 +891,9 @@ func (d *Daemon) handleRoomRevoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // roomPageAct puts act, on the guest a click on the room's page names, to the user's passkey: it
-// answers with the signing page's address, to which the page adds the address to come back to, its
-// own identity page, on a computer and on a hosted page alike. refuse says why the act names nobody
-// it could change, or nothing.
+// answers with the signing page's address, to which the page adds the address to come back to: the
+// room's page on a computer, and on a hosted page that page's own address, the one page a hosted
+// machine serves. refuse says why the act names nobody it could change, or nothing.
 func (d *Daemon) roomPageAct(w http.ResponseWriter, r *http.Request, act string, refuse func(Room, string) string) {
 	var req struct {
 		RoomID string `json:"roomId"`

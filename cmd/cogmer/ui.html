@@ -466,7 +466,7 @@ function read(path){
       const err=document.createElement('span'); err.className='unverified'; err.hidden=true;
       // The name is given once the user's passkey approves it on the signing page, which the click goes
       // to at once and which brings the user back here.
-      save.onclick=()=>post('/names/name',{peer:u.peerId,name:input.value}).then(r=>{ if(r.error){err.textContent=r.error; err.hidden=false; return;} if(r.signUrl) window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+location.pathname})); });
+      save.onclick=()=>post('/names/name',{peer:u.peerId,name:input.value}).then(r=>{ if(r.error){err.textContent=r.error; err.hidden=false; return;} if(r.signUrl) window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:signReturn(state.room)})); });
       later.onclick=()=>post('/names/later',{peer:u.peerId});
       div.append(p,input,save,later,err); blocks.push(div);
     });
@@ -677,12 +677,19 @@ function read(path){
   });
   // goSign sends the user to the signing page.
   window.cogmerGoSign=window.cogmerGoSign||(u=>location.assign(u));
+  // signReturn is where the signing page brings the user back with the passkey's answer to an act asked
+  // for on this page about room, which showInvite hands to the machine: this room's page on the
+  // computer's own page, and on a hosted page the page's own address, which keeps the room, and the name
+  // an invitation is for, while the user signs. A hosted machine serves no page but that one.
+  function signReturn(room,name){
+    return VIEW ? VIEW.actReturn({room,roomName:roomTitle,name:name||''}) : location.origin+location.pathname;
+  }
   function removeGuest(b){
     // The room is the one shown when the user clicked, whatever the page shows by the time they answer.
     const room=guestRoom, user=b.dataset.user;
     b.disabled=true;
     post('/room/revoke',{roomId:room,user}).then(r=>{
-      if(r&&r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
+      if(r&&r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:signReturn(room)})); return; }
       b.disabled=false;
       const err=document.createElement('span'); err.className='err'; err.textContent=' Nobody was removed: '+((r&&r.error)||'the request failed.');
       b.after(err);
@@ -747,9 +754,9 @@ function read(path){
       p.appendChild(document.createTextNode(t+' '));
       const b=document.createElement('button'); b.type='button'; b.textContent='Acknowledge';
       // Acknowledging shares the user's turns with the newcomer, so it is approved with the passkey
-      // (D-496): the signing page brings the user back to this machine's identity page.
+      // (D-496): the signing page brings the user back to this page, which hands the answer to the machine.
       b.onclick=()=>post('/room/ack',{roomId:state.room,user:n.user}).then(r=>{
-        if(r&&r.signUrl){ (window.cogmerGoSign||(u=>location.assign(u)))(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
+        if(r&&r.signUrl){ (window.cogmerGoSign||(u=>location.assign(u)))(r.signUrl+'&'+new URLSearchParams({return:signReturn(state.room)})); return; }
         p.appendChild(document.createTextNode(' '+((r&&r.error)||'Not acknowledged.')));
       });
       p.appendChild(b);
@@ -892,8 +899,7 @@ function read(path){
           // The user's passkey makes the link, and the signing page, which the click goes to at once on
           // the computer's own page and on a hosted page alike, brings the user back to this page, which
           // shows the link here, where they asked for it.
-          if(r.signUrl&&VIEW&&VIEW.inviteReturn){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:VIEW.inviteReturn({room:inviteRoom,roomName:roomTitle,name:name.value.trim()})})); return; }
-          if(r.signUrl&&!VIEW){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+location.pathname})); return; }
+          if(r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:signReturn(inviteRoom,name.value.trim())})); return; }
           // A colleague the user already knows needs no link, and is invited on the user's passkey as Remove
           // removes one, going straight to the signing page.
           if(r.known){ inviteKnown(r.known); return; }
@@ -929,7 +935,7 @@ function read(path){
   // on the user's passkey or a colleague's own act).
   function inviteKnown(user){
     post('/room/invite',{roomId:inviteRoom,user}).then(r=>{
-      if(r&&r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
+      if(r&&r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:signReturn(inviteRoom)})); return; }
       inviteError=(r&&r.error)||'the request failed.'; renderInvite();
     });
   }
@@ -941,9 +947,9 @@ function read(path){
     // hands it to the machine, which carries the act out, and an invitation link it made shows here,
     // under the button the user pressed: a hosted page keeps the room and the name while the user signs,
     // and the computer's own page is the room's page they approved the card on.
-    const back=VIEW?VIEW.inviteSigned:localSigned;
+    const back=VIEW?VIEW.actSigned:localSigned;
     if(back&&(!VIEW||back.room===state.room)){
-      if(VIEW) VIEW.inviteSigned=null; else localSigned=null;
+      if(VIEW) VIEW.actSigned=null; else localSigned=null;
       post('/identity/passkey/signed',back.fields).then(r=>{
         if(r&&r.link){ inviteMade={name:back.name||r.for||'your colleague',url:r.link}; inviteError=''; inviteNote=''; }
         else if(r&&r.done){ inviteNote=r.done; }

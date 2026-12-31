@@ -181,6 +181,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "act approval, acknowledging a newcomer", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}),
 				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}).Hash()),
 				Shows: []string{"Sharing your turns in an enclave", "Who: Nia", "Room: haze-creek"}, Hides: []string{"Warning"}},
+			// A colleague the user knows is invited from the room page's Make the link, the only button that
+			// asks for it, so the line that names the click names that button.
+			{Name: "act approval, inviting a known colleague from a page", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek", FromPage: true}),
+				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek", FromPage: true}).Hash()),
+				Shows: []string{"If you didn't just click Make the link, choose No"}, Hides: []string{"click Invite,"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"Your cloud session takes part in this room as you", "Room's identifier: room-a", "Session's key: " + m.id}},
 			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
