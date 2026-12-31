@@ -135,3 +135,33 @@ func TestAStructureOnlyMachineKeepsTheOutlineOfAnEventOfAnUnknownTypeSentWhole(t
 		t.Fatal("the structure-only machine refused the event of an unknown type")
 	}
 }
+
+// A retention counts and deletes an event of a type this build does not know as it does a turn, so
+// that what an operator's retention bounds holds for what a later release sends (D-513; D-364, a
+// daemon keeps of each room only the newest history its operator's configuration file allows).
+func TestARetentionDeletesAnEventOfATypeThisBuildDoesNotKnowAsATurn(t *testing.T) {
+	ana := newTestUser(t)
+	full, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	noConfig(t, full)
+	full.say(t, room.RoomID, "s", inventedEventType, "OLD UNKNOWN "+strings.Repeat("x", retainTurn))
+	sayBig(t, full, room.RoomID, 0, 30)
+	full.say(t, room.RoomID, "s", inventedEventType, "NEW UNKNOWN")
+	writeConfig(t, full, `{"retention": "1MB"}`)
+	full.d.retainPass()
+
+	var old, recent bool
+	for _, e := range heldEvents(t, full, room.RoomID) {
+		old = old || strings.HasPrefix(e.Content, "OLD UNKNOWN")
+		recent = recent || e.Content == "NEW UNKNOWN"
+	}
+	if old {
+		t.Error("the retention kept an old event of an unknown type past its bound")
+	}
+	if !recent {
+		t.Error("the retention deleted the newest event of an unknown type")
+	}
+	if turns, guests := turnsHeld(t, full, room.RoomID); len(turns) == 0 || len(turns) > 10 || guests == 0 {
+		t.Errorf("the retention left turns %v and %d changes to the guest list", turns, guests)
+	}
+}

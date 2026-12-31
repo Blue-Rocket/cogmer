@@ -38,8 +38,7 @@ CREATE TABLE IF NOT EXISTS dropped_holders (
   PRIMARY KEY (room_id, machine)
 );`
 
-// turnTypesSQL is the event types retention deletes: a room's turns and the images shown after
-// them. Every other event, a change to the guest list among them, is kept.
+// turnTypesSQL is the event types of a room's turns and the images shown after them.
 var turnTypesSQL = fmt.Sprintf("('%s','%s','%s')", EventUserPrompt, EventAssistantMessage, EventUserImage)
 
 func isTurnType(t string) bool {
@@ -47,14 +46,26 @@ func isTurnType(t string) bool {
 }
 
 // isKnownEventType reports whether this build knows what an event of type t means. An event of any
-// other type is a later release's, signed and verified as every event is: it is stored, passed on
-// and withheld from a newcomer to an enclave as a turn is, and it is never shown, counted as a turn
-// or given to an assistant, since this build cannot say what it means (D-513, an event of a type a
+// other type is a later release's, signed and verified as every event is: it is stored, passed on,
+// withheld from a newcomer to an enclave and deleted by a retention as a turn is, and it is never
+// shown, counted among a colleague's turns or given to an assistant, since this build cannot say
+// what it means (D-513, an event of a type a
 // machine does not know is kept and passed on, and never shown or given to an assistant).
 // TestAnEventOfATypeThisBuildDoesNotKnowIsKeptAndPassedOnAndNeverShownOrGiven holds it.
 func isKnownEventType(t string) bool {
 	return isTurnType(t) || isStructureEventType(t)
 }
+
+// retainedSQL is the condition on an event's type for the events a retention counts and deletes:
+// every event that is not a change to the room's structure, which is kept since the guest list and
+// the cutoffs are computed from it. An event of a type this build does not know is counted and
+// deleted as a turn is, since it is kept as a turn is and may hold what a retention bounds (D-513,
+// an event of a type a machine does not know is kept and passed on).
+// TestARetentionDeletesAnEventOfATypeThisBuildDoesNotKnowAsATurn holds it.
+var retainedSQL = `event_type NOT IN ` + structureTypesSQL
+
+// isRetainedType is retainedSQL for one event's type.
+func isRetainedType(t string) bool { return !isStructureEventType(t) }
 
 // sizeOf is the bytes a stored turn's row counts for against the bound: its text, its metadata
 // and its signer's certificate chain, which Insert records. windowCuts adds the images the turn names.
@@ -91,7 +102,7 @@ func (s *Store) Dropped(room string) (map[string]int64, error) {
 // rooms).
 func (s *Store) windowCuts(room string, bound int64) (map[string]int64, error) {
 	rows, err := s.db.Query(`SELECT timestamp, `+sizeOf+`, CASE WHEN metadata LIKE '%"images"%' THEN metadata END
-		FROM events INDEXED BY idx_events_room_time WHERE room_id = ? AND event_type IN `+turnTypesSQL+`
+		FROM events INDEXED BY idx_events_room_time WHERE room_id = ? AND `+retainedSQL+`
 		AND content IS NOT NULL ORDER BY timestamp DESC`, room)
 	if err != nil {
 		return nil, err
@@ -177,7 +188,7 @@ func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 			continue
 		}
 		res, err := tx.Exec(`DELETE FROM events WHERE room_id = ? AND signer = ? AND peer_sequence <= ?
-			AND event_type IN `+turnTypesSQL+` AND content IS NOT NULL`, room, k, through)
+			AND `+retainedSQL+` AND content IS NOT NULL`, room, k, through)
 		if err != nil {
 			return 0, err
 		}
@@ -513,7 +524,7 @@ func (s *Store) lacksEarlier(room string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rows, err := s.db.Query(`SELECT signer, MIN(peer_sequence) FROM events WHERE room_id = ? AND event_type IN `+turnTypesSQL+` GROUP BY signer`, room)
+	rows, err := s.db.Query(`SELECT signer, MIN(peer_sequence) FROM events WHERE room_id = ? AND `+retainedSQL+` GROUP BY signer`, room)
 	if err != nil {
 		return false, err
 	}

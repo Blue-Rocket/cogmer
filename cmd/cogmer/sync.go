@@ -304,7 +304,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// told where they end for each signer, so that it records them as deleted. The window is
 	// cut only when the page holds a turn, so that a poll with nothing to send costs nothing.
 	var outside map[string]int64
-	if req.Window > 0 && form == pageWhole && slices.ContainsFunc(evs, func(e Event) bool { return isTurnType(e.EventType) }) {
+	if req.Window > 0 && form == pageWhole && slices.ContainsFunc(evs, func(e Event) bool { return isRetainedType(e.EventType) }) {
 		cuts, err := store.windowCuts(room.RoomID, req.Window)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -944,7 +944,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer readList()
 	for i := range events {
 		ev := events[i]
-		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
+		if isRetainedType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
 			continue
 		}
 		structureChange := isStructureEventType(ev.EventType)
