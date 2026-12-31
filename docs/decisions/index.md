@@ -154,7 +154,7 @@ A peer's key, its name, and what its signatures cover.
 - D-154 An event whose signature fails is refused, not quarantined
 - D-156 Only a key can be admitted
 - D-160 The address in a sync request is signed
-- D-174 A peer name that matches more than one key is reported and never chosen
+- D-174 A typed name that could mean more than one colleague is refused unless a page shows one by it
 - D-182 A display name a peer asserts for itself has no uniqueness constraint
 - D-186 A user chooses the name colleagues see when the user identity is made
 - D-189 Nothing is carried forward from a former name
