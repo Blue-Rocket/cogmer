@@ -718,6 +718,16 @@ function read(path){
       p.textContent=g.name+'\u2019s reply said their machine is hosted by '+g.unconfirmed+', and no certificate from '+g.unconfirmed+' says so for a machine of theirs here, so where their machine runs is not confirmed.';
       nc.appendChild(p); unconfirmed++;
     });
+    // A colleague let in whose machines have not yet taken the offer that tells them so is named
+    // outside the closed list, since the inviting user's page would otherwise read as finished while
+    // the colleague's page still says it is waiting (D-105, an invitation is delivered to a paired
+    // guest as an offer over the paired channel).
+    let offerWaiting=0;
+    list.filter(g=>g.offerWaiting&&g.state==='guest').forEach(g=>{
+      const p=document.createElement('p'); p.className='offerWaiting';
+      p.textContent=g.name+' is let in, and none of their machines has been reachable to hear it yet. This machine keeps telling them while it is on, and they can join once one of their machines is.';
+      nc.appendChild(p); offerWaiting++;
+    });
     // A guest whose turns are held back because the user did not verify them and nobody the user
     // verified vouched for them is named outside the closed list, with what clears it, since a room
     // silenced by the gate looks like one where nobody is talking (§25, verification is a gate, not a
@@ -764,7 +774,7 @@ function read(path){
         +'An invitation link between '+them+' and you, or between '+them+' and someone in the room you verified, puts it right: Invite a colleague by link makes one.';
       nc.appendChild(p); broken++;
     });
-    nc.hidden=!state.enclave&&!unconfirmed&&!held&&!broken;
+    nc.hidden=!state.enclave&&!unconfirmed&&!held&&!broken&&!offerWaiting;
   }
 
   // A colleague the user has not verified is invited by a link the user sends them over a chat or an

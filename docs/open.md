@@ -65,10 +65,6 @@ a block the user sees, and no protection where the hook is disabled or fails ope
 is down. Not tried: an interactive session, Windows, Codex and Cowork. Running the same test with an
 allowed command, and with the Codex skill, would show how much the permission check covers.
 
-**An offer that does not reach the colleague's machines when the inviting user confirms the reply is never sent again.** The first release waits on this item, because a colleague can be left unable to join, with nothing telling either user. Read from the code on 2026-12-28: the inviting machine delivers the offer once, at the confirmation (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), waking a hosted machine first, and only logs a failure. A colleague whose computer was asleep or offline at that moment keeps the room on their page as joining and waiting for the inviting user (D-464, accepting an invitation by link is a pending join), with nothing that would tell them they were let in, while the inviting user's page says they were added.
-
-The inviting machine could send the offer again, at its next exchanges, to the colleague's machines that have not yet asked for the room, until one takes it or the invitation's 30 days end. It costs a list of undelivered offers on the inviting machine and a retry in a loop the machine already runs. No run has shown the failure yet.
-
 ## Installing and the first commands
 
 A new user installs the plugin, and the first commands they run answer instead of failing.
@@ -286,8 +282,6 @@ The options, each with its cost:
 **What Codex records for a skill picked in the desktop app, and for a prompt that names the skill, is not observed.** The message check in Codex takes only a message every item of which Codex marks as the user's own text (B44, Codex marks the user's own text in a rollout apart from the context it adds), seen on 2026-12-22 in a Codex 0.175 rollout made by `codex exec`. A picked skill may add an item of another kind, which would refuse every such act from a prompt that used the picker. A hand run in the ChatGPT or Codex app, recorded in a commit, would answer it.
 
 **A turn in which the model ran a cogmer command still shares its prompt.** D-209 (a command in a session is no turn of the room) holds back the answer of such a turn, but the prompt was sent when it was submitted, before cogmer could know a command would run, so "who's in the room?" asked in words reaches colleagues. Holding every prompt until the turn's stop would close it at the cost of colleagues seeing each prompt only with its answer.
-
-**An offer a verified guest's machines cannot take when the invitation is made is never sent again.** §12 has the offer reach the guest once one of their machines can be reached, and D-105 (an invitation is delivered to a paired guest as an offer over the paired channel) sends no string by hand in its place. As of 2026-12-29 the daemon sends waiting offers again only when a colleague's reply link is confirmed, so a guest whose machines were asleep when they were let in is not told until the user invites them again, which sends the offer with no tap since they are on the guest list already. Sending waiting offers again whenever a colleague's machine next answers would fix it.
 
 ## Somebody else uses it
 

@@ -130,7 +130,7 @@ func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
 		names = append(names, r.RoomName)
 	}
 
-	host.deliverPending(guest.id.Peer())
+	host.deliverPending(guest.id.Peer(), time.Now().Add(linkInvitationTTL))
 
 	if got := len(guest.members.Offers()); got != 2 {
 		t.Fatalf("%d offers delivered, want %d", got, len(names))

@@ -185,6 +185,8 @@ type Daemon struct {
 	// hostingOffered says whether the domain's hosting service last said it offers hosting
 	// (D-439, a user with an identity gets a hosted machine through the account service).
 	hostingOffered atomic.Bool
+	// sendingOffers is held while a pass sends the offers owed to colleagues (sendOwedOffers).
+	sendingOffers atomic.Bool
 	// hostingWaitlist says whether that service last said its waitlist is on.
 	hostingWaitlist atomic.Bool
 	cloudLoop       sync.Once

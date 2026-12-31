@@ -320,19 +320,6 @@ func (d *Daemon) deliverOfferTo(peerID, addr string, r Room) error {
 	return nil
 }
 
-// deliverPending sends whatever was waiting for a peer, which is every room they
-// have been admitted to. Called when a verification completes: the sequence a host
-// expects — invite, then verify — produces the room at the end of it rather than a
-// silent one in the middle (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
-func (d *Daemon) deliverPending(peerID string) {
-	for _, r := range d.members.RoomsAdmitting(peerID) {
-		if err := d.deliverOffer(peerID, r); err != nil {
-			log.Printf("offer: could not tell %s about %s (%v); they can still be sent the invitation line",
-				PeerName(peerID), r.RoomName, err)
-		}
-	}
-}
-
 type sendOfferRequest struct {
 	Peer   string `json:"peer"`
 	RoomID string `json:"roomId"`

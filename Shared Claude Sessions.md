@@ -2364,6 +2364,12 @@ theirs, so that the colleague reads what the inviting user wrote on their machin
 session in the room. A colleague who accepted on another of their machines finds the room on that
 machine's pages as let in, with how to bring Claude in.
 
+The inviting user's machine tells the colleague's machines that the colleague is let in until one of
+them has heard it, for as long as the invitation could have been answered, and the room's page says
+until then that none of the colleague's machines has been reachable to hear it, so that a colleague
+whose computer was asleep when the reply was confirmed is let in once it wakes, and neither user is left
+believing the colleague is in while the colleague's page says it waits.
+
 No session joins a room by accepting an invitation or by being let in alone, because a session
 started for other work must never be tied to a room. The page of the reply and the colleague's pages
 say how a session of the colleague's comes in: on a computer, the session where the colleague sent the

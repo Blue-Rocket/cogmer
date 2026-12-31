@@ -364,6 +364,10 @@ type uiGuest struct {
 	// ChainBroke says the chain through VouchedBy broke, so that only the guest's turns from
 	// before it broke are accepted.
 	ChainBroke bool `json:"chainBroke,omitempty"`
+	// OfferWaiting says that none of the guest's machines has taken the offer that tells them they
+	// were let in, which this machine sends again until one does (D-105, an invitation is delivered
+	// to a paired guest as an offer over the paired channel).
+	OfferWaiting bool `json:"offerWaiting,omitempty"`
 	// State is "guest", "removed", or "unsettled" for a user an invitation counted
 	// for whom the list does not admit, because the room's record of changes never
 	// settles (D-235), so the view does not present them as a guest.
@@ -461,6 +465,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			Disclosure: d.disclosureOf(u), Joined: joined[u], TookPart: tookPart[u]}
 		if !v.Self {
 			v.Known = d.knownAs(u)
+			v.OfferWaiting = !v.Joined && d.members.offerWaiting(u, roomID)
 		}
 		if claim := claims[u].HostedBy; claim != "" && v.Joined && !confirmsHost(v.HostedBy, claim) {
 			v.Unconfirmed = claim
