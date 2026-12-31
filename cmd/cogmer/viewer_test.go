@@ -550,6 +550,11 @@ func TestATurnEntersTheRoomWithoutTheAddressesOfPagesThatActForItsUser(t *testin
 		{"[room](http://localhost:4782/room/x)", lp},
 		{"http://127.1:4782/identity and http://[::1]:4782/", lp + " and " + lp},
 		{"`http://0x7f000001:4782/`", "`" + lp + "`"},
+		{"https://sign.%65xample.test/x", sp},
+		{"https://sign." + testDomain + "\\sign", sp},
+		{"http://127.0.0.1:04782/identity", lp},
+		{"h\u200dttps:/\u200b/sign." + testDomain + "/x", sp},
+		{"https://sign." + testDomain + "\u200b/x", sp},
 		{"The dev server is at http://localhost:3000/ and https://sign.example.org/x.", "The dev server is at http://localhost:3000/ and https://sign.example.org/x."},
 		{"See https://example.com/a?b=c#d", "See https://example.com/a?b=c#d"},
 	}

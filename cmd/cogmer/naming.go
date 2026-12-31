@@ -186,6 +186,19 @@ func (m *Membership) names() nameTable {
 			if len(peers) < 2 {
 				continue
 			}
+			// A claim shown without the end of a key that looks like another colleague's name with
+			// the end of a key, such as Sam.wAlK beside Sam·wAlK, is told apart, and the other
+			// colleague keeps the form they are shown by.
+			claimed := false
+			for _, peer := range peers {
+				if t.alone[peer] {
+					delete(t.alone, peer)
+					base[peer], chars[peer], longer, claimed = t.called[peer], standInChars, true, true
+				}
+			}
+			if claimed {
+				continue
+			}
 			for _, peer := range peers {
 				if n, ok := chars[peer]; ok && n < len(keyBody(peer)) {
 					chars[peer], longer = n+1, true

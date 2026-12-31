@@ -1077,13 +1077,17 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	}
 	standIn, given := false, len(matches) > 1
 	if len(matches) == 0 {
+		// A colleague the user has not named is shown by their claim without the end of their key
+		// when no other colleague is shown by a name that looks like it, and that name reaches them;
+		// a form that reads both as such a claim and as a name with the end of a key names nobody
+		// (D-316).
 		matches = names.resolveStandIn(arg)
-		standIn = len(matches) > 1
-		if len(matches) == 0 {
-			// A colleague the user has not named is shown by their claim alone when no other
-			// colleague is shown by a name that looks like it, and that name reaches them (D-316).
-			matches = names.resolveAlone(arg)
+		for _, k := range names.resolveAlone(arg) {
+			if !slices.Contains(matches, k) {
+				matches = append(matches, k)
+			}
 		}
+		standIn = len(matches) > 1
 	} else if strings.Contains(arg, ".") {
 		// A name the user gave may hold a full stop, which a name with the end of a key
 		// may also be typed with, so a form that reads both ways names nobody (D-316).

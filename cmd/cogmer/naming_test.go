@@ -712,7 +712,7 @@ func TestAClaimOfAnotherColleaguesDerivedNameIsToldApart(t *testing.T) {
 // key typed with a full stop, is shown with the end of the claimant's key, and a colleague shown
 // with the end of their key keeps the form a command reaches them by (D-316).
 func TestAClaimCopyingANameWithTheEndOfAKeyIsToldApart(t *testing.T) {
-	for _, mark := range []string{"·", "∙", "⋅", "・", "."} {
+	for _, mark := range []string{"·", "∙", "⋅", "・", ".", "\u2E33", "\u318D", "\u119E", "\u0F0B", "\u2024", "\uFE52", "\u02D1", "\U00010101"} {
 		m := testMembership(t)
 		sam1, sam2, claimant := testUserID(t), testUserID(t), testUserID(t)
 		recordClaiming(t, m, sam1, "Sam", 1)
@@ -744,7 +744,9 @@ func TestAClaimCopyingANameWithTheEndOfAKeyIsToldApart(t *testing.T) {
 // with the end of the claimant's key, and the name the user gave is shown alone (D-316).
 func TestAClaimNobodyCanTellFromAnotherNameIsToldApart(t *testing.T) {
 	for claim, given := range map[string]string{"Rosa\u034f": "Rosa", "Rosa\u3164": "Rosa", "Rosa\u2800": "Rosa", "rosa": "Rosa",
-		"ROSA": "Rosa", "R\u043esa": "Rosa", "\u0405\u0430\u0455\u04bb\u0430": "Sasha"} {
+		"ROSA": "Rosa", "R\u043esa": "Rosa", "\u0405\u0430\u0455\u04bb\u0430": "Sasha",
+		"Jo\u0570n": "John", "\u13ABohn": "John", "\u04AE\u043e\u0455\u04bb\u0456": "Yoshi", "\u039C\u039F": "MO",
+		"0lga": "Olga", "AI": "Al", "Kirn": "Kim", "\uFF32osa": "Rosa", "Ro\U0001D42Ca": "Rosa", "R\u1D0F\u0455a": "Rosa"} {
 		m := testMembership(t)
 		rosa, claimant := testUserID(t), testUserID(t)
 		if err := m.Allow(rosa, given); err != nil {
@@ -813,5 +815,25 @@ func TestNamesTheUserGaveThatLookTheSameAreOneName(t *testing.T) {
 	}
 	if c := m.NameClashes(); len(c) != 1 || !c[0].Noticed {
 		t.Errorf("dismissing the notice did not mark both keys: %+v", c)
+	}
+}
+
+// A name that holds the mark or a full stop anywhere but before the end of a key, or is written in
+// one script or in the scripts written together in Japanese, is shown as claimed when nobody else is
+// shown alike, and may be given as a name (D-316).
+func TestOrdinaryNamesAreShownAsClaimedAndMayBeGiven(t *testing.T) {
+	for _, name := range []string{"李雷", "Zoë", "ジョン・スミス", "john.smith", "J. Smith", "Ana-María", "O'Brien", "山田たろう", "Ольга"} {
+		m := testMembership(t)
+		p := testUserID(t)
+		recordClaiming(t, m, p, name, 1)
+		if got := m.Called(p); got != name {
+			t.Errorf("%q is shown as %q", name, got)
+		}
+		if got, err := resolvePeer(m, name); err != nil || got != p {
+			t.Errorf("%q as typed reached %q (%v)", name, got, err)
+		}
+		if err := testMembership(t).Allow(testUserID(t), name); err != nil {
+			t.Errorf("%q could not be given as a name: %v", name, err)
+		}
 	}
 }

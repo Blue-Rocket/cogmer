@@ -841,7 +841,7 @@ func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
 	}
-	if holdsMark(name) {
+	if readsAsStandIn(name) {
 		return &ReservedMarkError{Name: name}
 	}
 	// A name that looks the same as one another key has is that name (D-315, a name the user gave

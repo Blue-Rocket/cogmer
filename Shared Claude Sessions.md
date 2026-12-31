@@ -811,9 +811,10 @@ Names that differ only in case, in characters drawn as nothing, or in letters of
 alphabet drawn alike look the same, so that neither a claim nor a name the user gave can pass for
 another colleague's name by a difference nobody sees.
 
-A claim that holds the mark between a name and the end of a key, or a character drawn like it,
-or that mixes letters of alphabets drawn alike, such as Latin and Cyrillic, is always shown with
-the end of the claimant's key, so that no claim copies how another colleague is shown.
+A claim that ends as a name with the end of a key does, in the mark or a character drawn like
+it followed by characters a key is written in, or that mixes letters of scripts not written
+together, such as Latin and Cyrillic, is always shown with the end of the claimant's key, so that
+no claim copies how another colleague is shown.
 
 Where the user is present and the colleague claims a name, as a link or an invitation
 carries, it is offered as the name to give, and nothing is written until the user gives it.
@@ -841,9 +842,10 @@ more than one key, and refuses a name the user gave more than one key, listing e
 the end of its key.
 
 The mark between a name and the end of a key is kept for that use: a name the user types
-holding it is refused, so that no name copies how another colleague is shown. Where the
-mark is typed as a full stop and the result also reads as a name the user gave, the command
-names nobody until the user types the mark as shown or gives the key.
+that ends in it followed by characters a key is written in is refused, so that no name copies
+how another colleague is shown. Where the mark is typed as a full stop and the result also reads
+as a name the user gave or a claim shown as it is, the command names nobody until the user types
+the mark as shown or gives the key.
 
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification never rests on it, and the derived name is shown beside every colleague not

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -364,12 +365,48 @@ const (
 	localLinkPlaceholder = "[link to a cogmer page on its writer's computer]"
 )
 
-// issuedLink is an http or https address in a turn, its host in brackets when it is an IPv6
-// address, ending before a space, a quotation mark, a bracket or a backtick; markdownIssuedLink is a Markdown link whose target is one.
+// issuedLink is an http or https address in a turn, its scheme possibly broken by characters drawn
+// as nothing, its host in brackets when it is an IPv6 address, ending before a space, a quotation
+// mark, a bracket or a backtick; markdownIssuedLink is a Markdown link whose target is one.
 var (
-	issuedLink         = regexp.MustCompile(`(?i)https?://(?:\[[0-9a-f:.]+\])?[^\s<>"'\x60()\[\]{}]*`)
-	markdownIssuedLink = regexp.MustCompile(`(?i)\[[^\]\n]*\]\(\s*<?(https?://(?:\[[0-9a-f:.]+\])?[^\s<>"'\x60()\[\]{}]*)>?\s*\)`)
+	issuedLink         = regexp.MustCompile(`(?i)` + issuedLinkPattern)
+	markdownIssuedLink = regexp.MustCompile(`(?i)\[[^\]\n]*\]\(\s*<?(` + issuedLinkPattern + `)>?\s*\)`)
 )
+
+var issuedLinkPattern = func() string {
+	gap := `[\x{00AD}\x{200B}-\x{200F}\x{2060}-\x{2064}\x{FEFF}]*`
+	return `h` + gap + `t` + gap + `t` + gap + `p` + gap + `(?:s` + gap + `)?:` + gap + `/` + gap + `/` +
+		`(?:\[[0-9a-f:.]+\])?[^\s<>"'\x60()\[\]{}]*`
+}()
+
+// issuedURL reads an address in a turn as a browser would reach it: with the characters drawn as
+// nothing removed, a backslash read as a slash, and the host's percent-encoding decoded.
+func issuedURL(raw string) (*url.URL, error) {
+	raw = strings.ReplaceAll(strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, raw), `\`, "/")
+	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+		if host, err := url.PathUnescape(rest[:end]); err == nil {
+			raw = scheme + "://" + host + rest[end:]
+		}
+	}
+	return url.Parse(raw)
+}
+
+// samePort reports whether two ports are one number, so that a port written with leading zeros is
+// the port a browser reaches.
+func samePort(a, b string) bool {
+	x, errA := strconv.Atoi(a)
+	y, errB := strconv.Atoi(b)
+	return errA == nil && errB == nil && x == y
+}
 
 // withoutIssuedLinks is text with each address of a page the daemon gives its user, which acts for
 // that user, replaced by a placeholder: the signing pages of domain, and this computer's cogmer page
@@ -378,12 +415,12 @@ var (
 // view shows such an address only as text, and this keeps it out of every other route a turn takes,
 // such as the block given to a colleague's assistant, from which it could be repeated as a link.
 func withoutIssuedLinks(text, domain, local string) string {
-	if !strings.Contains(strings.ToLower(text), "http") {
+	if !strings.ContainsRune(text, ':') {
 		return text
 	}
 	_, port, _ := net.SplitHostPort(local)
 	placeholder := func(raw string) string {
-		u, err := url.Parse(raw)
+		u, err := issuedURL(raw)
 		if err != nil || u.Host == "" {
 			return ""
 		}
@@ -391,7 +428,7 @@ func withoutIssuedLinks(text, domain, local string) string {
 		switch {
 		case domain != "" && host == "sign."+strings.ToLower(domain):
 			return signLinkPlaceholder
-		case port != "" && u.Port() == port && onOwnMachine(host):
+		case port != "" && samePort(u.Port(), port) && onOwnMachine(host):
 			return localLinkPlaceholder
 		}
 		return ""

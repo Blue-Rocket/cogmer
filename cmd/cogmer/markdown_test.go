@@ -302,6 +302,7 @@ func TestEverySpellingOfAnAddressThatActsForTheReaderIsShownAndNeverFollowed(t *
 		"http://0x7f.1/", "http://127.0.0.1./", "http://[::ffff:127.0.0.1]/", "http://999.1/",
 		"[x](http://ｓｉｇｎ．example.org/)", "[x](http://１２７.0.0.1:4810/)", "[x](http://LOCALHOST:4810/)",
 		"https://account.cogmer.dev/#add", "https://rosa.cogmer.dev/", "https://ACCOUNT.cogmer.dev./",
+		"http://a-.\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54/",
 	} {
 		if !strings.HasPrefix(in, "[") {
 			in = "[x](" + in + ")"

@@ -176,7 +176,7 @@ func followable(dest, domain string) bool {
 
 // hostMapping writes a host as a browser looks it up, so that a host written in full-width
 // characters or capitals is the host the browser reaches (UTS46).
-var hostMapping = idna.New(idna.MapForLookup(), idna.Transitional(false))
+var hostMapping = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.CheckHyphens(false))
 
 // actsForReader reports whether u is on the reader's own machine, on a domain's signing pages, or
 // under the reader's own domain, whose account and hosted machine pages act for the reader. The host
