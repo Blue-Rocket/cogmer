@@ -7,7 +7,7 @@
 **Why a decision.** It governs every event type a release adds after the first release, and what a machine of the first release does with each of them for as long as a colleague runs it. Every place that chooses events by type has to follow it, the query for what an assistant is given, the room's page, room-log, the retention and the enclave's rule for what a newcomer is sent among them, and a comment at one of them would not reach a maintainer adding another. No test can hold a promise about what a later release may send.
 
 **Rejected.**
-- *Refusing an event of an unknown type.* A refused event is not held, so its signer's run of held events stops at it, and every poll asks for the event again from there.
+- *Discarding an event of an unknown type.* A discarded event is not held, so its signer's run of held events stops at it, and every poll asks for the event again from there.
 - *Showing or giving an event of an unknown type as an ordinary turn.* Its text would reach a session and the room's page with a meaning the writer's release gave it and this one cannot check.
 - *Choosing what to give an assistant by excluding the types that are not turns.* Every type a later release adds would then be given by every older machine.
 
