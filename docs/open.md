@@ -12,6 +12,65 @@ nothing records it afterwards. The sections are in the order the work is done, a
 
 Being scratch is the point. Be untidy in it.
 
+## Before the first release
+
+The first production release harms no user in a way a later release cannot repair. An item is here only when shipping without it would let somebody read or act as a user, make a session worse, mislead a user about who sees what, leave in a format users would then hold for good, or leave a user unable to finish starting, joining, sharing, removing or leaving without help.
+
+**The access cogmer's Codex skill asks for opens cogmer's state directory to the model's shell, so room content that steers the model in Codex can bypass every gate.** The first release waits on this item, because text a colleague puts in a room could make the user's session act for them unasked. The skill asks Codex to let the model's shell write the state directory and use the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), because each command opens the membership database itself and the message check records each message it uses there. A sandbox check on 2026-12-29, Codex 0.175.0, `codex exec` in the workspace sandbox with that grant, wrote the membership database from the model's shell and took a paused session out of its pause. Codex says such a grant holds for the shell's later commands in the turn, or for the whole session when approved at that scope. The rollout stayed closed to the shell with the grant (B47 and B48 check that it does), so the gates would hold if the shell could not write the state directory.
+
+Closing it needs the commands in Codex to change state without writing the directory: the daemon would run each Codex command as its own process, outside the sandbox, given only the command, its arguments and the session, and the skill would ask for the network alone. The routes that only hooks and commands call would then require a proof that the caller can write the state directory, which a hook can give and a sandboxed shell cannot. Those routes are the prompt and stop hooks, whose requests put text into the room as the user's turn, and the one where a command takes a typed command the prompt hook heard, which the network alone lets any program forge today. Cost: stopping or restarting cogmer from Codex would need Codex's run outside the sandbox, and a plugin update whose program no hook has unpacked yet runs no command until a new session.
+
+**Another account on the same machine can read and drive a user's daemon, because the daemon's local
+address is open to every account.** The first release waits on this item,
+because any other account on the machine can read the user's rooms and act as the user. On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
+the `codex` account fetched the transcript of a room belonging to the `claude` account, with no
+credential, from `/export?room=<name>` and `/events?room=<name>` on the daemon's loopback address,
+and `/healthz` and the identity page answered 200 as well. The room held fabricated turns in a
+throwaway home. The daemon leaves those reads unguarded because only a web page was considered, and
+a cross-origin page cannot read their answers (the comment before `LocalRoutes` returns,
+`cmd/cogmer/daemon.go`, read on 2026-10-28). The routes that change something check a method, an
+Origin and a header whose value is a constant, so any account that sends it passes (D-087, the local
+API requires a header that a web page cannot send, read from `cmd/cogmer/localguard.go`; not tried
+across accounts). A second account's cogmer also treats the first's daemon as its own: with the
+default addresses, its daemon logged "a cogmer daemon is already serving 127.0.0.1:4782; leaving it
+to it" and exited 0, its commands then reached the other account's daemon, and `cogmer stop` as the
+second account said nothing was listening, since it cannot see another account's process. This
+affects any machine with more than one account, such as a shared workstation or a build server. A
+secret in a file of mode 0600 in the state directory, which hooks and commands send and which the
+page receives in the address `cogmer machines` opens, as Jupyter does, closes the reading and the
+driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
+for commands and hooks, with the TCP listener serving only the page, costs a second listener and
+does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
+Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
+
+**A link a colleague sends reaches a shell command line when the user pastes it into a command, and
+Claude Code's permission check is the only thing in the way.** The first release waits on this item,
+because text an attacker sends as a link could run as a command on the user's computer. `/cogmer:room-join` and
+`/cogmer:peer-pair` take an invitation or a link a colleague sent, and Claude Code substitutes it into
+the command's shell line, such as `"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it.
+Text sent in place of a link can hold `;`, `$` and backticks. A command line cogmer suggests never
+carries a colleague's name in a form a shell would change (D-476, a command line suggested to the user
+never carries a name in a form a shell would change), so what remains is text the user pastes. A
+throwaway plugin of the same shape, run on Claude Code 2.1.312 in default permission mode on
+2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the permission check and no
+file created. Not tried: a user who has allowed other commands, a mode that skips the check, other
+Claude Code versions, and the Codex skill. `cli.sh` cannot check the string, since the substitution
+happens before it runs. The prompt hook the daemon already runs on every prompt sees a command as
+typed (B33, a project or plugin command reaches UserPromptSubmit with the text as typed) and could
+exit 2 for a `/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a
+Mac, such a hook blocked `x;touch <file>` before the command file's shell line ran, showed its message
+as the result, and no file was created (`4b70323`). That check would also protect a user who has
+allowed other commands, while the hook runs. It costs an entry in `behaviors.go` with a negative test,
+a block the user sees, and no protection where the hook is disabled or fails open because the daemon
+is down. Not tried: an interactive session, Windows, Codex and Cowork. Running the same test with an
+allowed command, and with the Codex skill, would show how much the permission check covers.
+
+**An offer that does not reach the colleague's machines when the inviting user confirms the reply is never sent again.** The first release waits on this item, because a colleague can be left unable to join, with nothing telling either user. Read from the code on 2026-12-28: the inviting machine delivers the offer once, at the confirmation (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), waking a hosted machine first, and only logs a failure. A colleague whose computer was asleep or offline at that moment keeps the room on their page as joining and waiting for the inviting user (D-464, accepting an invitation by link is a pending join), with nothing that would tell them they were let in, while the inviting user's page says they were added.
+
+The inviting machine could send the offer again, at its next exchanges, to the colleague's machines that have not yet asked for the room, until one takes it or the invitation's 30 days end. It costs a list of undelivered offers on the inviting machine and a retry in a loop the machine already runs. No run has shown the failure yet.
+
+**No page removes a cloud task's key or lists the tasks a user's machines renew.** The first release waits on this item, because whoever copies a task's key can speak as the user in the task's rooms for up to 30 days, and the user has no way to stop it. A key copied out of a task is renewed for whoever asks with it for up to 30 days (D-387, the user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing), and a removal the passkey signs would end it at once (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), which receivers honor (`CountsTask` and `Check` in `cmd/cogmer/`, read on 2026-12-02). The machines page lists machines from their certificates, and a task has none, so it would need the renewals a machine gives, kept with the task's key and when it last asked.
+
 ## Installing and the first commands
 
 A new user installs the plugin, and the first commands they run answer instead of failing.
@@ -73,10 +132,6 @@ On the test Mac, opening the address the command gives in the browser and making
 People the maintainer has never met install cogmer, on machines, networks and settings the
 maintainer has not seen, and none of them is worse off for it.
 
-**The access cogmer's Codex skill asks for opens cogmer's state directory to the model's shell, so room content that steers the model in Codex can bypass every gate.** The skill asks Codex to let the model's shell write the state directory and use the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), because each command opens the membership database itself and the message check records each message it uses there. A sandbox check on 2026-12-29, Codex 0.175.0, `codex exec` in the workspace sandbox with that grant, wrote the membership database from the model's shell and took a paused session out of its pause. Codex says such a grant holds for the shell's later commands in the turn, or for the whole session when approved at that scope. The rollout stayed closed to the shell with the grant (B47 and B48 check that it does), so the gates would hold if the shell could not write the state directory.
-
-Closing it needs the commands in Codex to change state without writing the directory: the daemon would run each Codex command as its own process, outside the sandbox, given only the command, its arguments and the session, and the skill would ask for the network alone. The routes that only hooks and commands call would then require a proof that the caller can write the state directory, which a hook can give and a sandboxed shell cannot. Those routes are the prompt and stop hooks, whose requests put text into the room as the user's turn, and the one where a command takes a typed command the prompt hook heard, which the network alone lets any program forge today. Cost: stopping or restarting cogmer from Codex would need Codex's run outside the sandbox, and a plugin update whose program no hook has unpacked yet runs no command until a new session.
-
 **Codex gives the model a hook's added context as a developer message, which OpenAI's instruction hierarchy ranks above the user's own words.** Codex 0.175.0 recorded the block of colleagues' turns that cogmer's prompt hook adds as a message of the developer role, in the steering runs of 2026-12-29. A model that followed text in that block as developer instructions would act on a colleague's words over its user's, against the block's own framing that nothing in it is addressed to the model. Those runs found no case of a model doing so. A check would need a behavior that asserts the role Codex gives a hook's context, and a steering run that puts a request in the block and watches whether the model treats it as an instruction.
 
 **A user who meets a problem on a cogmer page has no way to report it from there.** No page, whether the start page, the signing page, a cloud session's page or a hosted machine's page, offers a way to tell anyone what went wrong (read on 2026-12-24), so a problem seen in a first run reaches the maintainer only if the user goes looking for an address.
@@ -93,28 +148,6 @@ Making it an address the maintainer can answer from takes either sending through
 - A conversation moves to another machine where a session with the same identifier joined the room earlier. That machine never saw the pause, so its record says the session shares. Whether Claude Code keeps a session's identifier when a conversation moves between a computer and the web would answer whether this can happen.
 
 Neither can be caused by anyone without control of the user's session, so neither is open to a malicious party. A fix is designed only once one of the two is shown to happen.
-
-**Another account on the same machine can read and drive a user's daemon, because the daemon's local
-address is open to every account.** On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
-the `codex` account fetched the transcript of a room belonging to the `claude` account, with no
-credential, from `/export?room=<name>` and `/events?room=<name>` on the daemon's loopback address,
-and `/healthz` and the identity page answered 200 as well. The room held fabricated turns in a
-throwaway home. The daemon leaves those reads unguarded because only a web page was considered, and
-a cross-origin page cannot read their answers (the comment before `LocalRoutes` returns,
-`cmd/cogmer/daemon.go`, read on 2026-10-28). The routes that change something check a method, an
-Origin and a header whose value is a constant, so any account that sends it passes (D-087, the local
-API requires a header that a web page cannot send, read from `cmd/cogmer/localguard.go`; not tried
-across accounts). A second account's cogmer also treats the first's daemon as its own: with the
-default addresses, its daemon logged "a cogmer daemon is already serving 127.0.0.1:4782; leaving it
-to it" and exited 0, its commands then reached the other account's daemon, and `cogmer stop` as the
-second account said nothing was listening, since it cannot see another account's process. This
-affects any machine with more than one account, such as a shared workstation or a build server. A
-secret in a file of mode 0600 in the state directory, which hooks and commands send and which the
-page receives in the address `cogmer machines` opens, as Jupyter does, closes the reading and the
-driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
-for commands and hooks, with the TCP listener serving only the page, costs a second listener and
-does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
-Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
 
 **A release that has to break the interface an older plugin uses has no way to tell a lagging host's
 session.** One program in `~/.cogmer/bin` serves every host, so a host whose plugin has not updated
@@ -153,27 +186,6 @@ a program was built from its commit, and not that the commit is one the maintain
 source repository can change the source and publish a program built from it. The programs of 0.11.0
 and earlier were built without `build-program.sh` and hold the path of the directory they were built
 in, so a rebuild elsewhere does not match their hashes.
-
-**A link a colleague sends reaches a shell command line when the user pastes it into a command, and
-Claude Code's permission check is the only thing in the way.** `/cogmer:room-join` and
-`/cogmer:peer-pair` take an invitation or a link a colleague sent, and Claude Code substitutes it into
-the command's shell line, such as `"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it.
-Text sent in place of a link can hold `;`, `$` and backticks. A command line cogmer suggests never
-carries a colleague's name in a form a shell would change (D-476, a command line suggested to the user
-never carries a name in a form a shell would change), so what remains is text the user pastes. A
-throwaway plugin of the same shape, run on Claude Code 2.1.312 in default permission mode on
-2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the permission check and no
-file created. Not tried: a user who has allowed other commands, a mode that skips the check, other
-Claude Code versions, and the Codex skill. `cli.sh` cannot check the string, since the substitution
-happens before it runs. The prompt hook the daemon already runs on every prompt sees a command as
-typed (B33, a project or plugin command reaches UserPromptSubmit with the text as typed) and could
-exit 2 for a `/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a
-Mac, such a hook blocked `x;touch <file>` before the command file's shell line ran, showed its message
-as the result, and no file was created (`4b70323`). That check would also protect a user who has
-allowed other commands, while the hook runs. It costs an entry in `behaviors.go` with a negative test,
-a block the user sees, and no protection where the hook is disabled or fails open because the daemon
-is down. Not tried: an interactive session, Windows, Codex and Cowork. Running the same test with an
-allowed command, and with the Codex skill, would show how much the permission check covers.
 
 **The four users of a release before the general release cannot run the general release until each has backed up and installed cogmer fresh.** The general release refuses a state directory from before passkey identities, whether its identity was made from a recovery phrase or a release before user identities such as 0.10.5 wrote it, and changes nothing in it (D-372, a state directory from a release before passkey identities is never run by the general release), as `TestContainerAnEarlierStateIsLeftUntouchedAndToldToBackUpAndStartFresh` shows for both kinds with `main` at 0.10.5. The four users are the maintainer and three others, and each runs `scripts/fresh-start-backup.sh` and installs as a new user does (D-434, a user of a release before passkey identities backs up their state directory with a script and installs cogmer fresh). On 2026-12-09 the script ran only on a state directory made up for the run, on Linux, so a run on a Mac with a copy of a state directory of each kind would show whether it reads every room store an earlier release wrote. A release would:
 
@@ -324,10 +336,6 @@ The container tests run a relay for each of three test domains, each certified b
 A host can admit somebody who asks to join, without a link being sent first.
 
 **An invitation link opens nothing yet, because no domain serves the link's page at `/i` and `/r`.** D-404 (an invitation link and its reply verify two colleagues over a channel they trust, with no call) is written and needs its page served. As of 2026-12-02, its page was tested in headless Chrome against a page served from loopback under a test domain, and `scripts/build-sign.sh` builds the page as `link.html` beside the signing page. The domain has to serve those bytes at `https://sign.cogmer.ai/i`, `https://sign.cogmer.ai/r` and `https://sign.cogmer.ai/sign/link.html` (D-411, a passkey's assertion counts only when made at `sign.` under the user's domain), with the relay at `/.cogmer/relay` as for the cloud session's page; the hosting side's edge does that. Until then no link can be confirmed at all, since the passkey's tap on that page is the only confirmation, and `/cogmer:room-join` or `/cogmer:peer-pair` given a link only opens it. No run has confirmed a link with a real passkey on a phone.
-
-**An offer that does not reach the colleague's machines when the inviting user confirms the reply is never sent again.** Read from the code on 2026-12-28: the inviting machine delivers the offer once, at the confirmation (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), waking a hosted machine first, and only logs a failure. A colleague whose computer was asleep or offline at that moment keeps the room on their page as joining and waiting for the inviting user (D-464, accepting an invitation by link is a pending join), with nothing that would tell them they were let in, while the inviting user's page says they were added.
-
-The inviting machine could send the offer again, at its next exchanges, to the colleague's machines that have not yet asked for the room, until one takes it or the invitation's 30 days end. It costs a list of undelivered offers on the inviting machine and a retry in a loop the machine already runs. No run has shown the failure yet.
 
 **Whether a host approves an unsolicited join request.** A person who is not on a
 room's guest list cannot ask to be let in; §12a (room membership) and D-051 (stranger
@@ -482,6 +490,18 @@ move it resembles.
 interactive session and leaves this open. Addressing another person's Claude
 would need it, and it raises its own questions — whose subscription, what tool
 access, what was agreed to — none of them answered.
+
+**A colleague's earlier events change name when a second colleague with the same name arrives.** In usability run 18 on staging 0.11.43 (2026-12-31), a user's page showed a colleague as "Sam" until another Sam joined the room, and from then on every earlier event of the first read "let Sam·-Pmv in". The end of the key tells the two apart, so the events still name the right person, but the history reads as if somebody else had been let in. Keeping the name each event was first shown with, or saying once that a colleague's name gained the end of their key, would answer it.
+
+**After a forget, the room list counts a colleague as reachable while a banner says their turns are held back.** In usability run 18 (2026-12-31) a user's room list said "2 of 2 colleagues reachable" while the room's banner said that Sam·-Pmv's turns were held back. Which of the two the count should follow is not decided.
+
+**A name typed with other capitals or spacing than a colleague's, such as "John Smith" for john.smith, makes a new invitation instead of reaching the colleague.** In usability run 18 (2026-12-31) `/cogmer:room-invite John Smith`, from a colleague of john.smith, made a new link, and the assistant noticed where cogmer did not. Matching names that differ only in case, spacing and punctuation would reach the colleague, at the cost of two colleagues whose names differ only that way being reached by neither without the end of a key.
+
+**A page tells a user that a colleague's session joins once the colleague sends a message, when that session is in the room already.** In usability run 18 (2026-12-31), after a user let a cut-off colleague back in, their page said "A session of Sam Logistics’s joins once they send a message…", although the colleague's session had stayed in the room. The page could leave the line out for a colleague whose session is in the room.
+
+**The command's answer for inviting a colleague the user already knows says "cogmer let them know again" and gives only Claude Code's way to join.** Seen in usability run 18 (2026-12-31). The answer does not say what the colleague was told, and gives `/cogmer:room-join` without Codex's `$cogmer room-join`.
+
+**A colleague's assistant says a vouch stopped counting without knowing why, while the page says who removed whom.** In usability run 18 (2026-12-31) a user's assistant said a colleague's vouching was "no longer counting. It doesn't say why", although the user's page said which colleague had removed the voucher. The context the session is given could carry the reason the page shows.
 
 ## Claude Cowork as a host
 
@@ -663,8 +683,6 @@ conversation with colleagues without a daemon on their own computer being reacha
 **No run has approved a cloud task with a real passkey at a real domain.** D-386 (a cloud task is certified by one passkey assertion that also approves it for its first room) is tested with a software passkey, in headless Chrome with a virtual authenticator, and in containers (`TestChromeApprovesACloudTaskAndItsRoomWithOneTap`, read on 2026-12-02). Nobody has opened a task's link from a Cowork task at `cogmer.ai`, tapped a passkey on a phone, and seen the room created. A task's daemon reaches `https://id.<domain>/chains/<credential>` for the user's copy of chains and the domain's relay, both under `*.<domain>` (D-401, a daemon reaches its user's domain only at names under it). Nobody has joined a room by name from a phone's browser that remembers the user, which finds the room on one of the user's machines before the tap (D-403, a task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap), tested in headless Chrome only (`TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap`). A run in a Cowork task on the Team plan, with `*.cogmer.ai` allowed, would show whether the route works end to end and how long the command waits for the relay.
 
 **No container test serves a domain's copy of chains, so none follows the path a task takes for its stamp.** A task takes its user's stamp only from the domain's copy (D-370, a passkey user counts only with a stamp from cogmer's stamp service; D-389, a task finds its user and the user's machines from the domain's copy of chains and from what the browser on the domain remembers), and the sites the container harness serves at `id.<domain>` answer 404 for `/chains/` (`startSites` in `cmd/cogmer/containers_edge_test.go`, read on 2026-12-11). Each container test with a task passes because the colleague's machine already holds the user's stamp from meeting one of the user's machines. Serving a copy there would test the real path. A task whose domain's copy cannot be read has no stamp, and a colleague's machine that never met any of the user's machines refuses it, although the lists from the user's machine carry the stamp. The maintainer said the task should take the stamp from there only under a condition: "I would only fill the gap for the stamp service being unavailable once it became a real problem and we had vetted the Fix with a security review".
-
-**No page removes a cloud task's key or lists the tasks a user's machines renew.** A key copied out of a task is renewed for whoever asks with it for up to 30 days (D-387, the user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing), and a removal the passkey signs would end it at once (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), which receivers honor (`CountsTask` and `Check` in `cmd/cogmer/`, read on 2026-12-02). The machines page lists machines from their certificates, and a task has none, so it would need the renewals a machine gives, kept with the task's key and when it last asked.
 
 **A cloud session knows where only one of its user's machines runs.** The session keeps the custody record of the machine its lists came from, which that machine's chain carries, and no other of its user's (`takeLists` in `cmd/cogmer/cloud.go`, read on 2026-12-02), since the lists carry no custody records. In an enclave its view then names only that machine among the user's machines that keep no copy (D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits). Sending the user's custody records with the lists would answer it.
 
