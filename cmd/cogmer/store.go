@@ -748,12 +748,15 @@ func (s *Store) eventAtRow(row int64) (string, error) {
 // are never given to an assistant, since they are no turn of the room (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Nor is a row that
 // holds only an event's outline, whose text has not reached this machine (D-441, an event is
 // signed over a digest of its text and metadata, so that its outline verifies without them).
+// Only a prompt and an answer are given, named rather than every other type excluded, so that an
+// event of a type a later release adds is never given by this one (D-513, an event of a type a
+// machine does not know is kept and passed on, and never shown or given to an assistant).
 func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
-		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?, ?, ?, ?)
+		WHERE room_id = ? AND origin_session_id != ? AND event_type IN (?, ?)
 		  AND content IS NOT NULL
 		  AND event_id NOT IN (SELECT event_id FROM session_delivered WHERE origin_session_id = ?)
-		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, GuestAck, GuestVouch, EventMachineCutoff, sessionID)
+		`+orderBy, room, sessionID, EventUserPrompt, EventAssistantMessage, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -762,7 +765,7 @@ func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
 
 // turnAuthors is every user who wrote a turn this store holds in room, sorted.
 func (s *Store) turnAuthors(room string) []string {
-	rows, err := s.db.Query(`SELECT DISTINCT peer_id FROM events WHERE room_id = ? AND event_type NOT IN `+structureTypesSQL+`
+	rows, err := s.db.Query(`SELECT DISTINCT peer_id FROM events WHERE room_id = ? AND event_type IN `+turnTypesSQL+`
 		ORDER BY peer_id`, room)
 	if err != nil {
 		return nil
@@ -781,7 +784,7 @@ func (s *Store) turnAuthors(room string) []string {
 // lastTurnTimes is, for each user with a turn in room, when their latest turn says it was written.
 func (s *Store) lastTurnTimes(room string) map[string]time.Time {
 	out := map[string]time.Time{}
-	rows, err := s.db.Query(`SELECT peer_id, timestamp FROM events WHERE room_id = ? AND event_type NOT IN `+structureTypesSQL, room)
+	rows, err := s.db.Query(`SELECT peer_id, timestamp FROM events WHERE room_id = ? AND event_type IN `+turnTypesSQL, room)
 	if err != nil {
 		return out
 	}

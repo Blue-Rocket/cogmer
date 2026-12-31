@@ -369,6 +369,7 @@ Replicating events between peers: sequences, the wire format and recovery from l
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+- D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 
 ## transport
 
@@ -487,6 +488,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
 - D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
+- D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 
 ## daemon
 
@@ -652,6 +654,7 @@ The local HTTP API and the browser view.
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
 - D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 - D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
+- D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 
 ## commands
 
@@ -798,6 +801,7 @@ The stored tables, their migration and their archive.
 - D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
 - D-441 An event is signed over a digest of its text and metadata, so that its outline verifies without them
 - D-442 Every non-cloud machine of a user holds the structure of the user's ordinary rooms, and a room's turns are held where a session joined it and on the default machine
+- D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 
 ## behaviors
 
