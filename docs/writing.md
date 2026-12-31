@@ -85,6 +85,7 @@ are grouped by section, with gaps, so that a new rule never renumbers an old one
 | W-90 | the form of a commit message | judgment |
 | W-91 | a commit that records evidence says how it was run | judgment |
 | W-92 | a Claude Code or Cowork conversation is a session, never a task | judgment |
+| W-93 | a commit that withdraws a decision says how the reversal was found | judgment |
 
 ## The reader
 
@@ -727,6 +728,12 @@ W-91. A commit that records evidence for a decision to cite says, in its message
 in a file it adds, when the run happened and on what machines and versions, what was
 done, enough to repeat it, what was seen, and what the run does not show. It records
 observations, never instructions: what to do about them goes in `docs/open.md`.
+
+W-93. A commit that withdraws a decision says in one plain sentence how the reversal
+was found: by a probe, the user, a usability run, a test, an adversarial review, or a
+later decision. Counting reversals by cause is then a search of `git log`, which
+the decision's **Rejected.** cannot serve, since W-36 limits it to alternatives likely
+to be proposed again.
 
 ## Enforcement
 
