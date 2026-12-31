@@ -761,7 +761,7 @@ func TestChromeAReplyNamingAnotherOfTheUsersRoomsUnderASwappedNameIsRefusedBefor
 		fromLine = "It is from “" + n + "”. "
 	}
 	refused(open(pa, a.d.id.Passkey, a.d.id.User, []string{a.d.id.PeerID}),
-		"This reply doesn’t match the invitation you made for "+other.RoomName+". Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
+		"This reply doesn’t match the invitation you made for “"+other.RoomName+"”. Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
 	refused(open(pb, b.d.id.Passkey, b.d.id.User, []string{b.d.id.PeerID}),
 		"This reply answers an invitation to “"+other.RoomName+"” that your passkey did not make, so it adds nobody. "+fromLine+"Only whoever made that invitation can add them with it. If you meant to invite them yourself, make a new invitation from your room’s page and send it to them.")
 	if a.d.members.IsGuest(room.RoomID, b.d.id.User) || a.d.members.IsGuest(other.RoomID, b.d.id.User) {

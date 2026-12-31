@@ -121,7 +121,7 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 		t.Errorf("the signing page does not say calmly that the assistant ran a request the user asked for in words: %q", shown)
 	}
 	// It is put as a question, with No first, large and focused, and the passkey's answer small beneath it.
-	if asked, _ := eval[bool](br, `document.getElementById('title').innerText === 'Invite Cal to `+room.RoomName+`?' && document.getElementById('stop').innerText === 'No' && document.getElementById('stop').className === 'primary' && document.activeElement === document.getElementById('stop') && document.getElementById('go').className === 'small' && document.getElementById('stop').nextElementSibling === document.getElementById('go')`); !asked {
+	if asked, _ := eval[bool](br, `document.getElementById('title').innerText === 'Invite Cal to \u201c`+room.RoomName+`\u201d?' && document.getElementById('stop').innerText === 'No' && document.getElementById('stop').className === 'primary' && document.activeElement === document.getElementById('stop') && document.getElementById('go').className === 'small' && document.getElementById('stop').nextElementSibling === document.getElementById('go')`); !asked {
 		t.Errorf("the signing page does not put the invitation as a question with a large No first: %q", func() string { s, _ := eval[string](br, `document.body.innerText`); return s }())
 	}
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)

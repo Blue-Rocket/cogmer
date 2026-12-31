@@ -4140,6 +4140,9 @@ A response shows nothing about the tools its turn called, and a turn records not
 them: not how many calls it made, and not the tools' names, their arguments or their results.
 Nothing about them leaves the user's machine, so a colleague cannot learn from a turn which
 services the user has connected, such as a mail connector, or what the session did with them.
+The one exception is a turn in which the assistant ran a cogmer command, whose answer is replaced
+by a line saying so, since cogmer is no service the user connected and the line keeps the turn's
+prompt from reading as unanswered.
 
 A colleague's turn that carries a count of its tool calls or the names of its tools is shown,
 exported and given to the assistant without them, so neither reaches the user who receives it.
