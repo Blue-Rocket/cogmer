@@ -2169,10 +2169,10 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 	case removed:
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "YOU WERE REMOVED FROM THIS ROOM. "+s.sentence())
-		fmt.Fprintln(w, "The room up to then stays readable here. Your sessions in it keep recording your turns on this")
-		fmt.Fprintln(w, "machine, and they reach the room if a colleague in it invites you back.")
+		fmt.Fprintln(w, "The room up to then stays readable here.")
+		fmt.Fprintln(w, stayOnMachine)
 		if s.Resuming {
-			fmt.Fprintln(w, "A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.")
+			fmt.Fprintln(w, s.resumingLine())
 		}
 	case refusing:
 		fmt.Fprintln(w)

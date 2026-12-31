@@ -732,6 +732,9 @@ type removalSummary struct {
 	// Resuming is a room an admitted guest has offered again since, which is coming
 	// back once the invitation that lifts the revocation arrives (D-241).
 	Resuming bool `json:"resuming,omitempty"`
+	// Held is how many turns the user wrote in the room that the removal leaves out, which stay on
+	// the user's machines and reach the room if an invitation lets the user back in (D-241).
+	Held int `json:"held"`
 	// key names the revocations the summary is of, so a notice is given once for them.
 	key string
 }
@@ -795,8 +798,58 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 		out.Stays = "None of what you wrote counts in the room."
 	}
 	_, _, out.Resuming = d.members.Resumption(roomID)
+	out.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])
 	out.key = strings.Join(ids, ",")
 	return out, true
+}
+
+// heldSinceRemoval counts the turns user began in roomID that a revocation's cutoffs leave out: each
+// prompt a machine of the user signed past that machine's last counting turn, where a machine the
+// cutoffs do not name counts nothing (D-236, a revocation names the last turn of each of the revoked
+// user's machines that counts). An invitation that lifts the revocation lets these turns reach the
+// room, so the user is told how many before accepting one (D-241).
+func heldSinceRemoval(store *Store, roomID, user string, cutoffs map[string]int64) int {
+	rows, err := store.db.Query(`SELECT signer, peer_sequence FROM events WHERE room_id = ? AND peer_id = ? AND event_type = ?`,
+		roomID, user, EventUserPrompt)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var signer string
+		var seq int64
+		if rows.Scan(&signer, &seq) != nil {
+			continue
+		}
+		if seq > cutoffs[signer] {
+			n++
+		}
+	}
+	return n
+}
+
+// turnsCount is n turns in words: "1 turn", "3 turns".
+func turnsCount(n int) string {
+	if n == 1 {
+		return "1 turn"
+	}
+	return fmt.Sprintf("%d turns", n)
+}
+
+// stayOnMachine says that what the user writes in the room from now on stays on this machine, unless
+// a colleague lets them back in, when it reaches the room, so that a removed user never takes what
+// they write after the removal to be private for good (D-241).
+const stayOnMachine = "What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room."
+
+// resumingLine says that a colleague offered the room again, and how many of the user's turns reach
+// the room with the invitation that lets them back in.
+func (s removalSummary) resumingLine() string {
+	line := "A colleague in the room has offered it to you again, so it is coming back once their invitation arrives."
+	if s.Held > 0 {
+		line += " The " + turnsCount(s.Held) + " you wrote here while removed then reach the room."
+	}
+	return line
 }
 
 // sentence is the summary as one sentence, in names this user knows and words cogmer
@@ -823,8 +876,7 @@ func (d *Daemon) expulsionNotice(room Room, session string) string {
 	if !ok || !d.members.noteExpulsionNotice(session, room.RoomID, s.key) {
 		return ""
 	}
-	return "<cogmer-notice>\n" + s.sentence() +
-		" This session keeps recording its own turns on this machine, and they reach the room if a colleague in it invites you back." +
+	return "<cogmer-notice>\n" + s.sentence() + " " + stayOnMachine +
 		" This session cannot join another room; a new session can.\n</cogmer-notice>\n"
 }
 

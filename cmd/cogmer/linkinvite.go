@@ -889,11 +889,7 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	}
 	switch st := d.standingIn(p.Room, inviter); {
 	case st.Removed:
-		by := "A colleague"
-		if st.RemovedBy != "" {
-			by = st.RemovedBy
-		}
-		a.Notes = append(a.Notes, fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, p.RoomName, from))
+		a.Notes = append(a.Notes, removedNotes(st, p.RoomName, from)...)
 	case st.In:
 		a.Notes = append(a.Notes, fmt.Sprintf("You are already in %s. Accepting means turns keep passing between you and %s whoever else leaves. It may also have been meant for someone else.", p.RoomName, from))
 	case st.CutOff:
@@ -1011,6 +1007,9 @@ type roomStanding struct {
 	Member    bool
 	Removed   bool
 	RemovedBy string
+	// Held is how many turns the removed user wrote in the room that the removal leaves out, which
+	// reach the room if the invitation lets the user back in.
+	Held int
 }
 
 // standingIn is this machine's user's standing in roomID, for an invitation from inviter.
@@ -1033,8 +1032,28 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 				st.RemovedBy = d.members.calledOrKey(c.Author)
 			}
 		}
+		if store, err := d.storeFor(roomID); err == nil {
+			st.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])
+		}
 	}
 	return st
+}
+
+// removedNotes is what an invitation to a room its opener was removed from says before they accept it:
+// who removed them, that only the inviter's confirmation puts them back, and, when they wrote turns in the
+// room while removed, that accepting shares those turns, with their number, so that nothing they took to
+// be private reaches the room unannounced (D-241, an expelled user is told, and an invitation lifting the
+// revocation lets the turns captured meanwhile reach the room).
+func removedNotes(st roomStanding, roomName, from string) []string {
+	by := "A colleague"
+	if st.RemovedBy != "" {
+		by = st.RemovedBy
+	}
+	notes := []string{fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, roomName, from)}
+	if st.Held > 0 {
+		notes = append(notes, fmt.Sprintf("Accepting also shares with %s the %s you wrote there while removed, once %s lets you back in.", roomName, turnsCount(st.Held), from))
+	}
+	return notes
 }
 
 // errInvitationStanding is an invitation its opener's standing in the room makes nothing to accept: they

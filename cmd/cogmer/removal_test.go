@@ -699,11 +699,37 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	if !strings.Contains(out.String(), "YOU WERE REMOVED FROM THIS ROOM") || !strings.Contains(out.String(), "ben") {
 		t.Errorf("the room status says:\n%s", out.String())
 	}
+	// Wherever the user learns of the removal, they are told that what they write in the room from
+	// now on stays on this machine unless they are let back in, and then reaches the room.
+	if !strings.Contains(got, stayOnMachine) || !strings.Contains(out.String(), stayOnMachine) {
+		t.Errorf("the prompt or the room status does not say what happens to what the user writes now:\n%s\n%s", got, out.String())
+	}
+	// The two turns written after the removal are counted, and an invitation back says that
+	// accepting shares them, with their number.
+	if st.Removed.Held != 2 {
+		t.Errorf("the page counts %d turns written while removed, not 2", st.Removed.Held)
+	}
+	stand := a.d.standingIn(first.RoomID, "")
+	if !stand.Removed || stand.Held != 2 {
+		t.Fatalf("the user's standing in the room reads %+v", stand)
+	}
+	if notes := strings.Join(removedNotes(stand, first.RoomName, "ben"), " "); !strings.Contains(notes, "Accepting also shares with "+first.RoomName+" the 2 turns you wrote there while removed") {
+		t.Errorf("an invitation back says: %s", notes)
+	}
+	if notes := strings.Join(removedNotes(roomStanding{Removed: true}, first.RoomName, "ben"), " "); strings.Contains(notes, "shares") {
+		t.Errorf("an invitation back to a user who wrote nothing while removed says: %s", notes)
+	}
 	if err := a.d.members.RecordResumption(first.RoomID, "x", nil); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := pageAndExport(t, a, first); st.Removed == nil || !st.Removed.Resuming {
+	if st, _ := pageAndExport(t, a, first); st.Removed == nil || !st.Removed.Resuming || st.Removed.Held != 2 {
 		t.Errorf("with an offer pending the page says %+v", st.Removed)
+	}
+	s, ok = localRemoval(a.d.members, a.d.id, first)
+	out.Reset()
+	renderRemoval(&out, s, ok, false)
+	if !strings.Contains(out.String(), "The 2 turns you wrote here while removed then reach the room.") {
+		t.Errorf("with an offer pending the room status says:\n%s", out.String())
 	}
 	out.Reset()
 	renderRemoval(&out, removalSummary{}, false, true)

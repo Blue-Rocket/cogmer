@@ -2218,6 +2218,13 @@ A removed user's sessions keep their own turns, and the room's page marks plainl
 user was removed, so that if the removal was a mistake and they are invited back, nothing
 they wrote in the meantime is lost.
 
+Wherever a removed user learns of the removal, in the room's page, in the room status and in each
+of their sessions in the room, they are told that what they write in the room from then on stays on
+their machine unless a colleague lets them back in, and then reaches the room. An invitation that
+would let them back in says, before they accept it, that accepting shares the turns they wrote while
+removed, and how many, so that nothing a removed user took to be private reaches the room without
+their knowing.
+
 Forgetting a colleague is the forgetting user's act alone. It discards the colleague on
 every one of that user's machines, and the colleague's turns stop reaching that user,
 because a colleague the user does not know is unverified to them, unless colleagues the user
