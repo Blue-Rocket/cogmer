@@ -145,7 +145,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 	}
 	// A colleague removed from the room is told of once, with who removed them, whether the user or a
 	// colleague, so that the assistant never says they are still in the room, nor guesses who removed
-	// them (D-520, a session is told at its next prompt who changed who is in its room). A colleague let
+	// them (D-520, a session is told at its next prompt who removed a colleague from its room). A colleague let
 	// in again since is in the room, and the removal is not told. The user's own removal is told by the
 	// notice that says the user was removed.
 	revokes, err := store.GuestEventsOfKind(room.RoomID, GuestRevoke)

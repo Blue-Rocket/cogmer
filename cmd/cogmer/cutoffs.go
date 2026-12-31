@@ -56,7 +56,8 @@ type cutoffContent struct {
 }
 
 // isStructureEventType reports whether an event type is part of a room's structure that is not a
-// turn: a change to the guest list or a cutoff, each of which is never given to an assistant.
+// turn: a change to the guest list, a vouch, an acknowledgment or a cutoff, each of which is never
+// given to an assistant.
 func isStructureEventType(t string) bool {
 	return isGuestEventType(t) || t == EventMachineCutoff
 }

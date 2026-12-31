@@ -2069,7 +2069,7 @@ type removedColleague struct {
 
 // roomRemovals is each colleague the room's events say was removed, other than the user, whom the room's
 // list does not admit now, with who removed them, so that a session asked who removed whom reads it
-// rather than guessing (D-520, a session is told at its next prompt who changed who is in its room).
+// rather than guessing (D-520, a session is told at its next prompt who removed a colleague from its room).
 // Each name a person chose is a quotation, since the room status is read by a model (D-475, a name in
 // cogmer's own words to a model is written as a quotation).
 func roomRemovals(m *Membership, id *Identity, r Room, admitted []string) []removedColleague {

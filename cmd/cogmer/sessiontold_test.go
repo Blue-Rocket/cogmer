@@ -351,7 +351,7 @@ func TestASessionIsToldOnceThatItsUserRemovedAColleague(t *testing.T) {
 
 // A session is told once who removed a colleague when a colleague, not its user, removed them, and once
 // that a colleague's session left the room, so that its assistant never guesses who did either (D-520,
-// a session is told at its next prompt who changed who is in its room, whether its user or a colleague;
+// a session is told at its next prompt who removed a colleague from its room, and which colleague's session left it;
 // D-521, a session leaving its room is recorded in the room for every colleague). The room status lists
 // the removal with who made it.
 func TestASessionIsToldWhoRemovedAColleagueAndThatAColleaguesSessionLeft(t *testing.T) {
