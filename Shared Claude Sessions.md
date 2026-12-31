@@ -808,8 +808,8 @@ A colleague the user has not named is shown by the name they claim on the latest
 turns that carries one, and by their derived name when no claim of theirs is known, so that
 each colleague keeps the one name the user knows them by whether or not the user named them.
 Where another colleague is shown by a name that looks the same, a name the user gave and the
-name derived from a key included, the claimant is shown with the last four characters of their
-key, such as Sam·3f9A, and the other colleague is not, so that the user can tell the two apart
+name derived from a key included, or where the claim looks like the user's own name, the claimant
+is shown with the last four characters of their key, such as Sam·3f9A, and the other colleague is not, so that the user can tell the two apart
 and a claim never takes another colleague's place. The view asks the user once to name each,
 offering the name they claim, so that naming them is one action.
 
@@ -847,11 +847,25 @@ as a way to address that colleague, named or not, so that the user can type what
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
+A keyboard holds no mark, so a name followed by the end of a key may be typed with a full stop,
+a space or nothing in the mark's place, and without a hyphen or an underscore that begins the end
+of the key, so that every name a page shows can be typed from an ordinary keyboard.
+
+A command that acts on a room, such as removing a colleague from it, also finds a guest of the
+room whom the user's machine does not know, such as one a colleague let in, by the name the
+room's page shows them by, so that the user can remove anyone the page names without opening the page.
+
+The colleague list names, after the colleagues the user knows, every guest of the user's rooms
+whom the machine does not know, with the name the room's page shows them by and their key, so
+that the list holds everyone the user sees in a room.
+
 The mark between a name and the end of a key is kept for that use: a name the user types
 that ends in it followed by characters a key is written in is refused, so that no name copies
-how another colleague is shown. Where the mark is typed as a full stop and the result also reads
-as a name the user gave or a claim shown as it is, the command names nobody until the user types
-the mark as shown or gives the key.
+how another colleague is shown. Where the mark is typed as a full stop, a space or nothing and the result
+also reads as a name the user gave or a claim shown as it is, the command names nobody until the
+user types the mark as shown or gives the key. A name typed as a page shows one colleague always
+reaches that colleague, so that every name shown can be typed, except a name made from a key, which
+nobody types.
 
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification never rests on it, and the derived name is shown beside every colleague not
@@ -2694,6 +2708,11 @@ what the assistant says about them never reach colleagues. What the assistant sa
 which it ran a cogmer command never reaches colleagues either, since a command's output can hold an
 invitation or a room's guests.
 
+In place of the answer to a turn in which the assistant ran a cogmer command, colleagues and the user
+see a line saying that the answer was kept out of the room and why, so that nobody takes the
+turn's prompt, which the room holds, for a question left unanswered. A colleague's assistant is
+given the line as cogmer's words, so that it never reads them as the writer's assistant speaking.
+
 A prompt that opens with "off the record:" is never sent to the room, and neither is its answer, and
 the assistant is told so, while the session's next prompt is shared as usual, so that a user can
 keep one question from colleagues without pausing and remembering to resume.
@@ -3345,7 +3364,10 @@ The view:
 - exports the room as a Markdown file, with who wrote each turn, from which machine, when, and
   whether that peer is verified, leaving out each turn whose text has not reached this machine and
   saying how many it left out;
-- recovers missed events by itself.
+- recovers missed events by itself;
+- holds no connection to the machine open from a tab in the background, and catches up when the tab
+  is shown again, so that any number of the machine's pages open at once never leave the one in
+  front waiting for an answer.
 
 ## Thanking a colleague
 
@@ -3893,6 +3915,9 @@ asked for it and calmly otherwise; a calm line says how it was asked for; No is 
 signs nothing; and approving is a small answer beneath it, so that the user meets one pattern and the
 safe answer is always the easy one.
 
+The passkey's pages quote a room's name wherever they name it, whoever chose the name, so that every
+route names a room alike and a name a colleague chose reads as a name.
+
 The page that opens an invitation link, and the page that confirms a colleague's reply to one, ask
 their question the same way, so that every question about who reads a room has its safe answer first.
 
@@ -3970,8 +3995,9 @@ two ways back; their sessions are told the same, and that no turn of theirs sinc
 so that the assistant claims no delivery.
 
 Before a user removes a colleague, the room's list of who is in it says, beside that colleague, whom
-the user reaches only through them, and the question about removing them names those colleagues
-too, so that nobody is cut off by a removal the user did not know would do it. A
+the user reaches only through them, and the question about removing them and the signing page
+that approves it name those colleagues too, so that nobody is cut off by a removal the user did not
+know would do it. A
 colleague reached only through a broken chain counts as unreachable in every count of colleagues
 reachable, so that the count agrees with the room's list.
 
@@ -4123,6 +4149,9 @@ A response shows nothing about the tools its turn called, and a turn records not
 them: not how many calls it made, and not the tools' names, their arguments or their results.
 Nothing about them leaves the user's machine, so a colleague cannot learn from a turn which
 services the user has connected, such as a mail connector, or what the session did with them.
+The one exception is a turn in which the assistant ran a cogmer command, whose answer is replaced
+by a line saying so, since cogmer is no service the user connected and the line keeps the turn's
+prompt from reading as unanswered.
 
 A colleague's turn that carries a count of its tool calls or the names of its tools is shown,
 exported and given to the assistant without them, so neither reaches the user who receives it.

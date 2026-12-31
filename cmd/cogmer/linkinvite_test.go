@@ -232,7 +232,7 @@ func TestAReplyToACancelledInvitationSaysSoAndWhatToDoNext(t *testing.T) {
 	if ask.Ask != "Nobody was added" {
 		t.Errorf("the reply's page heads %q, want it to say nobody was added", ask.Ask)
 	}
-	for _, want := range []string{"You cancelled the invitation to " + room.RoomName, "let them know yourself", "make a new invitation for them"} {
+	for _, want := range []string{"You cancelled the invitation to \u201c" + room.RoomName + "\u201d", "let them know yourself", "make a new invitation for them"} {
 		if !strings.Contains(ask.Refused, want) {
 			t.Errorf("the reply's page says %q, want %q", ask.Refused, want)
 		}
@@ -809,7 +809,7 @@ func TestAConfirmedReplyOpenedAgainSaysTheColleagueWasAdded(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := a.d.previewLink(reply, now)
-	if !ask.Done || ask.Ask != "Nothing to confirm" || !strings.Contains(ask.Refused, "You added Dev to "+room.RoomName+" with this reply") {
+	if !ask.Done || ask.Ask != "Nothing to confirm" || !strings.Contains(ask.Refused, "You added Dev to \u201c"+room.RoomName+"\u201d with this reply") {
 		t.Fatalf("the confirmed reply, opened again, is asked %+v", ask)
 	}
 }

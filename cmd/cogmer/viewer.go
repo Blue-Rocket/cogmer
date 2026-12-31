@@ -358,6 +358,10 @@ func withoutOwnLinks(text, token string) string {
 	})
 }
 
+// heldBackAnswerPlaceholder takes the place of the answer of a turn in which the session ran a cogmer
+// command, which is kept out of the room (D-209, a command in a session is no turn of the room).
+const heldBackAnswerPlaceholder = "[answer kept out of the room, because the assistant ran a cogmer command in this turn]"
+
 // Placeholders for the addresses of pages that act for a session's user, which take their place in a
 // turn before it enters the room.
 const (

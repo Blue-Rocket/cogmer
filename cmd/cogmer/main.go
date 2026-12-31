@@ -998,9 +998,9 @@ func runLog() {
 // person need not paste a key to refer to a colleague they have met.
 // resolvePeer turns what a person typed into a key.
 //
-// It refuses an ambiguous name rather than choosing (D-174). Recording two keys
-// under one name is prevented (D-074), but a database written before that could
-// hold one, and picking between them would admit a peer nobody named.
+// It refuses an ambiguous name rather than choosing, unless a page shows one colleague by it (D-174).
+// Two of the user's machines can name different keys alike before their lists reach each other
+// (D-315), and picking between them would admit a peer nobody named.
 // explainNameTaken says what a name collision means, because it is the one place a
 // key change can surface and it looks like a naming mistake.
 func explainNameTaken(err error) {
@@ -1069,6 +1069,12 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	// The names this machine shows its colleagues by, which the view shows too, so that a
 	// command finds whom the user sees (D-316).
 	names := m.names()
+	// A name typed as the view shows one colleague, compared as the view compares names, reaches that
+	// colleague before any reading of it as a name with the end of a key, so that every name shown can
+	// be typed (D-316).
+	if k, ok := names.shownAlone(arg); ok {
+		return k, nil
+	}
 	var matches []string
 	for _, p := range known {
 		if p.Name != "" && sameName(p.Name, arg) {
@@ -1088,9 +1094,10 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 			}
 		}
 		standIn = len(matches) > 1
-	} else if strings.Contains(arg, ".") {
-		// A name the user gave may hold a full stop, which a name with the end of a key
-		// may also be typed with, so a form that reads both ways names nobody (D-316).
+	} else {
+		// A name the user gave may hold a full stop, a space or characters a key is written in, with
+		// which a name with the end of a key may also be typed, so a form that reads both ways names
+		// nobody (D-316).
 		for _, k := range names.resolveStandIn(arg) {
 			if !slices.Contains(matches, k) {
 				matches, standIn = append(matches, k), true
@@ -1158,7 +1165,11 @@ func runPeers() {
 		if err != nil {
 			log.Fatalf("peers: %v", err)
 		}
-		if len(known) == 0 {
+		// The guests of the user's rooms this machine does not know are listed after the colleagues
+		// it knows, so that the list holds everyone a room's page names.
+		unknown := unknownGuestsText(m, id.Peer())
+		defer fmt.Print(unknown)
+		if len(known) == 0 && unknown == "" {
 			// The first thing a new user sees, so it points at the ordinary path, an
 			// invitation by link (D-404), and never at `allow`, which D-165 reserves for
 			// scripts and tests.
@@ -1193,6 +1204,42 @@ func runPeers() {
 			fmt.Print(unverifiedAdvice(m, who))
 		}
 	})
+}
+
+// unknownGuestsText lists, for each room the user's turns here are in, the guests this machine does
+// not know, such as one a colleague let in, by the name the room's status shows them by, with their
+// key and the way to remove one, or is empty when there are none.
+func unknownGuestsText(m *Membership, self string) string {
+	rooms, err := m.Rooms()
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range rooms {
+		g, err := m.Guests(r.RoomID)
+		if err != nil {
+			continue
+		}
+		var unknown []string
+		for _, p := range g {
+			if p != self && !m.Knows(p) {
+				unknown = append(unknown, p)
+			}
+		}
+		if len(unknown) == 0 {
+			continue
+		}
+		names := m.shownAs(g)
+		fmt.Fprintf(&b, "\nIn %s, a colleague let in these guests, whom this machine does not know:\n", r.RoomName)
+		for _, p := range unknown {
+			fmt.Fprintf(&b, "  %s  %s\n", peerNameText(p, names[p]), p)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	b.WriteString(commandText("\nTo remove one of them from a room, send /cogmer:room-remove <name shown or key> in a session in that room.\n"))
+	return b.String()
 }
 
 func runAllow(args []string) {
@@ -2223,12 +2270,14 @@ func runRevoke(args []string) {
 	}
 	withMembership(func(m *Membership, id *Identity) {
 		r := roomToChange(m)
-		pid, err := resolvePeer(m, args[0])
+		// A name with a space, such as a name followed by the end of a key typed with a space between,
+		// may reach the command as more than one argument.
+		pid, err := resolveInRoom(m, r.RoomID, id.Peer(), strings.Join(args, " "))
 		if err != nil {
 			log.Fatal(err)
 		}
 		// Removing a colleague from a room completes only on the user's passkey, on their page (D-478).
-		if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, args[0]) {
+		if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, joinedArgs(args)) {
 			os.Exit(1)
 		}
 	})

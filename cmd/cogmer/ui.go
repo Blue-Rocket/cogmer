@@ -452,7 +452,11 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		st.Peers[i].LastTurn = lastTurn[st.Peers[i].PeerID]
 	}
 	st.LetIn = d.letInBy(cur.RoomID, st)
-	st.OwnSessions = d.ownSessions(cur.RoomID, latest)
+	// A user removed from the room shares nothing with it, so the page offers no session of theirs a
+	// way to pause or resume sharing.
+	if st.Removed == nil {
+		st.OwnSessions = d.ownSessions(cur.RoomID, latest)
+	}
 	return st, nil
 }
 

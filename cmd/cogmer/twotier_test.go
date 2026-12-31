@@ -386,7 +386,8 @@ func TestAnActApprovalHashesItsFields(t *testing.T) {
 
 // --- turns held back from the room ---
 
-// A turn in which the session ran a cogmer command is held back: its answer is not stored, and the
+// A turn in which the session ran a cogmer command is held back: its answer is not stored, a
+// placeholder takes its place so that the prompt the room holds does not look unanswered, and the
 // next turn is shared as usual (D-209).
 func TestATurnInWhichTheSessionRanACommandIsHeldBack(t *testing.T) {
 	r := newPauseRig(t)
@@ -398,6 +399,9 @@ func TestATurnInWhichTheSessionRanACommandIsHeldBack(t *testing.T) {
 	r.answer("p1", "Tom and Dev are here.")
 	if r.sent("Tom and Dev") {
 		t.Fatal("the answer of a turn that ran a command was stored")
+	}
+	if !r.sent(heldBackAnswerPlaceholder) {
+		t.Fatal("no placeholder took the place of the answer of a turn that ran a command")
 	}
 	r.prompt("p2", "thanks")
 	r.answer("p2", "You are welcome.")
@@ -955,5 +959,22 @@ func TestANewUsersCreateCompletesWithTheOneTapThatMakesTheIdentity(t *testing.T)
 	}
 	if _, ok := m.d.members.RoomForSession("first-session"); !ok {
 		t.Fatal("the session that typed the create is not in the room")
+	}
+}
+
+// The placeholder that takes the place of an answer held back from the room reaches a colleague's
+// assistant as cogmer's mark on the turn, with no text of the writer's, so that it is never read as
+// the writer's assistant speaking (D-209, a command in a session is no turn of the room).
+func TestAHeldBackAnswerReachesAColleaguesAssistantAsCogmersMark(t *testing.T) {
+	block := FormatTeamContext([]Event{{PeerID: "ed25519:held", EventType: EventAssistantMessage, Timestamp: "2026-12-31T10:00:00Z",
+		Content: heldBackAnswerPlaceholder}}, nil)
+	if strings.Contains(block, heldBackAnswerPlaceholder) {
+		t.Errorf("the placeholder reached the assistant as the turn's text:\n%s", block)
+	}
+	if !strings.Contains(block, `"answerKeptOut":true`) || !strings.Contains(block, `"text":""`) {
+		t.Errorf("the turn does not carry cogmer's mark in place of its text:\n%s", block)
+	}
+	if !strings.Contains(block, "is cogmer saying that the person's assistant ran a cogmer command") {
+		t.Errorf("the framing does not say what the mark means:\n%s", block)
 	}
 }

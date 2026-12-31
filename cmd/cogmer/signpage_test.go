@@ -64,6 +64,12 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		Challenge: "Y2hhbGxlbmdl", RoomName: "haze-creek", SubjectName: "Rachel", Unasked: true})
 	// Whoever hands the signing page an act's approval cannot change what the page shows beside it, its
 	// names or its warning, and keep the hash the daemon waits for.
+	// A removal that would also cut the user off from colleagues says so on the page as on the card,
+	// and a page shown it without that warning computes another hash.
+	cutting := shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actRevoke, User: u.id(t), Room: "room-a", Subject: m.id,
+		Challenge: "Yw", RoomName: "haze-creek", SubjectName: "Zoë", CutOff: "You reach Sam in haze-creek only through Zoë, so you would be cut off from them too."})
+	uncut := cutting
+	uncut.CutOff = ""
 	renamed, unwarned := unaskedApproval, unaskedApproval
 	renamed.SubjectName, renamed.RoomName = "Spam bot", "junk"
 	unwarned.Unasked, unwarned.FromPage = false, false
@@ -130,7 +136,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		"tampered": []rec{{Name: "act approval with other names", Record: renamed, Hash: hx(unaskedApproval.Hash())},
 			{Name: "invitation for another name", Record: inviteRelabelled, Hash: hx(invite(false, false, true).Hash())},
 			{Name: "invitation with its warning taken out", Record: inviteUnwarned, Hash: hx(invite(false, false, true).Hash())},
-			{Name: "act approval with its warning taken out", Record: unwarned, Hash: hx(unaskedApproval.Hash())}},
+			{Name: "act approval with its warning taken out", Record: unwarned, Hash: hx(unaskedApproval.Hash())},
+			{Name: "removal with its cut-off taken out", Record: uncut, Hash: hx(cutting.Hash())}},
 		"records": []rec{
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"Removing one of your machines", m.id, "Someone else could still use it: yes"}},
 			{Name: "removal naming cutoffs", Record: rNamed, Hash: hx(rNamed.Hash()), Shows: []string{"Removing one of your machines", "Where its turns stop counting: set on the page that asked"}},
@@ -163,6 +170,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "act approval, unasked", Record: unaskedApproval,
 				Hash:  hx(unaskedApproval.Hash()),
 				Shows: []string{"Warning: You never typed this", "Letting a colleague in to a room", "Who: Rachel", "Room: haze-creek"}},
+			{Name: "act approval, removal that cuts the user off", Record: cutting, Hash: hx(cutting.Hash()),
+				Shows: []string{"Removing a colleague from a room", "Who: Zoë", "Warning: You reach Sam in haze-creek only through Zoë, so you would be cut off from them too."}},
 			{Name: "act approval, asked", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", SubjectName: "Sam"}),
 				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", SubjectName: "Sam"}).Hash()),
 				Shows: []string{"Forgetting a colleague", "Who: Sam"}, Hides: []string{"Warning"}},
@@ -186,17 +195,17 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9"), RoomHash: "cm9vbQ"}.Hash()),
 				Shows: []string{"Accepting a reply to your invitation link"}},
 			{Name: "invitation link, typed", Record: invite(false, false, false), Hash: hx(invite(false, false, false).Hash()),
-				Shows: []string{"What: Invite someone to haze-creek", "For: Ben", "Room's identifier: room-a"}, Hides: []string{"Warning", "\u201c"}},
+				Shows: []string{"What: Invite someone to \u201chaze-creek\u201d", "For: Ben", "Room's identifier: room-a"}, Hides: []string{"Warning"}},
 			{Name: "invitation link to a room a colleague named", Record: invite(true, false, false), Hash: hx(invite(true, false, false).Hash()),
 				Shows: []string{"What: Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
 			{Name: "invitation link from a page", Record: invite(false, false, true), Hash: hx(invite(false, false, true).Hash()),
-				Shows: []string{"Asked from your page. If you didn't just click Make the link, choose No", "Invite someone to haze-creek"}, Hides: []string{"Warning"}},
+				Shows: []string{"Asked from your page. If you didn't just click Make the link, choose No", "Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
 			{Name: "invitation link asked for in words", Record: asked(true, false), Hash: hx(asked(true, false).Hash()),
 				Shows: []string{"Asked: You did not type this. Your assistant asked for it"}, Hides: []string{"Warning"}},
 			{Name: "invitation link typed as a command", Record: asked(false, true), Hash: hx(asked(false, true).Hash()),
 				Shows: []string{"Asked by a command you typed. If you didn't just type it, choose No"}, Hides: []string{"Warning"}},
 			{Name: "invitation link not asked for", Record: invite(false, true, false), Hash: hx(invite(false, true, false).Hash()),
-				Shows: []string{"Warning: You never typed this", "Invite someone to haze-creek"}},
+				Shows: []string{"Warning: You never typed this", "Invite someone to \u201chaze-creek\u201d"}},
 			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},
 				Hash:  hx(FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task}.Hash()),
 				Shows: []string{"signed together"}},

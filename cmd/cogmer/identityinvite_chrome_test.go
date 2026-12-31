@@ -58,7 +58,7 @@ func TestChromeTheIdentityPageMakesTheFirstInvitationLink(t *testing.T) {
 	// A click on the computer's own page goes straight to the signing page, with no question on the page
 	// first, and makes the link only once the user's passkey approves it there, since any program on the
 	// computer can make the page's request.
-	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to `+room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
+	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to \u201c`+room.RoomName+`\u201d') && document.body.innerText.includes('For: Ben')`)
 	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your cogmer page. If you didn't just click Make the link, choose No")`); !warned {
 		t.Error("the signing page does not say a page's click asked for the link")
 	}
@@ -114,14 +114,14 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 	br := openChrome(t, site)
 	br.importPasskey(pa.key, a.d.id.Passkey, "inviter")
 	br.open(res.SignURL)
-	br.waitFor("the signing page asking to invite someone to the room", `document.body.innerText.includes('Invite someone to `+room.RoomName+`') && document.body.innerText.includes('For: Cal')`)
+	br.waitFor("the signing page asking to invite someone to the room", `document.body.innerText.includes('Invite someone to \u201c`+room.RoomName+`\u201d') && document.body.innerText.includes('For: Cal')`)
 	// The user asked in their own words and the assistant ran the command, which the page says calmly.
 	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "Warning") ||
 		!strings.Contains(shown, "You did not type this. Your assistant asked for it after a message of yours that asks for it") {
 		t.Errorf("the signing page does not say calmly that the assistant ran a request the user asked for in words: %q", shown)
 	}
 	// It is put as a question, with No first, large and focused, and the passkey's answer small beneath it.
-	if asked, _ := eval[bool](br, `document.getElementById('title').innerText === 'Invite Cal to `+room.RoomName+`?' && document.getElementById('stop').innerText === 'No' && document.getElementById('stop').className === 'primary' && document.activeElement === document.getElementById('stop') && document.getElementById('go').className === 'small' && document.getElementById('stop').nextElementSibling === document.getElementById('go')`); !asked {
+	if asked, _ := eval[bool](br, `document.getElementById('title').innerText === 'Invite Cal to \u201c`+room.RoomName+`\u201d?' && document.getElementById('stop').innerText === 'No' && document.getElementById('stop').className === 'primary' && document.activeElement === document.getElementById('stop') && document.getElementById('go').className === 'small' && document.getElementById('stop').nextElementSibling === document.getElementById('go')`); !asked {
 		t.Errorf("the signing page does not put the invitation as a question with a large No first: %q", func() string { s, _ := eval[string](br, `document.body.innerText`); return s }())
 	}
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)
@@ -189,7 +189,7 @@ func TestChromeAnInvitationAskedForOnTheRoomPageShowsItsLinkThere(t *testing.T) 
 	br.click("Invite a colleague by link", invite)
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	br.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
-	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to `+room.RoomName+`')`)
+	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to \u201c`+room.RoomName+`\u201d')`)
 	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your room page. If you didn't just click Make the link, choose No")`); !warned {
 		t.Error("the signing page does not name the room page and its button")
 	}

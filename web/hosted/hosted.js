@@ -211,7 +211,16 @@ let claiming = claimKept.get();
 let machineError = null;
 const machineKnown = pageMachine(location.origin, location.host).catch((err) => { machineError = err; throw err; });
 machineKnown.catch(() => { /* open() and the page's message say why */ });
-const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (inviteSigned ? inviteSigned.roomName : '');
+// A room's act sent to the signing page, such as removing a colleague, keeps the room in this browser,
+// so that the page the signing page brings the user back to opens that room again whether they chose
+// Yes or No, rather than the machine's front page.
+const actRoomKept = {
+  take() { try { const r = sessionStorage.getItem('cogmer.actRoom') || ''; sessionStorage.removeItem('cogmer.actRoom'); return r; } catch { return ''; } },
+  set(r) { try { sessionStorage.setItem('cogmer.actRoom', r); } catch { /* the front page opens instead */ } },
+};
+const keptActRoom = actRoomKept.take();
+const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (inviteSigned ? inviteSigned.roomName : '') || keptActRoom;
+window.cogmerGoSign = (u) => { if (room) actRoomKept.set(room); location.assign(u); };
 
 // ---- what the page says ----------------------------------------------------------------------
 
@@ -532,7 +541,7 @@ function sayAddress(a) {
   const when = a.pausesAt ? new Date(a.pausesAt).toLocaleDateString() : '';
   say(a.paused
     ? 'Your email address ' + a.address + ' is unconfirmed, so this machine is paused: it shares nothing with your colleagues or your cloud sessions until you tap the link ' + DOMAIN + ' sent you. You can have the link sent again from your account at account.' + DOMAIN + '.'
-    : 'Your email address ' + a.address + ' is unconfirmed. Until you tap the link ' + DOMAIN + ' sent you, this machine holds no images' + (when ? ', and on ' + when + ' it pauses until you do.' : '.'));
+    : 'Your email address ' + a.address + ' is unconfirmed. Until you tap the link ' + DOMAIN + ' sent you, this machine keeps no pictures pasted into turns' + (when ? ', and on ' + when + ' it pauses until you do.' : '.'));
 }
 
 function sayCustody(restored) {

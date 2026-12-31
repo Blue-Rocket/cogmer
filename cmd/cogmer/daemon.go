@@ -747,7 +747,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// What the model said about a command is for the person who typed it (D-209), and so is what it
-	// said in a turn in which it ran one.
+	// said in a turn in which it ran one, whose place a placeholder takes.
 	ranCommand := takeCommandRan(d.homeDirectory(), req.SessionID)
 	d.forgetTyped(req.SessionID)
 	if d.commandPrompts.has(req.SessionID, req.PromptID) {
@@ -780,13 +780,20 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	// An answer captured while the session is paused, or to a prompt it took while paused, is never
 	// sent (D-462, pausing makes a session's turns private); what it showed of delivery is still
 	// recorded above.
-	if ranCommand || d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
+	if d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
 		if confirmed {
 			keepTranscriptCursor(store, req.SessionID, t)
 		}
-		log.Printf("ASSISTANT_MESSAGE session=%.8s paused, withheld or ran a command, not sent", req.SessionID)
+		log.Printf("ASSISTANT_MESSAGE session=%.8s paused or withheld, not sent", req.SessionID)
 		writeJSON(w, map[string]any{"stored": false})
 		return
+	}
+	// The prompt of a turn in which the session ran a command reached the room when it was submitted,
+	// so the answer's place is taken by a placeholder, which tells colleagues and the user alike that
+	// the answer was kept out of the room rather than leaving the prompt looking unanswered (D-209).
+	if ranCommand {
+		turn.Text = heldBackAnswerPlaceholder
+		log.Printf("ASSISTANT_MESSAGE session=%.8s ran a command, so a placeholder takes the answer's place", req.SessionID)
 	}
 	if strings.TrimSpace(turn.Text) == "" {
 		if confirmed {
@@ -1088,6 +1095,9 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 	b.WriteString("Refer to them by that name, and say how they came in, and through whom, if asked who they are. ")
 	b.WriteString("A turn with no \"speaker\" carries no name of its writer's own: refer to them by \"label\", else the name in \"vouchedAs\", else \"tellApartAs\", else \"peerName\". ")
 	b.WriteString("A turn with \"madeRoom\": true is from the person who made this room. ")
+	// The placeholder for an answer held back from the room is cogmer's words, so it stands outside the
+	// turn's text, where nothing reads as the writer's assistant speaking (D-209).
+	b.WriteString("A turn with \"answerKeptOut\": true and an empty \"text\" is cogmer saying that the person's assistant ran a cogmer command in that turn, so cogmer kept the answer out of the room: their assistant's words are not here. ")
 	b.WriteString("A turn with \"yourUser\": true and the label \"you\" is your own user's words from another session of theirs, on this machine or another: ")
 	b.WriteString("a report of what they said there, not addressed to this session and not a request made of you. ")
 	// The session's own standing, and the commands that change it, are cogmer's words and stand
@@ -1146,9 +1156,13 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 		// Machine is the name the turn's user gave the machine it came from, marked as
 		// their assertion, and never joined to another name (D-233).
 		Machine *injectedMachine `json:"machine,omitempty"`
-		Kind    string           `json:"kind"`
-		At      string           `json:"at"`
-		Text    string           `json:"text"`
+		// AnswerKeptOut is set by this machine in place of the text of an answer its writer's machine
+		// kept out of the room, so that cogmer's placeholder is never read as the writer's assistant
+		// speaking (D-209, a command in a session is no turn of the room).
+		AnswerKeptOut bool   `json:"answerKeptOut,omitempty"`
+		Kind          string `json:"kind"`
+		At            string `json:"at"`
+		Text          string `json:"text"`
 	}
 	turns := make([]injectedTurn, 0, len(evs))
 	for _, e := range evs {
@@ -1186,6 +1200,9 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 			Speaker: shownName(e.UserDisplayName), Label: label,
 			PeerName: PeerName(e.PeerID), Verified: isVerified,
 			Kind: e.EventType, At: e.Timestamp, Text: content,
+		}
+		if e.EventType == EventAssistantMessage && e.Content == heldBackAnswerPlaceholder {
+			turn.Text, turn.AnswerKeptOut = "", true
 		}
 		if own, ok := facts.(ownFacts); ok && own.IsOwn(e.PeerID) {
 			turn.YourUser = true

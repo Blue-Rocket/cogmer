@@ -389,8 +389,9 @@ function carryInvitation(fragment) {
 
 // invitationWords names an invitation kept for the first run to accept, by who sent it and its room,
 // as the link's page showed them.
-function invitationWords(kept) {
-  const from = kept && typeof kept.inviter === "string" && kept.inviter ? kept.inviter + "\u2019s" : "the";
+// A sentence that opens with them capitalizes only "the", never a name, whose case is its writer's.
+function invitationWords(kept, opens = false) {
+  const from = kept && typeof kept.inviter === "string" && kept.inviter ? kept.inviter + "\u2019s" : opens ? "The" : "the";
   const room = kept && typeof kept.roomName === "string" && kept.roomName ? " to " + kept.roomName : "";
   return from + " invitation" + room;
 }
@@ -401,8 +402,7 @@ function invitationWords(kept) {
 function carried() {
   const kept = carriedAccept || pendingAccept.get();
   if (!kept || !kept.record) return "";
-  const words = invitationWords(kept);
-  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} comes with you: the second tap, which signs for your new identity, also accepts it.`;
+  return ` ${invitationWords(kept, true)} comes with you: the second tap, which signs for your new identity, also accepts it.`;
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap

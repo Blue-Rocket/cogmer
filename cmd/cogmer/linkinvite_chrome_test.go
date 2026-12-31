@@ -275,6 +275,8 @@ func TestChromeTheInvitationsPageAsksTheMachineThatOpenedItFirst(t *testing.T) {
 func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRunsOneTap(t *testing.T) {
 	a := newMachine(t)
 	newCloudUser(t, a)
+	// A name in lower case keeps its case where a sentence opens with it.
+	a.d.id.UserDisplayName, a.d.id.NameChosen = "john.smith", true
 	room := foundAndSay(t, a, "FROM THE INVITER")
 	b := newMachine(t)
 	_, _, base := useTestRelay(t)
@@ -359,10 +361,14 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// The invitation is named by the name its sender gave themselves, when it carries one, and its room.
 	_, _, claimed := parsePairing(mustParseLink(t, invitation).Peer)
 	whose := "the invitation to " + room.RoomName
+	carried := "The invitation to " + room.RoomName + " comes with you"
 	if claimed != "" {
 		whose = claimed + "\u2019s invitation to " + room.RoomName
+		carried = whose + " comes with you"
 	}
-	carried := capitalize(whose) + " comes with you"
+	if claimed != "john.smith" {
+		t.Errorf("the invitation carries the name %q, want john.smith", claimed)
+	}
 	br.open(local.URL + "/identity")
 	// The computer's own first screen names the invitation it carries, before anything is pressed.
 	br.waitFor("the computer's first screen naming the invitation", `!!document.getElementById("carried") && !!document.getElementById("make")`)
@@ -755,7 +761,7 @@ func TestChromeAReplyNamingAnotherOfTheUsersRoomsUnderASwappedNameIsRefusedBefor
 		fromLine = "It is from “" + n + "”. "
 	}
 	refused(open(pa, a.d.id.Passkey, a.d.id.User, []string{a.d.id.PeerID}),
-		"This reply doesn’t match the invitation you made for "+other.RoomName+". Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
+		"This reply doesn’t match the invitation you made for “"+other.RoomName+"”. Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
 	refused(open(pb, b.d.id.Passkey, b.d.id.User, []string{b.d.id.PeerID}),
 		"This reply answers an invitation to “"+other.RoomName+"” that your passkey did not make, so it adds nobody. "+fromLine+"Only whoever made that invitation can add them with it. If you meant to invite them yourself, make a new invitation from your room’s page and send it to them.")
 	if a.d.members.IsGuest(room.RoomID, b.d.id.User) || a.d.members.IsGuest(other.RoomID, b.d.id.User) {

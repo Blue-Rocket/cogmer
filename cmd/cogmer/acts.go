@@ -85,6 +85,9 @@ type ActApproval struct {
 	Typed bool   `json:"typed,omitempty"`
 	Salt  string `json:"salt,omitempty"`
 	Shown string `json:"shown,omitempty"`
+	// CutOff is what a removal would also cost the user, the colleagues they reach in the room only
+	// through the one removed, as the room's page says it, so that the signing page repeats it.
+	CutOff string `json:"cutOff,omitempty"`
 	// At is when this machine made the record, in Unix seconds, which the signing page refuses for a
 	// forgetting when it is far from the page's own clock, so that a forgetting undoes every
 	// verification of the colleague the user made before it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
@@ -95,7 +98,13 @@ type ActApproval struct {
 // computes itself from what it shows.
 func (r ActApproval) shownDigest() string {
 	var b idBytes
-	b.str(protocolNamespace + "/act-shown/v20")
+	// A removal that would cut the user off from colleagues is shown with that, under a form of its
+	// own, so that every other act's digest is as it was.
+	if r.CutOff != "" {
+		b.str(protocolNamespace + "/act-shown/v21")
+	} else {
+		b.str(protocolNamespace + "/act-shown/v20")
+	}
 	b.str(r.Salt)
 	b.str(r.RoomName)
 	b.str(r.SubjectName)
@@ -109,6 +118,9 @@ func (r ActApproval) shownDigest() string {
 	b.num(flag(r.FromPage))
 	b.num(flag(r.ByWords))
 	b.num(flag(r.Typed))
+	if r.CutOff != "" {
+		b.str(r.CutOff)
+	}
 	return HashString(sha256.Sum256(b))
 }
 
@@ -306,6 +318,9 @@ type pendingAct struct {
 	// At is when the user approved, which the approval record carries, made once so that the record
 	// checked when the passkey answers is the one the passkey signed.
 	At int64
+	// CutOff is what a removal would also cost the user when they approve, made once for the same
+	// reason as At.
+	CutOff string
 }
 
 // takenAct is an approval a command took, which the daemon honors once more for the same act within
@@ -519,7 +534,10 @@ func (d *Daemon) namesFit(req actRequest) bool {
 	switch req.Act {
 	case actCreate, actResume:
 		return len(n) == 0
-	case actInvite, actRevoke, actForget:
+	case actRevoke:
+		pid, err := resolveInRoom(d.members, req.RoomID, d.id.Peer(), joined)
+		return len(n) > 0 && err == nil && pid == req.Peer
+	case actInvite, actForget:
 		if req.Peer == "" {
 			return req.Act == actInvite && len(n) > 0 && sanitizeName(joined) == req.Operand
 		}
@@ -741,6 +759,9 @@ func (d *Daemon) approveAct(actID string) (passkeyPage, error) {
 		return passkeyPage{}, gone
 	}
 	a.Change, a.Challenge, a.Salt, a.At = change, randomActValue(), randomActValue(), time.Now().Unix()
+	if room, ok := d.members.RoomByID(a.Req.RoomID); ok {
+		a.CutOff = d.cutOffLine(a.Req, room.RoomName)
+	}
 	if change != nil {
 		a.Challenge = change.ref()
 	}
@@ -835,6 +856,7 @@ func (d *Daemon) approvalRecord(a *pendingAct) ActApproval {
 	default:
 		rec.Subject, rec.SubjectName = a.Req.Operand, a.Req.Operand
 	}
+	rec.CutOff = a.CutOff
 	// An approval of a change names the change's room and colleague, which the change it commits to
 	// names as well (D-496).
 	if a.Change != nil {
@@ -1159,10 +1181,8 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 	}
 	q := actQuestion(act, who, room, req.Operand, req.Operand2, req.Asked)
 	c.Heading, c.Stakes = q.heading, q.stakes
-	if act == actRevoke && req.Peer != "" {
-		if cut := d.reachedOnlyThroughIn(req.RoomID, req.Peer); len(cut) > 0 {
-			c.Stakes = append(c.Stakes, "You reach "+andWords(cut)+" in "+room+" only through "+who+", so you would be cut off from them too.")
-		}
+	if line := d.cutOffLine(req, room); line != "" {
+		c.Stakes = append(c.Stakes, line)
 	}
 	// A click on this computer's page goes straight to the signing page and is shown as no card.
 	if req.Asked {
@@ -1192,6 +1212,20 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 		c.Stakes = append(c.Stakes, "You approved this. It happens when your assistant runs the command again.")
 	}
 	return c
+}
+
+// cutOffLine is what removing a colleague from a room would also cost the user, the colleagues they
+// reach there only through the one removed, which the card and the signing page both say, or "" for any
+// other act and for a removal that costs nothing more.
+func (d *Daemon) cutOffLine(req actRequest, room string) string {
+	if req.Act != actRevoke || req.Peer == "" {
+		return ""
+	}
+	cut := d.reachedOnlyThroughIn(req.RoomID, req.Peer)
+	if len(cut) == 0 {
+		return ""
+	}
+	return "You reach " + andWords(cut) + " in " + room + " only through " + d.knownAs(req.Peer) + ", so you would be cut off from them too."
 }
 
 // actNamed is what an act names as a card shows it: the colleague, the room to join, the room to leave
