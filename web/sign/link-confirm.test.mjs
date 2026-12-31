@@ -73,7 +73,9 @@ test('an invitation\u2019s page shows the line its own records verify, and only 
   const plain = readLink(frag(env.COGMER_TEST_INVITATION));
   assert.equal(await runsLine(plain.sender, plain.runs), 'Self-hosted');
   const hosted = readLink(frag(env.COGMER_TEST_HOSTED_INVITATION));
-  assert.equal(await runsLine(hosted.sender, hosted.runs), 'Hosted by ' + env.COGMER_TEST_HOST);
+  // A record the passkey signed saying the machine is hosted, with no operator's certificate, names no
+  // host, since every colleague's daemon refuses that machine (D-412).
+  assert.equal(await runsLine(hosted.sender, hosted.runs), 'Host unknown');
   // A record altered after the passkey signed it, one of another user's, and none at all are each shown
   // as unknown.
   const altered = JSON.parse(JSON.stringify(hosted.runs));

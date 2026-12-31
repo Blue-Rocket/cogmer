@@ -213,9 +213,9 @@ async function custodySignedBy(c, user) {
 }
 
 // runsLine is the line shown of user's machine that runs describes: "Hosted by" the operator's domain
-// for a pair of certificates that verifies and counts now, "Hosted by" user's own domain for a custody
-// record that says hosted with no certificate, HOST_SELF for one that says controlled, and HOST_UNKNOWN
-// for anything else, a carried pair that fails among it.
+// for a pair of certificates that verifies and counts now, HOST_SELF for a custody record that says
+// controlled, and HOST_UNKNOWN for anything else: a carried pair that fails, and a record that says
+// hosted with no certificate, a machine every colleague's daemon refuses (D-412).
 export async function runsLine(user, runs, roots = ROOT_KEYS, now = Date.now()) {
   try {
     const c = runs && runs.c;
@@ -226,7 +226,6 @@ export async function runsLine(user, runs, roots = ROOT_KEYS, now = Date.now()) 
       if (!(await verifyHosting(runs.o, user, name, roots, now))) return HOST_UNKNOWN;
       return "Hosted by " + runs.o.operator.domain;
     }
-    if (c.where === "hosted") return "Hosted by " + userDomain(user);
     return c.where === "controlled" ? HOST_SELF : HOST_UNKNOWN;
   } catch {
     return HOST_UNKNOWN;

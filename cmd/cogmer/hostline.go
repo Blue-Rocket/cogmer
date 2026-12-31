@@ -30,11 +30,12 @@ type linkRuns struct {
 	Hosting *Hosting        `json:"o,omitempty"`
 }
 
-// hostLine is the line shown of user's machine that r describes, the operator's domain when the line
-// says it is hosted, and the operator's certificates when they verified and count now, which the
-// receiver keeps once the user confirms. A certificate that is carried and does not verify, or does
-// not count now, makes the line hostUnknown whatever the custody record says, since a carried
-// certificate that fails is a reply someone altered.
+// hostLine is the line shown of user's machine that r describes, the operator's domain when the
+// machine is hosted, by its certificate or by the passkey's word alone, and the operator's
+// certificates when they verified and count now, which the receiver keeps once the user confirms.
+// The line says "Hosted by" only for certificates that verify and count now. A certificate that is
+// carried and does not verify, or does not count now, makes the line hostUnknown with no domain
+// whatever the custody record says, since a carried certificate that fails is a reply someone altered.
 func (m *Membership) hostLine(user string, r *linkRuns, now time.Time) (line, hostedBy string, pair *Hosting) {
 	if r == nil || r.Custody == nil {
 		return hostUnknown, "", nil
@@ -52,13 +53,16 @@ func (m *Membership) hostLine(user string, r *linkRuns, now time.Time) (line, ho
 		return hostedByLine(link.Domain), link.Domain, &h
 	}
 	if c.Where == CustodyHosted {
-		// The passkey's word that the machine is hosted names its operator by the user's own domain,
-		// since an operator hosts only its own domain's users (D-357).
+		// The passkey's word that the machine is hosted, with no operator's certificate, shows
+		// hostUnknown, since every colleague's daemon refuses that machine (D-412, a machine whose
+		// record says hosted and whose chain carries no operator's certificate is refused). hostedBy
+		// is still the user's own domain, since an operator hosts only its own domain's users (D-357),
+		// so that the room's pages can say later that nothing certifies the machine (D-465).
 		_, domain, err := splitUserID(user)
 		if err != nil {
 			return hostUnknown, "", nil
 		}
-		return hostedByLine(domain), domain, nil
+		return hostUnknown, domain, nil
 	}
 	return hostSelf, "", nil
 }
@@ -105,9 +109,9 @@ func (m *Membership) latestHosting(user, machine string) *Hosting {
 
 // colleagueHostLine is the line shown of known colleague user's machines before the passkey admits them
 // to a room, from what this machine keeps of them: the operator of a machine of theirs whose
-// certificate counts now, else their own domain when a custody record of theirs says hosted, else
-// hostSelf when every machine of theirs this machine knows says the user controls it, and hostUnknown
-// when it knows none (D-506).
+// certificate counts now, else hostSelf when every machine of theirs this machine knows says the user
+// controls it, and hostUnknown otherwise, a machine their passkey alone says is hosted among it, since
+// every colleague's daemon refuses that machine (D-506; D-412).
 func (m *Membership) colleagueHostLine(user string, now time.Time) string {
 	for _, h := range m.HostedBy(user, now) {
 		if h.Refused == "" {
@@ -120,9 +124,6 @@ func (m *Membership) colleagueHostLine(user string, now time.Time) string {
 	}
 	for _, c := range machines {
 		if c.Where == CustodyHosted {
-			if _, domain, err := splitUserID(user); err == nil {
-				return hostedByLine(domain)
-			}
 			return hostUnknown
 		}
 	}

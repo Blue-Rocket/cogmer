@@ -6,7 +6,7 @@
 
 **Why a decision.** It governs what the inviting user is told and offered between a reply and its confirmation, what the inviting user's pages say once the colleague's machine joins, and every later place that says where a colleague's machine runs before a certificate has arrived. The rule binds the replying machine, the inviting machine and several pages at once, so no test, code or comment at one of them could hold it.
 
-**The maintainer's words.** On 2026-12-28, to a design in which a hosted machine adds its operator's domain to its reply, the inviting user's confirmation says the colleague's machine is hosted by that domain, the room's page says so when the certificate that arrives after admission contradicts it, and the link's format changes in place with no reader kept for the earlier form: "yes".
+**The maintainer's words.** On 2026-12-31, to "Should the invitation and reply carry the newcomer's operator, so colleagues see it before they admit them?": "yes", and then: "it shouldn't be to wordy, the claim should compare in length to that of an operator".
 
 **Rejected.**
 - *Having the inviting user's machine ask the colleague's machine for its certificate while the reply's page is open.* The colleague's machine would have to be awake and reachable at the moment the inviting user confirms, which the exchange of links is built never to need.

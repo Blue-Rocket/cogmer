@@ -3850,12 +3850,12 @@ Before any passkey's tap that admits a colleague to a room, whether it confirms 
 invitation link however the invitation was made, or invites a colleague the user already knows, the
 user is shown one line saying where the colleague's machine runs, and a session given the reply, or
 asked to invite the colleague, tells its user the same line. The line is "Hosted by" and the
-operator's domain for a machine whose operator's certificate the user's machine verified, "Hosted by"
-and the colleague's own domain for one the colleague's passkey says is hosted, "Self-hosted" for one
-the colleague's passkey says runs on a computer they control, and "Host unknown" when nothing that
-verifies says either, so that the inviting user learns where the colleague's turns will be kept before
-admitting them, as the hosted sign-up promises its users, and is never shown a place nothing
-confirms.
+operator's domain for a machine whose operator's certificate the user's machine verified,
+"Self-hosted" for one the colleague's passkey says runs on a computer they control, and "Host
+unknown" otherwise, one the colleague's passkey says is hosted with no operator's certificate among
+it, since colleagues' machines refuse it until the certificate arrives, so that the inviting user
+learns where the colleague's turns will be kept before admitting them, as the hosted sign-up promises
+its users, and is never shown a place nothing confirms.
 
 A reply carries the record the replying user's passkey signed of where the machine keeping their copy
 of the room runs, which is their default machine when that machine is hosted, and that machine's

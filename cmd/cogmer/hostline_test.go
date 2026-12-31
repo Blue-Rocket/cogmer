@@ -8,10 +8,11 @@ import (
 )
 
 // The line shown of a newcomer's machine before they are admitted is "Hosted by" the operator's domain
-// for a machine whose operator's certificates verify and count now, "Hosted by" the user's own domain
-// for one their passkey says is hosted with no certificate, "Self-hosted" for one their passkey says
-// runs on a computer they control, and "Host unknown" when no record is carried (D-506, a colleague is
-// shown where a newcomer's machine runs before admitting them).
+// for a machine whose operator's certificates verify and count now, "Self-hosted" for one their passkey
+// says runs on a computer they control, and "Host unknown" when no record is carried and for one their
+// passkey says is hosted with no certificate, which every colleague's daemon refuses, though the user's
+// own domain is kept for the room's pages (D-506, a colleague is shown where a newcomer's machine runs
+// before admitting them; D-412, a hosted machine with no operator's certificate is refused).
 func TestTheHostLineSaysWhereANewcomersMachineRuns(t *testing.T) {
 	now := time.Now()
 	m := newMachine(t).d.members
@@ -27,7 +28,7 @@ func TestTheHostLineSaysWhereANewcomersMachineRuns(t *testing.T) {
 	}{
 		{"certified by its operator", &linkRuns{Custody: f.chain.Custody, Hosting: f.chain.Hosting}, "Hosted by " + testDomain, testDomain, true},
 		{"certified, though the passkey says the user controls it", &linkRuns{Custody: &controlled, Hosting: f.chain.Hosting}, "Hosted by " + testDomain, testDomain, true},
-		{"hosted by the passkey's word alone", &linkRuns{Custody: f.chain.Custody}, "Hosted by " + testDomain, testDomain, false},
+		{"hosted by the passkey's word alone", &linkRuns{Custody: f.chain.Custody}, "Host unknown", testDomain, false},
 		{"on a computer the user controls", &linkRuns{Custody: &controlled}, "Self-hosted", "", false},
 		{"no records", nil, "Host unknown", "", false},
 		{"no custody record", &linkRuns{Hosting: f.chain.Hosting}, "Host unknown", "", false},
@@ -196,6 +197,18 @@ func TestInvitingAKnownColleagueShowsTheLine(t *testing.T) {
 	}
 	if got := a.d.members.colleagueHostLine(g.id(t), now); got != hostSelf {
 		t.Errorf("a colleague on a computer they control shows %q, want %q", got, hostSelf)
+	}
+
+	// A colleague whose only machine their passkey says is hosted, with no operator's certificate kept,
+	// is shown as unknown, since every colleague's daemon refuses that machine (D-412).
+	h := newPasskeyUser(t, "uncertified")
+	hbox := stateKeyFrom("uncertified/box")
+	hcust := signedTestCustody(t, h.key, NewCustody(h.id(t), hbox.id, hostedMachineName, 1, CustodyHosted), hbox.priv)
+	if err := a.d.members.StoreChain(Chain{Stamp: testStamp(t, h.id(t)), Custody: &hcust}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.d.members.colleagueHostLine(h.id(t), now); got != hostUnknown {
+		t.Errorf("a colleague hosted by their passkey's word alone shows %q, want %q", got, hostUnknown)
 	}
 }
 

@@ -1418,8 +1418,8 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 	// latest reply of theirs confirmed here, so that the room's page can say later when no certificate
 	// confirms a machine the colleague's passkey alone said is hosted, and the operator's certificates
 	// the reply carried are kept as a chain's are (D-506).
-	// A reply whose line is "Host unknown" leaves nothing on record, so that the pages say what is true
-	// whichever way the colleague's machine runs.
+	// A reply whose line is "Host unknown" and that names no domain leaves nothing on record, so that
+	// the pages say what is true whichever way the colleague's machine runs.
 	line, hostedBy, pair := d.members.hostLine(peer, p.Runs, now)
 	if pair != nil {
 		if err := d.members.StoreHosting(peer, *pair); err != nil {
@@ -1427,7 +1427,7 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 		}
 	}
 	hosts := d.hostClaims()
-	if line == hostUnknown {
+	if line == hostUnknown && hostedBy == "" {
 		delete(hosts, peer)
 	} else {
 		hosts[peer] = linkHost{HostedBy: hostedBy, Certified: pair != nil}

@@ -31,13 +31,15 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 	confirmLinksInChrome(t, false, false)
 }
 
-// A colleague on a hosted machine confirms an invitation as one on a computer does, and the inviting
-// user is told before the tap that the colleague's machine is hosted by the colleague's domain, and
-// after it that a session of the colleague's joins from their hosted machine's page first (D-465). An
-// inviting user whose machine is hosted has the colleague told so on the invitation's page, before the
-// tap that accepts it (D-469, an invitation link says when the inviting user's machine is hosted, and
-// the colleague is told before accepting).
-func TestChromeTellsTheInvitingUserBeforeTheTapThatTheColleaguesMachineIsHosted(t *testing.T) {
+// A colleague on a machine their passkey says is hosted, which no operator's certificate marks,
+// confirms an invitation as one on a computer does, and the inviting user is told before the tap that
+// the host is unknown, since every colleague's daemon refuses that machine (D-412, a hosted machine with
+// no operator's certificate is refused), and after it that a session of the colleague's joins from
+// their hosted machine's page first (D-465). An inviting user whose machine is the same has the
+// colleague told the same on the invitation's page, before the tap that accepts it (D-469, an
+// invitation link says when the inviting user's machine is hosted, and the colleague is told before
+// accepting).
+func TestChromeTellsTheInvitingUserBeforeTheTapWhereAColleaguesUncertifiedHostedMachineRuns(t *testing.T) {
 	confirmLinksInChrome(t, true, false)
 }
 
@@ -95,11 +97,10 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	if !strings.Contains(what, "cogmer puts you and your colleagues in one conversation") || !strings.HasSuffix(what, " https://"+testDomain+"/") {
 		t.Errorf("the invitation's page says %q of what cogmer is", what)
 	}
-	_, inviterDomain, _ := splitUserID(a.d.id.User)
 	// Where the inviting user's machine runs is the first line above the passkey's button, which the page
 	// verified from the invitation's records itself (D-469, an invitation link says when the inviting
 	// user's machine is hosted, and the colleague is told before accepting).
-	inviterLine := map[bool]string{true: "Hosted by " + inviterDomain, false: "Self-hosted"}[hosted]
+	inviterLine := map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
 	if shown, _ := eval[string](colleague, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
 		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != inviterLine {
 		t.Errorf("the invitation's page shows %q first above the passkey's button, want %q", shown, inviterLine)
@@ -130,8 +131,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	// Where Ben's machine runs is the first line above the passkey's button, verified by the inviting
 	// machine from the reply's records (D-506, a colleague is shown where a newcomer's machine runs
 	// before admitting them).
-	_, domain, _ := splitUserID(b.d.id.User)
-	hostLine := map[bool]string{true: "Hosted by " + domain, false: "Self-hosted"}[hosted]
+	hostLine := map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
 	if shown, _ := eval[string](inviter, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
 		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != hostLine {
 		t.Errorf("the reply's page shows %q first above the passkey's button, want %q", shown, hostLine)

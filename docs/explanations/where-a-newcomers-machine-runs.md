@@ -12,9 +12,8 @@ Written 2026-12-31 against the code on the branch that added the line.
 | Line | What it rests on |
 |---|---|
 | Hosted by `<operator's domain>` | a certificate chain: cogmer's root certified the operator, and the operator's key certified this machine |
-| Hosted by `<the newcomer's own domain>` | the newcomer's passkey signed a record saying the machine is hosted, and no operator certificate came with it |
 | Self-hosted | the newcomer's passkey signed a record saying the machine runs on a computer they control |
-| Host unknown | nothing that verifies says either |
+| Host unknown | nothing that verifies says either, or the passkey's record says hosted and no operator certificate came with it |
 
 ## A certificate
 
@@ -49,10 +48,11 @@ it holds, and a user can say they control a computer that is really a rented ser
 employer's. "Self-hosted" means "the newcomer says, with their passkey, that they control the
 computer". It does not mean anybody else checked.
 
-A record that says "hosted" but comes with no certificate is shown as hosted by the
-newcomer's own domain, because an operator hosts machines only for users of its own domain.
-This happens to a brand-new hosted user: the operator can certify the machine only once the
-user exists, which is after the reply is made.
+A record that says "hosted" but comes with no certificate is shown as "Host unknown".
+Every colleague's daemon refuses a machine whose record says hosted until its operator's
+certificate arrives, so naming a host there would name one the room never reaches. This
+happens to a brand-new hosted user: the operator can certify the machine only once the user
+exists, which is after the reply is made.
 
 ## Why a broken certificate makes the whole line unknown
 
