@@ -140,6 +140,21 @@ func TestOnlyTheUsersOwnRecordsAreTheirMessage(t *testing.T) {
 	}
 }
 
+// A name typed with a full stop in place of the mark before the end of a key asks for the act whatever
+// character the key's end starts with, a hyphen included, which a key written in base64url can start
+// with and which reads as a space between words.
+func TestANameTypedWithAFullStopBeforeTheEndOfAKeyAsksForTheAct(t *testing.T) {
+	for _, typed := range []string{"Nora.-Sa2", "Nora._Sa2", "Nora.3f9A"} {
+		msg := userMessage{ID: "claude:prompt:p", Text: "/cogmer:room-remove " + typed, Command: "room-remove"}
+		if !askedFor(msg, actRevoke, typed) {
+			t.Errorf("/cogmer:room-remove %s does not ask to remove %s", typed, typed)
+		}
+		if !askedFor(userMessage{Text: "please remove " + typed + " from the room"}, actRevoke, typed) {
+			t.Errorf("a message in words naming %s does not ask to remove them", typed)
+		}
+	}
+}
+
 // A command the user typed asks for its own act and no other, and Claude Code's record of it, with
 // the name and arguments in tags, reads as the command.
 func TestATypedCommandAsksForItsOwnActOnly(t *testing.T) {
