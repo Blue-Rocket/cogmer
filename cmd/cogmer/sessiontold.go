@@ -100,7 +100,9 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 	toldOf := map[string]bool{}
 	for _, e := range invites {
 		g, ok := guestEventFrom(e)
-		if !ok || g.Subject == self || toldOf[g.Subject] || (list != nil && !list.Admitted[g.Subject]) {
+		// An invitation that lets a colleague back in after a removal is told below, with the other
+		// let-back-ins.
+		if !ok || g.Subject == self || len(g.Lifts) > 0 || toldOf[g.Subject] || (list != nil && !list.Admitted[g.Subject]) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
@@ -143,10 +145,25 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			out += fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)
 		}
 	}
-	// A colleague removed from the room is told of once, with who removed them, whether the user or a
-	// colleague, so that the assistant never says they are still in the room, nor guesses who removed
-	// them (D-520, a session is told at its next prompt who removed a colleague from its room). A colleague let
-	// in again since is in the room, and the removal is not told. The user's own removal is told by the
+	// Only a change the room's list counts is told, so that a removal or a let-back-in nobody with
+	// standing made says nothing.
+	counted := map[string]bool{}
+	if resolved, _, err := d.resolveRoomGuests(store, room.RoomID); err == nil {
+		for _, c := range resolved.Changes {
+			counted[c.EventID] = true
+		}
+	}
+	nameOf := func(u string) string {
+		if u == self {
+			return "Your user"
+		}
+		return d.members.noticeText(u)
+	}
+	// Each removal is told once, with who made it, whether the user, on a page or by a command, or a
+	// colleague, so that the assistant never says the colleague is still in the room, nor guesses who
+	// removed them (D-520, a session is told at its next prompt who removed a colleague from its room).
+	// A removal a let-back-in undid before the prompt is told too, with the let-back-in after it, so
+	// that the assistant can say what happened in between. The user's own removal is told by the
 	// notice that says the user was removed.
 	revokes, err := store.GuestEventsOfKind(room.RoomID, GuestRevoke)
 	if err != nil {
@@ -161,7 +178,8 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 	}
 	for _, e := range revokes {
 		g, ok := guestEventFrom(e)
-		if !ok || g.Subject == self || (list != nil && list.Admitted[g.Subject]) || brokeThrough[g.Subject] {
+		back := list != nil && list.Admitted[g.Subject]
+		if !ok || g.Subject == self || !counted[e.ID()] || (brokeThrough[g.Subject] && !back) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
@@ -172,12 +190,44 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			continue
 		}
 		name := d.members.noticeText(g.Subject)
-		by := "Your user"
-		if e.PeerID != self {
-			by = d.members.noticeText(e.PeerID)
+		line := fmt.Sprintf("%s removed %s from this session's room at %s.", nameOf(e.PeerID), name, at.Local().Format("15:04"))
+		if !back {
+			line += fmt.Sprintf(" %s is no longer in the room: their new turns no longer reach it, and its new turns no longer reach them. "+
+				"What they already read stays with them.", name)
 		}
-		out += fmt.Sprintf("%s removed %s from this session's room at %s, so %s is no longer in the room: their new turns no longer reach it, "+
-			"and its new turns no longer reach them. What they already read stays with them.\n", by, name, at.Local().Format("15:04"), name)
+		out += line + "\n"
+		tell = append(tell, e)
+	}
+	// Each let-back-in, an invitation that lifts a removal, is told once, with who made it, the user's
+	// own included, so that the assistant says who let a colleague back in, and when, rather than
+	// guessing, and knows that what they wrote while removed reaches the room (D-520; D-241, an
+	// expelled user is told, through the refusal that carries the revocation).
+	allInvites, err := store.GuestEventsOfKind(room.RoomID, GuestInvite)
+	if err != nil {
+		allInvites = nil
+	}
+	for _, e := range allInvites {
+		g, ok := guestEventFrom(e)
+		if !ok || len(g.Lifts) == 0 || !counted[e.ID()] {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+		if err != nil || at.Before(joined) {
+			continue
+		}
+		if told, err := store.DeliveredTo(session, e.ID()); err != nil || told {
+			continue
+		}
+		by := nameOf(e.PeerID)
+		when := at.Local().Format("15:04")
+		if g.Subject == self {
+			out += fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room.\n",
+				d.members.noticeText(e.PeerID), when)
+		} else {
+			name := d.members.noticeText(g.Subject)
+			out += fmt.Sprintf("%s let %s back in to this session's room at %s, after a removal, so what %s wrote in it while removed reaches the room.\n",
+				by, name, when, name)
+		}
 		tell = append(tell, e)
 	}
 	// A colleague's session leaving the room is told of once, so that the assistant tells a colleague

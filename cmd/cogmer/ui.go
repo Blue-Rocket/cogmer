@@ -400,7 +400,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			// is this user's by the user's identifier, whichever of their machines wrote
 			// it (D-198, the view shows the derived name only on turns of a colleague not verified or not named).
 			Mine: e.PeerID == self, At: at,
-			Machine: turnMachine(e), Marked: standing.markText(),
+			Machine: turnMachine(e), Marked: standing.markTextFor(e.PeerID == self),
 		}
 		// The fingerprint computed from the key is shown beside a colleague who is not
 		// verified or has no label, and nowhere else in the view: beside a verified

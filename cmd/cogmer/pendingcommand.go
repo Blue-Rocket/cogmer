@@ -35,7 +35,14 @@ type pendingCommand struct {
 	// Typed is whether the prompt hook heard the session's user type this command, which alone the
 	// tap that makes the identity may approve (D-479).
 	Typed bool `json:"typed,omitempty"`
+	// Finished is when the command ran or failed, after which the identity page shows what it did
+	// only for pendingShownAfter, so that a later visit to the page does not show it as news.
+	Finished time.Time `json:"finished,omitempty"`
 }
+
+// pendingShownAfter is how long the identity page goes on showing what a kept command did once it ran:
+// long enough for the user who made the identity to read it on the page they made it from.
+const pendingShownAfter = 10 * time.Minute
 
 // digest names the kept command as the page shows it and the tap approves it.
 func (p *pendingCommand) digest() string {
@@ -128,6 +135,7 @@ func (d *Daemon) completePendingCommand() {
 			from := firstNonEmpty(claimed, "your colleague")
 			p.Intent.Done = fmt.Sprintf("Accept the invitation to %s from %s on its page, with your passkey. It gives you the reply to send back to %s, and once %s lets you in, the session where you sent the command joins %s at your next message there.",
 				l.RoomName, from, from, from, l.RoomName)
+			p.Finished = time.Now().UTC()
 			if err := d.savePendingCommand(*p); err != nil {
 				log.Printf("identity: what the join typed with an invitation link waits for was not kept for the page: %v", err)
 			}
@@ -151,6 +159,7 @@ func (d *Daemon) completePendingCommand() {
 		p.Intent.Done = strings.TrimSpace(out)
 		log.Printf("identity: the %s typed before the identity existed completed", in.Op)
 	}
+	p.Finished = time.Now().UTC()
 	if err := d.savePendingCommand(*p); err != nil {
 		log.Printf("identity: what the %s printed was not kept for the page: %v", in.Op, err)
 	}
@@ -209,7 +218,7 @@ type pendingCommandView struct {
 // pendingView is the kept command for the page, or nil when there is none or it waited too long.
 func (d *Daemon) pendingView() *pendingCommandView {
 	p := d.loadPendingCommand()
-	if p == nil || time.Since(p.Asked) > pendingCommandLife+10*time.Minute {
+	if p == nil || time.Since(p.Asked) > pendingCommandLife+10*time.Minute || (!p.Finished.IsZero() && time.Since(p.Finished) > pendingShownAfter) {
 		return nil
 	}
 	name := map[string]string{"create": "room-create", "join": "room-join"}[p.Intent.Op]

@@ -35,8 +35,16 @@ var typedSubcommands = map[string][]string{
 // typedArgsFor is the arguments session sid's user typed after the command that runs sub, from
 // what the daemon heard, or false when the daemon holds no such command for the session.
 func typedArgsFor(sid, sub string) ([]string, bool) {
+	args, ok, _ := typedArgsHeard(sid, sub)
+	return args, ok
+}
+
+// typedArgsHeard is typedArgsFor, and whether the daemon answered at all, so that a command the
+// daemon heard no prompt for, as one written inside a longer message, which the host does not run as
+// a command and hands the prompt hook as ordinary text, is told apart from cogmer not running.
+func typedArgsHeard(sid, sub string) (args []string, ok, answered bool) {
 	if sid == "" {
-		return nil, false
+		return nil, false, false
 	}
 	var res struct {
 		Typed   bool     `json:"typed"`
@@ -44,15 +52,18 @@ func typedArgsFor(sid, sub string) ([]string, bool) {
 		Args    []string `json:"args"`
 		Rest    string   `json:"rest"`
 	}
-	if err := postLocalWithin("/act/typed-args", typedArgsRequest{Session: sid}, &res, 3*time.Second); err != nil || !res.Typed {
-		return nil, false
+	if err := postLocalWithin("/act/typed-args", typedArgsRequest{Session: sid}, &res, 3*time.Second); err != nil {
+		return nil, false, false
+	}
+	if !res.Typed {
+		return nil, false, true
 	}
 	for _, s := range typedSubcommands[res.Command] {
 		if s == sub {
-			return splitTyped(sub, res.Rest), true
+			return splitTyped(sub, res.Rest), true, true
 		}
 	}
-	return nil, false
+	return nil, false, true
 }
 
 // oneNameSubcommands take one name, which may hold spaces, so the whole of what the user typed after
@@ -125,13 +136,25 @@ const typedNotHeardLine = "Nothing was done: cogmer was not running when you sen
 // and exits. A command run without the arguments the user gave could do something else, such as
 // create an ordinary room where they asked for one only shown, so it never runs without them.
 func typedArgsOrExit(sub string) []string {
-	if args, ok := typedArgsFor(sessionID(), sub); ok {
+	args, ok, answered := typedArgsHeard(sessionID(), sub)
+	if ok {
 		return args
 	}
-	fmt.Println(typedNotHeardLine)
+	if answered {
+		fmt.Println(typedInsideLine)
+	} else {
+		fmt.Println(typedNotHeardLine)
+	}
 	os.Exit(0)
 	return nil
 }
+
+// typedInsideLine is what a typed command says when cogmer is running and heard no message that
+// begins with the command, as when the user wrote it inside a longer message, which the host passes on
+// as ordinary text rather than running it as a command. The rest of the message still deserves its
+// answer, so the line says so, for the assistant reading it.
+const typedInsideLine = "Nothing was done: a cogmer command runs only when your message begins with it, and this one was inside a longer message. " +
+	"Send the command again as a message of its own. The rest of your message is answered as usual."
 
 // stdinArgsFlag, in place of a command's arguments, says to read them from standard input, one to a
 // line. A skill has the model write the user's words there, inside a quoted here-document, which a

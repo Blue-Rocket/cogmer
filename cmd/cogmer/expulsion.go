@@ -201,8 +201,7 @@ func (d *Daemon) revocationsOfUs(gevs []GuestEvent) []string {
 // serves the room again, and learns where the offering machine listens, so that the
 // invitation that lifted the revocation arrives by the next sync (D-105,
 // an invitation is delivered to a paired guest as an offer over the paired channel), and the
-// expelled user's turns reach the room (D-241, an invitation that lifts the revocation lets the
-// expelled user's turns reach the room). It reports whether it resumed. An
+// expelled user's turns reach the room (D-241, an expelled user is told, through the refusal that carries the revocation). It reports whether it resumed. An
 // offer from a guest the list does not admit resumes nothing, since only an admitted
 // guest's invitation could let the user back in.
 func (d *Daemon) resumeOnOffer(req offerRequest) bool {

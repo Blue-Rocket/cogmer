@@ -56,9 +56,12 @@ func TestATypedNameWithASpaceReachesTheCommandWholeThroughThePluginsScript(t *te
 	}
 }
 
-// A typed command the daemon did not hear, as when cogmer was not running as the user sent it, does
-// nothing and tells the user plainly to send it again once cogmer is running (D-511).
-func TestATypedCommandTheDaemonDidNotHearSaysToSendItAgain(t *testing.T) {
+// A typed command the daemon heard no message beginning with, as one the user wrote inside a longer
+// message, which the host hands the prompt hook as ordinary text, does nothing and says so, and never
+// that cogmer was not running; one run while no daemon answers says that cogmer was not running (D-511,
+// a typed command's arguments reach the program from what its prompt hook heard, and never through a
+// shell).
+func TestATypedCommandTheDaemonDidNotHearSaysWhyAndToSendItAgain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the command script runs under bash")
 	}
@@ -66,12 +69,17 @@ func TestATypedCommandTheDaemonDidNotHearSaysToSendItAgain(t *testing.T) {
 	localTestServer(t, d)
 	root, _ := cliHarness(t)
 	bin := buildVersion(t, t.TempDir(), testBuildVersion)
-	env := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=" + addr(), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=never-typed"}
+	env := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=" + addr(), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=inside"}
+	typeCommand(t, "inside", "Which venue fits best? Also: /cogmer:room-create")
 	out, _ := runCLIWith(t, root, homeDir(), env, "create", "--typed")
-	if strings.TrimSpace(out) != typedNotHeardLine {
-		t.Errorf("a command the daemon did not hear said %q", out)
+	if strings.TrimSpace(out) != typedInsideLine {
+		t.Errorf("a command inside a longer message said %q", out)
 	}
 	if rooms, _ := d.members.Rooms(); len(rooms) != 1 {
 		t.Errorf("a command the daemon did not hear changed the rooms: %d", len(rooms))
+	}
+	down := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1", "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=inside"}
+	if out, _ := runCLIWith(t, root, homeDir(), down, "create", "--typed"); !strings.Contains(out, typedNotHeardLine) {
+		t.Errorf("a command run while no daemon answers said %q", out)
 	}
 }

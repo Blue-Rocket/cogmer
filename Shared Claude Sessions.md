@@ -976,6 +976,8 @@ The page says what such a command did in the words the user needs there: that th
 joined and the session is in it, with the room linked to its page, and the next step. It leaves out
 the room's identifier and the lines that tell the session's assistant how to pause, leave or stop for
 the day, so that the user reads what happened without the room's identifier or text meant for the assistant.
+The page shows it only for a short while after the command ran, so that a later visit to the page does
+not show it as news.
 
 A join command given an invitation link, typed before the identity exists, opens the page with the
 invitation carried in, and the page's first screen names the invitation by who sent it and its room.
@@ -1486,6 +1488,9 @@ guess what a second name of theirs is.
 
 The list of the user's machines names, beside each hosted machine, the operator that hosts it by its
 domain, so that a user knows whose computer holds their rooms.
+
+A room's page on a computer of the user's links to the list of the user's machines, so that a user
+looking at a room reaches the machines that keep it without knowing a command for it.
 
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says in the line that says whether it is connected that the machine is asleep,
@@ -2127,6 +2132,10 @@ Inviting a revoked colleague again lets them back in only when it is done after 
 revocation was seen, so that a colleague revoked by mistake can be let back in, and an
 invitation made at the same moment as a revocation never quietly overrides it.
 
+A colleague let back in and removed again keeps in the room what they wrote while they were back in,
+up to where the later removal stops their turns counting, so that a removal never takes back turns
+their colleagues have read.
+
 A revoked colleague can change the list only as far as the turns of theirs that still
 count, so that a colleague who is expelled cannot expel the guests who remain in revenge,
 or admit somebody who would let them back in.
@@ -2202,28 +2211,32 @@ Revoking withdraws a colleague's admission to one room, for every guest, and lea
 colleague known to every user who knows them, so that taking somebody out of one room
 costs nobody a verification.
 
-When anyone in a room removes a colleague from it, each session in the room is told once who removed
-whom and when, and the room status lists each colleague removed and not let in again with who removed
-them, so that an assistant asked about a removal answers from what happened and never names somebody
-who did nothing.
+When anyone in a room removes a colleague from it, or lets one back in, each session in the room is
+told once who did it, to whom and when, the user included, whether they acted on their page or by a
+command, and even when the colleague was let back in before the session's next prompt. A user let back
+in is told the same in each of their sessions. The room status and the room's page name only the
+removals no later let-back-in undid, with who made them. So an assistant asked about a removal or a
+let-back-in answers from what happened and never names somebody who did nothing.
 
 A user removed from a room is told so, in plain words, in the room's page, in the room status and in
-each of their sessions in the room: who removed them, up to when what they wrote stays in the room,
-that they can still read the room up to then, and that their new turns no longer reach the room and
-its new turns no longer reach them, so that a room they were taken out of never looks like a room
-that went quiet. The list of rooms says they were removed, and never that they were let in. The room
+each of their sessions in the room: who removed them, who let them back in before, if anyone did, up
+to when what they wrote stays in the room, that they can still read the room up to then, and that
+their new turns no longer reach the room and its new turns no longer reach them, so that a room they
+were taken out of never looks like a room that went quiet. Their room status says nothing of a
+colleague's turns reaching them, of reaching a colleague's machine or of their session sharing its
+turns, since none of it holds while they are removed. The list of rooms says they were removed, and never that they were let in. The room
 up to their last counting turn stays readable on their machines.
 
 A removed user's sessions keep their own turns, and the room's page marks plainly that the
-user was removed, so that if the removal was a mistake and they are invited back, nothing
-they wrote in the meantime is lost.
+user was removed, and marks their own turns from then on as written while they were removed, so that
+if the removal was a mistake and they are invited back, nothing they wrote in the meantime is lost.
 
 Wherever a removed user learns of the removal, in the room's page, in the room status and in each
 of their sessions in the room, they are told that what they write in the room from then on stays on
 their machine unless a colleague lets them back in, and then reaches the room. An invitation that
-would let them back in says, before they accept it, that accepting shares the turns they wrote while
-removed, and how many, so that nothing a removed user took to be private reaches the room without
-their knowing.
+would let them back in says, before they accept it, that accepting shares what they wrote while
+removed, counted as the room's page shows it, in messages and answers, so that nothing a removed user
+took to be private reaches the room without their knowing.
 
 Forgetting a colleague is the forgetting user's act alone. It discards the colleague on
 every one of that user's machines, and the colleague's turns stop reaching that user,
@@ -2335,7 +2348,8 @@ than how to invite someone who needs no invitation.
 
 An invitation made on the room's page for a name the user already calls a colleague outside the
 room by makes no link, and lets that colleague in once the user's passkey approves it, so that a
-user whose only machine is hosted can let in a colleague they already know.
+user whose only machine is hosted can let in a colleague they already know. The field where the user
+types the name says so before they type, so that nobody expects a link that is never made.
 
 A user still in a room but cut off from it, who opens an invitation to that room, is told so
 on the invitation's page, and after accepting is told that sessions of theirs in the room carry
@@ -2510,8 +2524,7 @@ not joined. A session that joined the room after the colleague was let in is tol
 Once a user removes a colleague, each session of the user's in the room is told at its next prompt,
 once, that the user removed them and at what time, so that the user's assistant never names a removed
 colleague as in the room, nor says it cannot tell whether the removal happened. A session that joined
-the room after the removal, or whose user let the colleague in again before its next prompt, is not
-told.
+the room after the removal is not told.
 
 Until a session of the colleague's has taken part, the notice also says how one joins, in words true
 whichever way the colleague took, since the user's machine cannot tell: the session where the colleague
@@ -3582,6 +3595,11 @@ that no shell reads, and so do the words the user's assistant passes when it run
 so that pasting a colleague's link into a command never runs any of it as a command on the user's
 computer.
 
+A command the user writes inside a longer message, rather than at its start, does nothing, and says
+that it runs only when the message begins with it and that the rest of the message is answered as
+usual, never that cogmer was not running, so that the user sends it again on its own and the rest of
+their message still gets its answer.
+
 ## Frame by classification, not by authority
 
 The block tells the model what kind of thing it is reading, rather than telling it to
@@ -4477,7 +4495,9 @@ outside the sandbox and the command reaches it over this computer's network. A c
 write cogmer's own files: cogmer's program carries out a command from the sandbox itself, so that room
 content that steers the model cannot use the model's shell to change those files. Whether the access
 is allowed is up to the chat's permissions: Codex approves such a request itself, asks the user, or
-refuses it. Codex offers the request for access only with a feature of its own turned on, which it
+refuses it. When Codex refuses both requests, the command runs once as it is, so that a chat that
+gives its commands the network already, as one with full access whose approval policy refuses every
+request does, runs it rather than stopping. Codex offers the request for access only with a feature of its own turned on, which it
 leaves off by default, so the install turns that feature on and says so. Codex then notes at the
 start of every session that a feature under development is on, and a command that can ask in neither
 way tells the user how to turn it on. A command that Codex runs without the network anyway does

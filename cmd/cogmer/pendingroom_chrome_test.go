@@ -38,7 +38,7 @@ func TestChromeTheOfferedRoomsPageSaysWhereTheColleaguesMachineRunsAndHowToJoin(
 	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
 	br := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
 	br.open(local.URL + "/room/" + url.PathEscape(other.RoomName))
-	want := "let you in to " + other.RoomName + ". Where their machine runs: " + host + ". To bring Claude in, send /cogmer:room-join " + other.RoomName
+	want := "let you in to " + other.RoomName + ". Their machine: " + host + ". To bring Claude in, send /cogmer:room-join " + other.RoomName
 	br.waitFor("the offered room's page saying where the colleague's machine runs", `(() => { const n = document.getElementById("frontNote");
 		return !!n && n.textContent.includes(`+jsString(want)+`); })()`)
 	if title, _ := eval[string](br, `document.getElementById("room").textContent`); title != other.RoomName {

@@ -338,3 +338,24 @@ func TestAKeptCommandIsNamedInTheFormOfTheHostThatSentIt(t *testing.T) {
 		}
 	}
 }
+
+// What a command kept for the identity did is shown on the identity page just after it ran, and not on a
+// visit long after, where its card would read as news of a command the user ran long ago.
+func TestAFinishedCommandsCardLeavesTheIdentityPage(t *testing.T) {
+	d, _ := testDaemon(t)
+	if err := os.MkdirAll(d.homeDirectory(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ago   time.Duration
+		shown bool
+	}{{time.Minute, true}, {pendingShownAfter + time.Minute, false}} {
+		p := pendingCommand{Intent: taskIntent{Op: "create", Done: "created quiet-room"}, Asked: time.Now().Add(-c.ago - time.Minute), Finished: time.Now().Add(-c.ago)}
+		if err := d.savePendingCommand(p); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.pendingView() != nil; got != c.shown {
+			t.Errorf("a command that finished %s ago is shown: %v, want %v", c.ago, got, c.shown)
+		}
+	}
+}

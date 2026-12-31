@@ -213,6 +213,7 @@
     <span id="conn"><span class="dot" id="connDot"></span><span id="connText">connecting</span></span>
     <span id="peers"></span>
     <span id="lists" hidden></span>
+    <a class="export" id="machinesLink" href="/identity#machines">Your machines</a>
     <a class="export" id="export" download>Export</a>
   </div>
 </header>
@@ -420,16 +421,25 @@ function read(path){
   // back, with the turns they wrote while removed, when a guest has offered it again (D-241). Built from text
   // nodes, since a label is text this user typed.
   const removed=document.getElementById('removed');
+  // heldWords is what the user wrote while removed in the words the turns show, as the daemon's
+  // heldTurns.words says it, or '' when nothing is held.
+  const heldWords=h=>{
+    if(!h) return '';
+    const n=(k,w)=>k===1?'1 '+w:k+' '+w+'s';
+    const m=h.messages||0, a=h.answers||0;
+    if(!m&&!a) return '';
+    return !a?n(m,'message'):!m?n(a,'answer'):n(m,'message')+' and '+n(a,'answer');
+  };
   function showRemoved(state){
     const s=state.removed;
     removed.hidden=!s;
     if(!s) return;
     const p=document.createElement('p');
     const b=document.createElement('b'); b.textContent='You were removed from this room';
-    p.append(b,' by '+(s.by||[]).join(' and ')+'. '+(s.stays||'')+' You can still read the room up to then here. Your new turns no longer reach the room, and its new turns no longer reach you. '
+    p.append(b,' by '+(s.by||[]).join(' and ')+((s.letBackInBy||[]).length?', after '+s.letBackInBy.join(' and ')+' let you back in from an earlier removal':'')+'. '+(s.stays||'')+' You can still read the room up to then here. Your new turns no longer reach the room, and its new turns no longer reach you. '
       +'What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room.'
       +(s.resuming?' A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.'
-        +(s.held>0?' The '+(s.held===1?'1 turn':s.held+' turns')+' you wrote here while removed then reach the room.':''):''));
+        +(heldWords(s.held)?' The '+heldWords(s.held)+' you wrote here while removed then reach the room.':''):''));
     removed.replaceChildren(p);
   }
 
@@ -643,7 +653,7 @@ function read(path){
         parts.push(p);
       }else{
         const card=el('section',undefined,'nextStep'); card.id='bringClaude';
-        const status=el('p',(state.letIn?state.letIn+' let you in. '+(state.letInHost?'Where their machine runs: '+state.letInHost+'. ':''):'')+'No session of yours is here yet.','where');
+        const status=el('p',(state.letIn?state.letIn+' let you in. '+(state.letInHost?'Their machine: '+state.letInHost+'. ':''):'')+'No session of yours is here yet.','where');
         card.append(el('h2','Bring Claude into this room'),status);
         if(state.runsNoSessions&&VIEW&&VIEW.bringClaude){
           card.append(...VIEW.bringClaude(line));
@@ -888,7 +898,7 @@ function read(path){
       parts.push(code,copy,button('I\u2019ve sent it',()=>{inviteMade=null; renderInvite();}));
     }else if(inviteOpen){
       // The field's label is the question it answers, so that a screen reader names the field by it.
-      const p=node('label','What do you call the colleague you are inviting? The link is made for that name.'); p.htmlFor='inviteName'; p.style.display='block'; p.style.margin='0 0 8px';
+      const p=node('label','What do you call the colleague you are inviting? A colleague you already know is added at once, with no link; for anyone else a link is made for that name.'); p.htmlFor='inviteName'; p.style.display='block'; p.style.margin='0 0 8px';
       const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
       const go=button('Make the link',()=>{
         go.disabled=true; inviteError='';
@@ -1222,7 +1232,7 @@ function read(path){
   let rooms=[];
   let loaded=false;
   // hostSays is the sentence that says where the machine of the colleague who let the user in runs.
-  const hostSays=r=>r.host?' Where their machine runs: '+r.host+'.':'';
+  const hostSays=r=>r.host?' Their machine: '+r.host+'.':'';
   const seenOf=n=>{ try{ const v=localStorage.getItem('cogmer.seen.'+n); return v===null?null:+v; }catch(e){ return null; } };
   const see=(n,c)=>{ try{ localStorage.setItem('cogmer.seen.'+n,String(c)); }catch(e){} };
   const node=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined) e.textContent=text; return e; };

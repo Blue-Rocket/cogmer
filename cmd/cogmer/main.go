@@ -1487,7 +1487,7 @@ func roomListText(m *Membership, id *Identity, cur string, confirmed []linkWaiti
 	var rest []row
 	for _, o := range m.Offers() {
 		// Where the colleague's machine runs is said before any session of the user's takes part (D-506).
-		rest = append(rest, row{o.RoomName, firstNonEmpty(m.shownText(o.Host), "Your colleague") + " let you in. Where their machine runs: " +
+		rest = append(rest, row{o.RoomName, firstNonEmpty(m.shownText(o.Host), "Your colleague") + " let you in. Their machine: " +
 			offerHostLine(m, o, time.Now()) + ". To bring Claude in, send /cogmer:room-join " + o.RoomName + " in a session.",
 			m.offerEnclaveNote(id.User, o.Enclave)})
 	}
@@ -1862,7 +1862,7 @@ func joinNamed(name string, showOnlyFlag bool, original []string, gate bool) {
 			host = roomInviterOf(m, id, r)
 		}
 		if host != "" {
-			fmt.Printf("you share %s with %s, who invited you. Where their machine runs: %s.\n", r.RoomName, m.calledText(host), offerHostLine(m, Offer{RoomID: r.RoomID, Host: host}, time.Now()))
+			fmt.Printf("you share %s with %s, who invited you. Their machine: %s.\n", r.RoomName, m.calledText(host), offerHostLine(m, Offer{RoomID: r.RoomID, Host: host}, time.Now()))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet.\n")
 				fmt.Print(unverifiedAdvice(m, host))
@@ -1954,6 +1954,9 @@ func runGuests() {
 		// by whom and from which turns on (D-241).
 		removal, removed := localRemoval(m, id, r)
 		if removed && !slices.Contains(g, id.Peer()) {
+			for i := range rows {
+				rows[i].Removed = true
+			}
 			rows = append([]guestRow{{Name: "you", ID: id.Peer(), Self: true}}, rows...)
 		}
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
@@ -1974,7 +1977,11 @@ func runGuests() {
 				"send /cogmer:room-remove <name> in a session in the room. To let back in someone reached through a\n"+
 				"colleague who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
 		}
-		fmt.Print("\n" + sharingStatus(m, sessionID()))
+		if removed {
+			fmt.Println("\nThis session's turns stay on this machine while you are removed from the room.")
+		} else {
+			fmt.Print("\n" + sharingStatus(m, sessionID()))
+		}
 	})
 }
 
@@ -2091,6 +2098,16 @@ func removalsIn(store *Store, m *Membership, self, roomID string, admitted []str
 	if err != nil {
 		return nil
 	}
+	// Only a standing removal, one no counted let-back-in lifted, is named, so a colleague let back in
+	// and removed again is named with who removed them this time alone.
+	standing := map[string]bool{}
+	if list, _, err := (&Daemon{members: m}).resolveRoomGuests(store, roomID); err == nil {
+		for u := range list.Admitted {
+			for _, r := range list.Standing(u) {
+				standing[r.EventID] = true
+			}
+		}
+	}
 	in := map[string]bool{}
 	for _, u := range admitted {
 		in[u] = true
@@ -2113,7 +2130,7 @@ func removalsIn(store *Store, m *Membership, self, roomID string, admitted []str
 	now := time.Now()
 	for _, e := range evs {
 		g, ok := guestEventFrom(e)
-		if !ok || g.Subject == self || in[g.Subject] {
+		if !ok || g.Subject == self || in[g.Subject] || !standing[e.ID()] {
 			continue
 		}
 		c, ok := byUser[g.Subject]
@@ -2215,7 +2232,13 @@ type guestRow struct {
 	// Trust says whether the user verified the guest, accepts them through a colleague's vouch, or
 	// holds their turns back (D-470, a room accepts the people its verified members verified).
 	Trust string
+	// Removed says the user was removed from the room, so that nothing is said of the guest's turns
+	// reaching the user or of reaching their machine, since no turn passes either way.
+	Removed bool
 }
+
+// removedRowLine is what the room status says of each colleague to a user removed from the room.
+const removedRowLine = "no turn passes between you and them, since you were removed from the room"
 
 // guestTrust is how the room status describes whether the user accepts a guest's turns, and the
 // name to show them by: the user's own name for them, or for a guest accepted through a vouch whom
@@ -2293,6 +2316,10 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 					fmt.Fprintf(w, "    your machine %s: %s\n", p.Name, ownReachLine(p, daemonUp))
 				}
 			}
+			continue
+		}
+		if g.Removed {
+			fmt.Fprintf(w, "    %s\n", removedRowLine)
 			continue
 		}
 		if g.Trust != "" {

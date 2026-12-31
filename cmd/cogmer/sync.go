@@ -132,8 +132,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	structure := room.heldForStructure()
 	// A machine whose user was expelled from the room serves it to nobody, since the
-	// room's other guests hold its history (D-241, an expelled user's machines stop
-	// serving the room).
+	// room's other guests hold its history (D-241, an expelled user is told, through the refusal that carries the revocation).
 	if d.expelledFrom(room.RoomID) {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
@@ -558,7 +557,7 @@ func (d *Daemon) syncTargets() []string {
 	if rooms, err := d.heldRooms(); err == nil {
 		for _, r := range rooms {
 			// A room this machine's user was expelled from is dropped from the
-			// targets (D-241, an expelled user's machines stop asking for the room).
+			// targets (D-241, an expelled user is told, through the refusal that carries the revocation).
 			if d.expelledFrom(r.RoomID) {
 				continue
 			}

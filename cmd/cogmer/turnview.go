@@ -60,6 +60,15 @@ func (s standing) markText() string {
 // them). Such a turn shows no text and is given to no assistant until its text arrives.
 const notFetchedText = "text not yet on this machine"
 
+// markTextFor is markText for a turn whose author is mine or not: the user's own turn past their own
+// removal's cutoff is one they wrote while removed, kept on their machines, and not a colleague's.
+func (s standing) markTextFor(mine bool) string {
+	if mine && s == standingRemovedGuest {
+		return "written while you were removed, kept on your machine"
+	}
+	return s.markText()
+}
+
 // standings judges a room's turns, resolving each signing machine's user once. self is this
 // machine's own key, whose turns it shows while its chain waits for a custody record, as after it
 // was given a new key (D-419, a machine given a new key after a restore waits for its user's passkey
@@ -492,9 +501,12 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 				v.Founder = true
 			case c.Kind == GuestInvite:
 				v.InvitedBy = appendOnce(v.InvitedBy, name(c.Author))
-			case c.Kind == GuestRevoke:
-				v.RevokedBy = appendOnce(v.RevokedBy, name(c.Author))
 			}
+		}
+		// Only a removal no let-back-in lifted is shown, so that a colleague let back in is not
+		// listed as removed by whoever removed them before.
+		for _, c := range g.Standing(u) {
+			v.RevokedBy = appendOnce(v.RevokedBy, name(c.Author))
 		}
 		if admitted && !v.Self {
 			for x := range trust.via {
@@ -720,11 +732,13 @@ func appendOnce(list []string, s string) []string {
 // --- this user's removal from a room, as the page, the status and the prompt say it ---
 
 // removalSummary is what this machine holds of its user's removal from a room, said
-// in names this user knows and in plain words (D-241, an expelled user is told, by whom
-// and from which of their turns on).
+// in names this user knows and in plain words (D-241, an expelled user is told, through the refusal that carries the revocation).
 type removalSummary struct {
 	Expelled bool     `json:"expelled"`
 	By       []string `json:"by"`
+	// LetBackInBy is each colleague who let the user back in after an earlier removal, which the
+	// removal named in By came after.
+	LetBackInBy []string `json:"letBackInBy,omitempty"`
 	// Stays says in plain words which of the user's turns still count in the room: those up to the
 	// time of the latest turn a revocation's cutoff names, or none (D-236, a revocation names the
 	// last turn of each of the revoked user's machines that counts).
@@ -732,9 +746,9 @@ type removalSummary struct {
 	// Resuming is a room an admitted guest has offered again since, which is coming
 	// back once the invitation that lifts the revocation arrives (D-241).
 	Resuming bool `json:"resuming,omitempty"`
-	// Held is how many turns the user wrote in the room that the removal leaves out, which stay on
-	// the user's machines and reach the room if an invitation lets the user back in (D-241).
-	Held int `json:"held"`
+	// Held is what the user wrote in the room that the removal leaves out, which stays on the user's
+	// machines and reaches the room if an invitation lets the user back in (D-241).
+	Held heldTurns `json:"held"`
 	// key names the revocations the summary is of, so a notice is given once for them.
 	key string
 }
@@ -755,25 +769,26 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	if err != nil {
 		return removalSummary{}, false
 	}
-	counted := map[string]bool{}
-	for _, c := range resolved.Changes {
-		counted[c.EventID] = true
+	// Only the removals no let-back-in lifted are named, so that a user let back in and removed again
+	// is told who removed them this time, and who let them back in before (D-520, a session is told
+	// at its next prompt who removed a colleague from its room).
+	shown := func(u string) string {
+		if u == d.id.Peer() {
+			return "you"
+		}
+		return d.members.ShownAs(u)
 	}
 	out := removalSummary{Expelled: true}
 	var ids []string
-	for _, r := range ex.Revocations {
-		if !counted[r.EventID] {
-			continue
-		}
+	for _, r := range resolved.Standing(d.id.User) {
 		ids = append(ids, r.EventID)
-		if r.Author == d.id.Peer() {
-			out.By = appendOnce(out.By, "you")
-		} else {
-			out.By = appendOnce(out.By, d.members.ShownAs(r.Author))
-		}
+		out.By = appendOnce(out.By, shown(r.Author))
 	}
 	if len(ids) == 0 {
 		return removalSummary{}, false
+	}
+	for _, b := range resolved.LetBackIn(d.id.User) {
+		out.LetBackInBy = appendOnce(out.LetBackInBy, shown(b.Author))
 	}
 	// The cutoff names each machine's last turn that counts by its sequence, which is no word a
 	// person reads, so the summary says when the latest of those turns was written.
@@ -803,38 +818,60 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	return out, true
 }
 
-// heldSinceRemoval counts the turns user began in roomID that a revocation's cutoffs leave out: each
-// prompt a machine of the user signed past that machine's last counting turn, where a machine the
-// cutoffs do not name counts nothing (D-236, a revocation names the last turn of each of the revoked
-// user's machines that counts). An invitation that lifts the revocation lets these turns reach the
-// room, so the user is told how many before accepting one (D-241).
-func heldSinceRemoval(store *Store, roomID, user string, cutoffs map[string]int64) int {
-	rows, err := store.db.Query(`SELECT signer, peer_sequence FROM events WHERE room_id = ? AND peer_id = ? AND event_type = ?`,
-		roomID, user, EventUserPrompt)
-	if err != nil {
-		return 0
-	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var signer string
-		var seq int64
-		if rows.Scan(&signer, &seq) != nil {
-			continue
-		}
-		if seq > cutoffs[signer] {
-			n++
-		}
-	}
-	return n
+// heldTurns is what a user wrote in a room while removed from it, as the room's page shows it: the
+// messages they sent and the answers to them, which all reach the room if a colleague lets them back in.
+type heldTurns struct {
+	Messages int `json:"messages"`
+	Answers  int `json:"answers"`
 }
 
-// turnsCount is n turns in words: "1 turn", "3 turns".
-func turnsCount(n int) string {
-	if n == 1 {
-		return "1 turn"
+// any reports whether anything is held.
+func (h heldTurns) any() bool { return h.Messages+h.Answers > 0 }
+
+// words is h in the words the page shows: "2 messages and 2 answers", "1 message".
+func (h heldTurns) words() string {
+	plural := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
 	}
-	return fmt.Sprintf("%d turns", n)
+	switch {
+	case h.Answers == 0:
+		return plural(h.Messages, "message")
+	case h.Messages == 0:
+		return plural(h.Answers, "answer")
+	}
+	return plural(h.Messages, "message") + " and " + plural(h.Answers, "answer")
+}
+
+// heldSinceRemoval counts what user wrote in roomID that a revocation's cutoffs leave out: each
+// message and each answer a machine of the user signed past that machine's last counting turn, where
+// a machine the cutoffs do not name counts nothing (D-236, a revocation names the last turn of each of
+// the revoked user's machines that counts). These are the turns the room's page shows as written while
+// removed, and every one of them reaches the room with an invitation that lifts the revocation, so the
+// user is told exactly these before accepting one (D-241).
+func heldSinceRemoval(store *Store, roomID, user string, cutoffs map[string]int64) heldTurns {
+	var h heldTurns
+	rows, err := store.db.Query(`SELECT signer, peer_sequence, event_type FROM events WHERE room_id = ? AND peer_id = ? AND event_type IN (?, ?)`,
+		roomID, user, EventUserPrompt, EventAssistantMessage)
+	if err != nil {
+		return h
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var signer, kind string
+		var seq int64
+		if rows.Scan(&signer, &seq, &kind) != nil || seq <= cutoffs[signer] {
+			continue
+		}
+		if kind == EventUserPrompt {
+			h.Messages++
+		} else {
+			h.Answers++
+		}
+	}
+	return h
 }
 
 // stayOnMachine says that what the user writes in the room from now on stays on this machine, unless
@@ -846,8 +883,8 @@ const stayOnMachine = "What you write in this room from now on stays on this mac
 // the room with the invitation that lets them back in.
 func (s removalSummary) resumingLine() string {
 	line := "A colleague in the room has offered it to you again, so it is coming back once their invitation arrives."
-	if s.Held > 0 {
-		line += " The " + turnsCount(s.Held) + " you wrote here while removed then reach the room."
+	if s.Held.any() {
+		line += " The " + s.Held.words() + " you wrote here while removed then reach the room."
 	}
 	return line
 }
@@ -864,8 +901,19 @@ func (s removalSummary) sentence() string {
 			by[i] = quotedName(n)
 		}
 	}
-	return fmt.Sprintf("You were removed from this room by %s. %s Your new turns no longer reach the room, and its new turns no longer reach you.",
-		strings.Join(by, " and "), s.Stays)
+	again := ""
+	if len(s.LetBackInBy) > 0 {
+		back := make([]string, len(s.LetBackInBy))
+		for i, n := range s.LetBackInBy {
+			back[i] = n
+			if n != "you" {
+				back[i] = quotedName(n)
+			}
+		}
+		again = ", after " + strings.Join(back, " and ") + " let you back in from an earlier removal"
+	}
+	return fmt.Sprintf("You were removed from this room by %s%s. %s Your new turns no longer reach the room, and its new turns no longer reach you.",
+		strings.Join(by, " and "), again, s.Stays)
 }
 
 // expulsionNotice is what the next prompt of a session in a room its user was removed
@@ -1104,8 +1152,7 @@ func (m *Membership) EndpointMachines() map[string]string {
 // roomRefusals is, for each room, when a guest's machine last refused this machine's
 // request for it and when one last answered it, in memory like the peer states. A
 // machine whose user was removed and that holds no revocation learns of it only as
-// refusals (D-241, a machine that holds no revocation says the room's guests are
-// refusing it).
+// refusals (D-241, an expelled user is told, through the refusal that carries the revocation).
 type roomRefusals struct {
 	refused, answered map[string]time.Time
 }

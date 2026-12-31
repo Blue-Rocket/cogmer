@@ -19,12 +19,15 @@ folder: cogmer's program makes every change itself.
    permissions (`sandbox_permissions: "require_escalated"`) and the same reason as its justification.
    Run `stop`, `restart` and `health extended` this way from the start, since they cannot run
    inside the sandbox.
-3. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
-   is and stop.
-4. If the `request_permissions` tool was not available and the escalated run was refused, run
-   nothing more. Tell the user that this Codex has its feature for asking turned off, and that
-   running `codex features enable request_permissions_tool` in a terminal, or the install line
-   again, turns it on, after which a new session can run the command.
+3. If the escalated run is refused too, run the command once more as usual, with no escalation. A chat
+   that gives its commands the network already, such as one with full access whose approval policy
+   is never, runs it, and any other chat prints the line in step 4. Never stop at the two refusals
+   without this run.
+4. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
+   is and stop. If the `request_permissions` tool was not available, also tell the user that this
+   Codex has its feature for asking turned off, and that running
+   `codex features enable request_permissions_tool` in a terminal, or the install line again, turns
+   it on, after which a new session can run the command.
 
 Never open a page the command prints yourself, in Codex's browser or a web preview. When the
 command says it opened the page, tell the user it is open in their browser. When it gives an
