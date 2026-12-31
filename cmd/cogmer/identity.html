@@ -490,8 +490,8 @@ function invitedTogetherView(n){
 // host, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
 // is hosted, and the inviting user is told before admitting them).
 function joinsWhen(n){
-  const join = command('room-join') + ' ' + n.room;
-  const session = 'once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session';
+  const join = '/cogmer:room-join ' + n.room;
+  const session = 'once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a Claude Code session or $cogmer room-join ' + n.room + ' in Codex';
   if(n.runs === 'hosted') return 'once they open ' + n.room + ' on their hosted machine\u2019s page and press its button, which opens Claude with ' + join + ' filled in, or ' + session;
   if(n.runs === 'computer') return session;
   return session + ', or from their hosted machine\u2019s page';

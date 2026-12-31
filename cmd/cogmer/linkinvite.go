@@ -532,7 +532,7 @@ func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool,
 	if label == "" {
 		return LinkInvite{}, errors.New("say what you call the colleague the invitation is for")
 	}
-	if err := d.linkLabelFree(label, fromPage); err != nil {
+	if err := d.linkLabelFree(label, roomID, fromPage); err != nil {
 		return LinkInvite{}, err
 	}
 	room, ok := d.members.RoomByID(roomID)
@@ -551,11 +551,19 @@ func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool,
 }
 
 // linkLabelFree refuses a name the user already calls a colleague by, whom they invite with no link.
-// A click on a page, which may be a hosted page whose user has no terminal, is told what to ask in a
-// session, and a command is told the command.
-func (d *Daemon) linkLabelFree(label string, fromPage bool) error {
+// A colleague in the room already is said to be there, since there is nothing to invite them to. For
+// one who is not, a click on a page, which may be a hosted page whose user has no terminal, is told what
+// to ask in a session, and a command is told the command.
+func (d *Daemon) linkLabelFree(label, roomID string, fromPage bool) error {
 	if err := d.members.NameFree(label, ""); err != nil {
 		var taken *NameTakenError
+		if errors.As(err, &taken) && d.userInRoom(roomID, taken.Existing) {
+			room := "this room"
+			if r, ok := d.members.RoomByID(roomID); ok && r.RoomName != "" {
+				room = r.RoomName
+			}
+			return fmt.Errorf("%s is already in %s, so there is nothing to invite them to. To invite someone else, give them another name", label, room)
+		}
 		if errors.As(err, &taken) && fromPage {
 			return fmt.Errorf("you already call a colleague %s, so they need no link: ask Claude in a session in this room to invite %s. To invite someone new, give them another name", label, label)
 		}
@@ -565,6 +573,21 @@ func (d *Daemon) linkLabelFree(label string, fromPage bool) error {
 		return err
 	}
 	return nil
+}
+
+// userInRoom reports whether user is in roomID: on its guest list, or one of its founders.
+func (d *Daemon) userInRoom(roomID, user string) bool {
+	if user == "" || roomID == "" {
+		return false
+	}
+	if on, _ := d.guestList(roomID).admits(user); on {
+		return true
+	}
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return false
+	}
+	return d.foundersOf(store, roomID)[user]
 }
 
 // foundedHere reports whether this machine's user founded the room, and so chose its name, which the
@@ -597,7 +620,7 @@ func (d *Daemon) makeSignedLinkInvitation(rec LinkInvite) (string, error) {
 	if at := time.Unix(rec.At, 0); at.Before(time.Now().Add(-linkClockSkew)) || at.After(time.Now().Add(linkClockSkew)) {
 		return "", errors.New("the invitation's time is far from this machine's clock")
 	}
-	if err := d.linkLabelFree(rec.Label, rec.FromPage); err != nil {
+	if err := d.linkLabelFree(rec.Label, rec.Room, rec.FromPage); err != nil {
 		return "", err
 	}
 	room, ok := d.members.RoomByID(rec.Room)
@@ -866,7 +889,9 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 		}
 		a.Notes = append(a.Notes, fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, p.RoomName, from))
 	case st.In:
-		a.Notes = append(a.Notes, fmt.Sprintf("You are already in %s. Confirming verifies %s by link, so turns keep passing between you two whoever else leaves; it may also have been meant for someone else.", p.RoomName, from))
+		a.Notes = append(a.Notes, fmt.Sprintf("You are already in %s. Accepting means turns keep passing between you and %s whoever else leaves. It may also have been meant for someone else.", p.RoomName, from))
+	case st.CutOff:
+		a.Notes = append(a.Notes, fmt.Sprintf("You are still in %s, but new turns no longer pass between you and the room. Once %s lets you in with your reply, they pass again, and sessions of yours in %s carry on there.", p.RoomName, from, p.RoomName))
 	}
 	if d.members.Knows(inviter) {
 		if l := d.members.Label(inviter); l != "" && claimed != "" && l != claimed {
@@ -875,7 +900,7 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	}
 	// The signing page says before this answer to confirm only an invitation that reached the user from
 	// the colleague (web/sign/link.js), so the note says only what confirming does.
-	a.Notes = append(a.Notes, "Confirming records "+from+" as a colleague you verified by link, and gives you a reply to send back the same way.")
+	a.Notes = append(a.Notes, "Accepting this invitation confirms that it reached you from "+from+", and gives you a reply to send back the same way.")
 	return a
 }
 
@@ -980,7 +1005,9 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 // reaches colleagues there, which a guest cut off by a broken chain does not, and Member is one who also
 // verified the invitation's sender already, for whom an invitation adds nothing.
 type roomStanding struct {
-	In        bool
+	In bool
+	// CutOff is a user the room's list still admits whose turns no longer pass to and from the room.
+	CutOff    bool
 	Member    bool
 	Removed   bool
 	RemovedBy string
@@ -997,6 +1024,7 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 	if on {
 		trust := d.trustIn(roomID)
 		st.In = !d.cutOffIn(roomID, trust, d.brokenView(roomID, trust))
+		st.CutOff = !st.In
 		st.Member = st.In && d.members.IsVerified(inviter)
 	}
 	if st.Removed {
@@ -1161,7 +1189,10 @@ type linkResult struct {
 	// session here sent it.
 	Session     string `json:"session,omitempty"`
 	SessionRoom string `json:"sessionRoom,omitempty"`
-	Error       string `json:"error,omitempty"`
+	// StillIn says, for a confirmed invitation, that the room's guest list still admits the user, as it
+	// does one cut off from the room, so that sessions of theirs there carry on, with nothing to join.
+	StillIn bool   `json:"stillIn,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // actOnConfirmed records what the user's confirmation of p means, conf being the confirmation their
@@ -1309,6 +1340,7 @@ func (d *Daemon) describeAcceptance(res *linkResult, roomID, inviter string, now
 		return
 	}
 	res.Session, res.SessionRoom = d.waitingSessionState(roomID, inviter, now)
+	res.StillIn, _ = d.guestList(roomID).admits(id.User)
 	res.Keeps = d.members.defaultMachine(id.User) == id.PeerID && !d.members.IsEnclave(roomID)
 	// A hosted machine is one whose custody record, which its user's passkey signed as it made the
 	// identity, says it is hosted, so that the page says how to bring Claude in on a hosted machine
@@ -1908,12 +1940,19 @@ func writeLinkInvitation(w io.Writer, r Room, name string, names []string) {
 	if !inCloudContainer() && openInBrowser(res.SignURL) == nil {
 		fmt.Fprint(w, "Confirm it with your passkey on the page that opened in your browser, which then shows the link.\n")
 		fmt.Fprintf(w, "If no page opened, open this address yourself:\n\n  %s\n\n", res.SignURL)
+		fmt.Fprint(w, signAddressPrivate)
 	} else {
 		fmt.Fprintf(w, "Open this address in your browser and confirm it with your passkey, and the page then shows the link:\n\n  %s\n\n", res.SignURL)
 	}
 	fmt.Fprintf(w, "Send the link to %s yourself, in a chat or email you already share with them, where you know it is them.\n", name)
 	fmt.Fprint(w, linkInvitationNext(name, r.RoomName))
 }
+
+// signAddressPrivate is what a command that opened a signing page says to the model of the page's
+// address, since a session's replies are shared with its room: the address is its user's alone, and
+// the page is already open, so a reply that repeats it shows it to every colleague for nothing.
+const signAddressPrivate = "That address is for your user alone, and the page is open in their browser. Your replies are shared\n" +
+	"with the room, so do not repeat the address in a reply unless your user says no page opened.\n\n"
 
 // linkInvitationNext is what the room-invite command says after an invitation link of what happens
 // next. The inviting user's machine cannot tell whether the colleague will send the invitation's join
@@ -1924,9 +1963,10 @@ func linkInvitationNext(name, room string) string {
 	return fmt.Sprintf("It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name) +
 		"the same way. Open their reply, and confirm it only if it reached you from them in that same chat\n" +
 		"or email, and they are let in. A session of theirs then joins once they send a message in the\n" +
-		commandText(fmt.Sprintf("session where they pasted the invitation's join command, or once they send /cogmer:room-join %s\n", room)) +
-		"in a session. The invitation can be answered for 30 days. Someone new to cogmer starts from\n" +
-		"the same link.\n"
+		fmt.Sprintf("session where they pasted the invitation's join command, or once they send /cogmer:room-join %s\n", room) +
+		fmt.Sprintf("in a Claude Code session or $cogmer room-join %s in Codex. The invitation can be answered for\n", room) +
+		"30 days. " +
+		"Someone new to cogmer starts from the same link.\n"
 }
 
 // hostedRoomPage is the address of the room named roomName on the page of a hosted machine of

@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS known_peers (
 );
 -- Each colleague the view has asked the user to name, and the user answered or put it
 -- off, so that the view asks once (D-316, a colleague the user has not named is shown
--- by their claim with the end of their key).
+-- by their claim).
 CREATE TABLE IF NOT EXISTS naming_asked (
   peer_id  TEXT PRIMARY KEY,
   asked_at TEXT NOT NULL
@@ -854,7 +854,7 @@ func (m *Membership) NameFree(name, peerID string) error {
 
 // ReservedMarkError is a name holding the mark that separates a name from the end of a
 // key, which would let one colleague's name copy how another is shown (D-316, a
-// colleague the user has not named is shown by their claim with the end of their key).
+// colleague the user has not named is shown by their claim).
 type ReservedMarkError struct{ Name string }
 
 func (e *ReservedMarkError) Error() string {

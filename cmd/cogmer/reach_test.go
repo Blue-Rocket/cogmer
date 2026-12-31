@@ -78,6 +78,23 @@ func TestTheGuestListSaysWhoCannotBeReachedAndWhatThatMeans(t *testing.T) {
 	}
 }
 
+// A colleague a broken link cut off is never called reachable alone, beside the words that say new turns
+// no longer pass between the user and them.
+func TestACutOffColleagueIsNotCalledReachable(t *testing.T) {
+	row := guestRow{Name: "Otto", ID: "ed25519:" + strings.Repeat("d", 43),
+		Trust: "reached through \"Felix\" before that link broke: their turns from before then reach you, and " + noLongerPass + " until it is put right"}
+	var out bytes.Buffer
+	renderGuests(&out, "dusty-basin", []guestRow{row}, []uiPeer{{PeerID: row.ID, Online: true}}, nil, true)
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.TrimSpace(l) == "reachable" {
+			t.Errorf("a colleague no new turn passes to is called reachable:\n%s", out.String())
+		}
+	}
+	if !strings.Contains(out.String(), "no new turn passes") {
+		t.Errorf("the line under a cut-off colleague does not say no new turn passes:\n%s", out.String())
+	}
+}
+
 // The daemon keeps what it knows per address, and a person is a name.
 func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 	d, _ := testDaemon(t)

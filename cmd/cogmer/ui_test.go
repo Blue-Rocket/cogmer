@@ -215,10 +215,10 @@ func TestTheViewCarriesTheNameYouChose(t *testing.T) {
 	if got := eventFrom(t, st, named).Label; got != "alice" {
 		t.Errorf("label is %q, want alice; the name chosen at pairing did not reach the view", got)
 	}
-	// A colleague the user has not named is shown by their claim with the end of their
-	// key, never by the derived placeholder offered as a chosen name (D-316).
-	if got := eventFrom(t, st, unnamed).Label; got != "Ec2-user\u00b7"+keyEnd(unnamed, 4) {
-		t.Errorf("an unnamed peer carries label %q, want their claim with the end of their key", got)
+	// A colleague the user has not named is shown by their claim, never by the derived
+	// placeholder offered as a chosen name (D-316).
+	if got := eventFrom(t, st, unnamed).Label; got != "Ec2-user" {
+		t.Errorf("an unnamed peer carries label %q, want their claim", got)
 	}
 	// The fingerprint computed from the key is beside the colleague who is not
 	// verified, and not beside the verified one's turn (D-198).

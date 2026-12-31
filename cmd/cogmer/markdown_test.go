@@ -260,3 +260,35 @@ func TestTheMemoryOfRenderedTurnsIsBounded(t *testing.T) {
 		}
 	}
 }
+
+// A colleague's turn can hold an address on the reader's own machine, such as the cogmer page at a
+// loopback address, or on a signing page, where the reader's passkey answers. Either opens a page that
+// acts for the reader, so it is shown as text and never followed, however it is written.
+func TestAnAddressThatActsForTheReaderIsShownAndNeverFollowed(t *testing.T) {
+	sign := "https://sign.cogmer.dev/sign/#id=abc&mode=sign&record=xyz&return=http%3A%2F%2F127.0.0.1%3A4810%2Froom%2Fdusty-basin"
+	for _, in := range []string{
+		sign,
+		"[confirm Rosa](" + sign + ")",
+		"<" + sign + ">",
+		"https://SIGN.example.org/r#abc",
+		"http://127.0.0.1:4810/room/dusty-basin",
+		"[your room](http://127.0.0.1:4810/room/dusty-basin)",
+		"http://localhost:4810/identity",
+		"http://[::1]:4810/identity",
+		"http://127.1.2.3/",
+		"http://0.0.0.0:4810/",
+	} {
+		got := renderMarkdown(in)
+		if strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader can follow", in, got)
+		}
+		if !strings.Contains(got, "4810") && !strings.Contains(got, "sign.") && !strings.Contains(got, "SIGN.") && !strings.Contains(got, "127.1.2.3") {
+			t.Errorf("%q renders as %q, which no longer shows the address", in, got)
+		}
+	}
+	for _, in := range []string{"https://example.com/sign/", "https://design.example.com/", "[a server](http://10.0.0.5/)"} {
+		if got := renderMarkdown(in); !strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader cannot follow", in, got)
+		}
+	}
+}

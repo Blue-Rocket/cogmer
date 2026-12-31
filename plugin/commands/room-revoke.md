@@ -1,6 +1,6 @@
 ---
-description: Withdraw a peer's admission to this room
-argument-hint: <peer>
+description: Remove a colleague from this room, for everyone in it (the older name of room-remove)
+argument-hint: <name>
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" revoke:*)
 disable-model-invocation: true
 ---
@@ -26,9 +26,10 @@ their own page, which the output says it opened or gives the address of. Say so 
 address whole, on a line of its own, and do not say the colleague was removed: nothing has changed
 until the user approves. If the output says it was not done, relay that and stop.
 
-Be exact about the scope, because revoking is narrower than it sounds: it withdraws
-admission to **this room only**, leaves the peer known to this machine, and does not
-un-say anything they already read. If they should be forgotten entirely rather than
+Be exact about the scope, because removing is narrower than it sounds: it takes the
+colleague out of **this room only**, leaves them known to this machine, and does not
+un-say anything they already read. When you name this command to the user, name it
+`/cogmer:room-remove`, which does the same. If they should be forgotten entirely rather than
 removed from one room, that is `/cogmer:peer-forget`.
 
 No room is named above and none can be: this runs inside a session, and it acts on

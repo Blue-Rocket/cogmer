@@ -782,8 +782,8 @@ The label is the name a user gives the peer, and it is bound to one key, and onl
 from then on. It is the only one of the three that is both memorable and unforgeable,
 because a user chose it about a key that is then verified. Interfaces lead with the
 label, and show the derived name beside it for a peer who is not verified, beside a
-peer who has no label, so that no peer is shown by its own claim alone, and in the list
-of colleagues.
+peer who has no label, so that no unverified peer is shown by its own claim with nothing
+beside it, and in the list of colleagues.
 
 A colleague has a name only when the user gives one, when inviting them, when confirming
 a link from them, when joining a room they offered, when the view asks, or by renaming them.
@@ -794,10 +794,12 @@ the user verified vouch for them in a room (section 25), so a name on one names 
 relies on.
 
 A colleague the user has not named is shown by the name they claim on the latest of their
-turns that carries one, followed by the last four characters of their key, such as Sam·3f9A,
-and by their derived name when no claim of theirs is known, so that the user can tell two
-colleagues who claim one name apart. The view asks the user once to name each, offering the
-name they claim, so that naming them is one action.
+turns that carries one, and by their derived name when no claim of theirs is known, so that
+each colleague keeps the one name the user knows them by whether or not the user named them.
+Where another colleague is shown by the same name, a name the user gave included, the
+claimant is shown with the last four characters of their key, such as Sam·3f9A, so that the
+user can tell the two apart. The view asks the user once to name each, offering the name they
+claim, so that naming them is one action.
 
 Where the user is present and the colleague claims a name, as a link or an invitation
 carries, it is offered as the name to give, and nothing is written until the user gives it.
@@ -819,8 +821,8 @@ that a colleague carries the same end of key on every machine of the user's. Whe
 machine shows for its colleagues would still be identical, it shows more of each key, so
 that no two colleagues look alike.
 
-A command accepts a name followed by the end of a key as a way to address that colleague,
-named or not, so that the user can type what they see. It refuses that form when it fits
+A command accepts the name a colleague is shown by, or a name followed by the end of a key,
+as a way to address that colleague, named or not, so that the user can type what they see. It refuses that form when it fits
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
@@ -2094,7 +2096,7 @@ Both lists can be inspected and changed:
 /cogmer:room-status                  this room, and who is in it
 /cogmer:room-invite <peer>           admit a known peer with your passkey, or invite a colleague by link
 /cogmer:room-cancel-invite <name>    cancel an invitation link you made
-/cogmer:room-revoke <peer>           withdraw admission, with your passkey
+/cogmer:room-remove <name>           remove a colleague, with your passkey
 ```
 
 A user may also ask their assistant for any of these in their own words.
@@ -2104,10 +2106,12 @@ machine can reach any of their machines that have joined the room, and is named 
 unreachable, with for how long this machine has been trying, only when it can reach
 none of them. A colleague whose turns written since this machine began failing to reach them
 arrived through another machine is shown as reached through other machines, and counts as
-reachable, so that a colleague whose turns keep arriving never reads as cut off. A colleague is
-named there as everywhere the user reads about them: by the name the user gave, by the name the
-guest who verified them gave them when the user accepts them through a chain, or by the name they
-claim with the end of their key, or by the derived name. A colleague who cannot be reached looks the same as a quiet room, and
+reachable, so that a colleague whose turns keep arriving never reads as cut off. A colleague no
+new turn passes to, because the link the user reached them through broke, is never called
+reachable alone, so that the status never says both that they are reached and that nothing
+passes. A colleague is named there as everywhere the user reads about them: by the name the user
+gave, by the name the guest who verified them gave them when the user accepts them through a
+chain, or by the name they claim, or by the derived name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
 A room's status lists the user's own machines that have joined the room one by one, by
@@ -2256,6 +2260,22 @@ confirmation, which verifies the two of them to each other, is never skipped.
 The room's page makes the same invitation for the room it shows, given the name the user
 calls the colleague, on a computer and on a hosted machine's page alike, so that a user
 whose only machine is hosted invites a colleague as a user with a computer does.
+
+While a link is being made the room's page says so, and says again when that takes longer than usual, and an
+error from an earlier attempt goes as a new attempt starts, so that the user never reads an
+old failure as the answer to what they just asked.
+
+An invitation for a name the user already calls a colleague in the room by makes no link, and
+says that the colleague is already in the room, so that the user is told what is true rather
+than how to invite someone who needs no invitation.
+
+A user still in a room but cut off from it, who opens an invitation to that room, is told so
+on the invitation's page, and after accepting is told that sessions of theirs in the room carry
+on there with nothing to join, so that the page never reads as a first invitation.
+
+The name of a command a page gives is written in the form of each host the reader may use, or
+of the host whose session sent the command, so that a Codex user is never told a Claude Code
+command.
 
 A cloud session makes no invitation link, since the reply has to come back to a machine of
 the user's that keeps the invitation, and its room invite gives the address of the room on
@@ -3249,7 +3269,8 @@ The view:
 
 - updates live;
 - shows who wrote each turn, and whose assistant wrote each response, by the name the
-  user gave the colleague, or by the name they claim with the end of their key, with the
+  user gave the colleague, or by the name they claim, with the end of their key only where
+  another colleague is shown by the same name, and with the
   derived name beside a colleague not verified or not named, and a colleague accepted through
   vouches by the name the colleague next to them gave them, with how they came in;
 - shows the name of the machine each turn came from, apart from the user's name and as
@@ -3266,8 +3287,9 @@ The view:
 - shows an image pasted into a turn once its bytes reach this machine, and says when one is on its way or was not sent;
 - offers a file attached to a turn as a download and never opens it in the page, for safety, and says when the file can no longer be had;
 - leaves unrendered what could act in the reader's browser, for safety: markup a colleague typed is
-  shown as typed, a link is followable only when it is a web address, and an image is shown as its
-  address and never loaded;
+  shown as typed, a link is followable only when it is a web address that is neither on the reader's
+  own machine nor on a signing page, where it would open a page that acts for the reader, and an
+  image is shown as its address and never loaded;
 - shows whether it is connected;
 - shows each of the room's colleagues as one line, offline only when none of their machines that
   joined the room can be reached, by name, and for how long, and says nothing of a colleague who is
@@ -3846,6 +3868,13 @@ its heading asks whether the user means the act, naming it, provocatively when n
 asked for it and calmly otherwise; a calm line says how it was asked for; No is the large answer that
 signs nothing; and approving is a small answer beneath it, so that the user meets one pattern and the
 safe answer is always the easy one.
+
+The page that opens an invitation link, and the page that confirms a colleague's reply to one, ask
+their question the same way, so that every question about who reads a room has its safe answer first.
+
+Once the act is done, as when the passkey has made an invitation link, the passkey's page offers no
+No, since nothing is left to refuse, and leads back to the user's page, so that a finished act is
+never offered as something to undo.
 
 When an act waits for the user, the assistant names the page where it waits: the room's page for an
 act on a room, and the user's own cogmer page otherwise, and the passkey's page brings the user back to

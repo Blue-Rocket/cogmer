@@ -123,7 +123,7 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 }
 
 // A label taken back from a removed machine leaves the colleague with no name, shown
-// by their claim with the end of their key (D-316). Here carries nothing, as in
+// by their claim (D-316). Here carries nothing, as in
 // TestAListChangeFromARemovedMachineIsTakenBack.
 func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 	u := newTestUser(t)

@@ -323,3 +323,18 @@ func TestAKeptCreateStaysWhenMakingTheIdentityFails(t *testing.T) {
 		t.Errorf("the kept create is gone after the identity failed to be made: %+v", kept)
 	}
 }
+
+// The identity page names a kept command in the form of the host whose session sent it, whatever host
+// started the daemon, so a Codex user is never told a Claude Code command.
+func TestAKeptCommandIsNamedInTheFormOfTheHostThatSentIt(t *testing.T) {
+	t.Setenv("COGMER_HOST", "claude")
+	m := newMachine(t)
+	for host, want := range map[string]string{"codex": "$cogmer room-join", "claude": "/cogmer:room-join"} {
+		if err := m.d.savePendingCommand(pendingCommand{Intent: taskIntent{Op: "join", Session: "s1", Host: host, Args: []string{"dusty-basin"}}, Asked: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if v := m.d.pendingView(); v == nil || v.Command != want {
+			t.Errorf("a join sent from %s is named %+v, want %q", host, v, want)
+		}
+	}
+}

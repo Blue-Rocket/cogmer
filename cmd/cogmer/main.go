@@ -137,7 +137,10 @@ func main() {
 		runGuests()
 	case "invite":
 		runInvite(os.Args[2:])
+	case "remove":
+		runRevoke(os.Args[2:])
 	case "revoke":
+		// The older name of "remove", which a copy of the plugin or the skill may still run.
 		runRevoke(os.Args[2:])
 	case "cancel-invite":
 		runCancelInvite(os.Args[2:])
@@ -1030,11 +1033,11 @@ func explainNameTaken(err error) {
 	fmt.Println()
 }
 
-// resolvePeer finds a colleague by the name the user gives them, by their key, or by
-// a name followed by the end of their key, as a colleague whose name another key holds
-// is shown (D-315, a name the user gave more than one key is shown with the end of
-// each key; D-316, a colleague the user has not named is shown by their claim with the
-// end of their key). A name derived from a key is a fingerprint shown beside a colleague,
+// resolvePeer finds a colleague by the name the user gives them, by their key, by the
+// name they are shown by, or by a name followed by the end of their key, as a colleague
+// whose name another key holds is shown (D-315, a name the user gave more than one key is
+// shown with the end of each key; D-316, a colleague the user has not named is shown by
+// their claim). A name derived from a key is a fingerprint shown beside a colleague,
 // never something a user types, so it resolves nothing (D-317, a derived name is a
 // fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
@@ -1073,6 +1076,15 @@ func resolvePeerAs(m *Membership, arg string) (string, error) {
 	if len(matches) == 0 {
 		matches = m.resolveStandIn(known, arg)
 		standIn = len(matches) > 1
+		if len(matches) == 0 {
+			// A colleague the user has not named is shown by their claim alone when no other
+			// colleague is shown by it, and that name reaches them (D-316).
+			for peer, name := range m.ShownNames() {
+				if name == arg && name != PeerName(peer) && m.Label(peer) == "" {
+					matches = append(matches, peer)
+				}
+			}
+		}
 	} else if strings.Contains(arg, ".") {
 		// A name the user gave may hold a full stop, which a name with the end of a key
 		// may also be typed with, so a form that reads both ways names nobody (D-316).
@@ -1205,7 +1217,7 @@ func runAllow(args []string) {
 			log.Fatalf("allow: %s is known already; rename a colleague with /cogmer:peer-rename", m.calledText(args[0]))
 		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
-		// are recorded unnamed and shown by their claim with the end of their key
+		// are recorded unnamed and shown by their claim
 		// (D-316).
 		if err := m.Record(args[0], name, "the allow command"); err != nil {
 			explainNameTaken(err)
@@ -1854,7 +1866,7 @@ func runGuests() {
 		// the status names the page's way first (D-235, a room's one guest list, changed by any guest).
 		if !removed {
 			fmt.Print("\n" + commandText("To remove a colleague from the room for everyone, use the Remove button beside them on the room's page, or\n"+
-				"send /cogmer:room-revoke <name> in a session in the room. To let back in someone reached through a\n"+
+				"send /cogmer:room-remove <name> in a session in the room. To let back in someone reached through a\n"+
 				"colleague who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
 		}
 		fmt.Print("\n" + sharingStatus(m, sessionID()))
@@ -2002,10 +2014,14 @@ func guestTrust(m *Membership, t *roomTrust, peer, shown string, vouchName map[s
 		return vouchText(v, by) + ": verified by " + by + ", not by you, and their turns reach you", peerNameText(peer, name)
 	}
 	if through, ok := t.keptFrom(peer); ok {
-		return brokenChainText(byText(through)) + ": their turns from before then reach you, and new turns no longer pass between you and them until an invitation link between them and you, or between them and someone in the room you verified, puts it right", peerNameText(peer, shown)
+		return brokenChainText(byText(through)) + ": their turns from before then reach you, and " + noLongerPass + " until an invitation link between them and you, or between them and someone in the room you verified, puts it right", peerNameText(peer, shown)
 	}
 	return "UNVERIFIED: you have not verified them and no colleague you verified vouched for them, so their turns are held back", peerNameText(peer, shown)
 }
+
+// noLongerPass is what the room status says of a colleague a broken link cut off, which also decides
+// how it says whether this machine reaches theirs.
+const noLongerPass = "new turns no longer pass between you and them"
 
 // renderGuests lists who may enter a room and, for each colleague, whether this
 // machine can reach them. A colleague this machine cannot reach looks the same as a
@@ -2048,6 +2064,10 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 			fmt.Fprintf(w, "    %s\n", g.Trust)
 		}
 		line := reachLine(byID[g.ID], daemonUp)
+		if line == "reachable" && strings.Contains(g.Trust, noLongerPass) {
+			// Reaching their machine moves no turn while the link is broken, so the line says both.
+			line = "this machine reaches theirs, but no new turn passes until that is put right"
+		}
 		fmt.Fprintf(w, "    %s\n", line)
 		if strings.HasPrefix(line, "NOT REACHABLE") {
 			unreachable = true
@@ -2196,7 +2216,7 @@ func runInvite(args []string) {
 
 func runRevoke(args []string) {
 	if len(args) == 0 {
-		log.Fatal(commandText("usage: /cogmer:room-revoke <peer>   (from inside the session that is in the room)"))
+		log.Fatal(commandText("usage: /cogmer:room-remove <name>   (from inside the session that is in the room)"))
 	}
 	withMembership(func(m *Membership, id *Identity) {
 		r := roomToChange(m)

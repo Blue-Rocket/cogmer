@@ -4,7 +4,7 @@
 
 **Decision.** The daemon names each colleague it tries by the person, as the view names a
 colleague: the name the user gave them, with the end of their key when the user gave it to
-more than one key (D-315, a name the user gave more than one key is shown with the end of each key), or else the name they claim with the end of their key (D-316, a colleague the user has not named is shown by their claim with the end of their key), or else
+more than one key (D-315, a name the user gave more than one key is shown with the end of each key), or else the name they claim (D-316, a colleague the user has not named is shown by their claim), or else
 the derived name (D-094, the name you chose leads in the view), and records, for each of the colleague's machines, how long it has failed
 to reach that machine and the last reason. `/cogmer:room-status` and the view show each colleague
 as one line, reachable when any of their machines that joined the room can be reached from this

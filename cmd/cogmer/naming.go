@@ -12,9 +12,9 @@ import (
 )
 
 // A colleague has a name only when the user gives one (D-313). A colleague the user has
-// not named is shown by the name they claim followed by the end of their key, computed
-// each time it is shown and never stored, and the view asks the user once to name them
-// (D-316). A name the user gave more than one key, which only machines out of touch can
+// not named is shown by the name they claim, followed by the end of their key, computed
+// each time it is shown and never stored, only where another colleague is shown by the same
+// name, and the view asks the user once to name them (D-316). A name the user gave more than one key, which only machines out of touch can
 // do, shows the end of each key, and nothing settles it but the user (D-315).
 
 // RecordUnattended records a colleague with nobody present: under candidate, a name the
@@ -88,8 +88,9 @@ func keyEnd(peer string, n int) string {
 //   - the name the user gave them, when the user gave it to no other key;
 //   - that name with the end of their key, when the user gave it to more than one key
 //     (D-315);
-//   - for a colleague the user has not named, the name they claim with the end of their
-//     key (D-316), or the name derived from their key when no claim is known.
+//   - for a colleague the user has not named, the name they claim, with the end of their
+//     key where another colleague would be shown by the same name (D-316), or the name
+//     derived from their key when no claim is known.
 //
 // Where two names shown would be the same, the ones with the end of a key show more of
 // it, so that no two colleagues are shown alike. Nothing here is stored.
@@ -109,6 +110,14 @@ func (m *Membership) ShownNames() map[string]string {
 		}
 	}
 	claims := reportedNames(unnamed)
+	// A claim is shown alone when no name the user gave and no other colleague's claim is the same,
+	// so that a colleague keeps one name whether or not the user has named them (D-316).
+	claimed := map[string]int{}
+	for _, p := range known {
+		if c := claims[p.PeerID]; p.Name == "" && c != "" && c != PeerName(p.PeerID) {
+			claimed[c]++
+		}
+	}
 	base, chars := map[string]string{}, map[string]int{}
 	for _, p := range known {
 		switch c := claims[p.PeerID]; {
@@ -116,6 +125,8 @@ func (m *Membership) ShownNames() map[string]string {
 			out[p.PeerID] = p.Name
 		case p.Name != "":
 			base[p.PeerID], chars[p.PeerID] = p.Name, standInChars
+		case c != "" && c != PeerName(p.PeerID) && claimed[c] == 1 && given[c] == 0:
+			out[p.PeerID] = c
 		case c != "" && c != PeerName(p.PeerID):
 			base[p.PeerID], chars[p.PeerID] = c, standInChars
 		default:
@@ -163,8 +174,8 @@ func (m *Membership) Called(peer string) string {
 
 // shownAs maps each peer to how the user sees them where one piece of text names them:
 // a colleague as ShownNames shows them, and a key this machine does not know, such as
-// a guest the user forgot, by the name they claim with the end of their key, or by
-// their derived name (D-316, D-073).
+// a guest the user forgot, by the name they claim, or by
+// their derived name (D-316, a colleague the user has not named is shown by their claim, with the end of their key only where it tells two colleagues apart; D-073, forgetting a peer changes no room's guest list).
 func (m *Membership) shownAs(peers []string) map[string]string {
 	out := map[string]string{}
 	shown := m.ShownNames()
@@ -179,11 +190,25 @@ func (m *Membership) shownAs(peers []string) map[string]string {
 	if len(rest) == 0 {
 		return out
 	}
+	// A key this machine does not know is shown by its claim alone, as a colleague is, unless a
+	// colleague or another such key is shown by the same name (D-316).
+	taken := map[string]int{}
+	for _, name := range shown {
+		taken[name]++
+	}
 	claims := reportedNames(rest)
 	for _, p := range rest {
 		if c := claims[p]; c != "" && c != PeerName(p) {
+			taken[c]++
+		}
+	}
+	for _, p := range rest {
+		switch c := claims[p]; {
+		case c != "" && c != PeerName(p) && taken[c] == 1:
+			out[p] = c
+		case c != "" && c != PeerName(p):
 			out[p] = standIn(c, p, standInChars)
-		} else {
+		default:
 			out[p] = PeerName(p)
 		}
 	}
@@ -312,8 +337,7 @@ type UnnamedPeer struct {
 }
 
 // UnnamedToAsk lists the colleagues the user has not named and the view has not yet
-// asked about (D-316, a colleague the user has not named is shown by their claim with the end
-// of their key, and the view asks once to name them).
+// asked about (D-316, a colleague the user has not named is shown by their claim, with the end of their key only where it tells two colleagues apart).
 func (m *Membership) UnnamedToAsk() []UnnamedPeer {
 	known, err := m.KnownPeers()
 	if err != nil {

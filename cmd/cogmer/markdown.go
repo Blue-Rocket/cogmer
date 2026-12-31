@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -136,9 +137,15 @@ func openAway(n ast.Node) {
 	n.SetAttributeString("rel", []byte("noopener noreferrer"))
 }
 
-// followable is an address a reader may follow: http or https, with a host. Anything
-// else, such as javascript:, data: or file:, is refused by what it is not and not by
-// a list of what it is.
+// followable is an address a reader may follow: http or https, with a host, that is neither the
+// reader's own machine nor a domain's signing pages. Anything else, such as javascript:, data: or
+// file:, is refused by what it is not and not by a list of what it is.
+//
+// An address on the reader's own machine, such as their cogmer's page at a loopback address, or on a
+// signing page, where their passkey answers, opens a page of the reader's that acts for them, so a
+// colleague's turn shows it as text and never as a link. A colleague's turn can carry such an address
+// by accident, as when an assistant repeats its own user's signing address, and a reader who followed it
+// would be asked to approve something they did not ask for.
 func followable(dest string) bool {
 	u, err := url.Parse(dest)
 	if err != nil || u.Host == "" {
@@ -146,7 +153,19 @@ func followable(dest string) bool {
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
+		return !actsForReader(u)
+	}
+	return false
+}
+
+// actsForReader reports whether u is on the reader's own machine or on a domain's signing pages.
+func actsForReader(u *url.URL) bool {
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasPrefix(host, "sign.") {
 		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
 	}
 	return false
 }
