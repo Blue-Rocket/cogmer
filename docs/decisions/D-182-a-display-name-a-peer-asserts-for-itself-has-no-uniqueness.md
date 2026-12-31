@@ -12,7 +12,7 @@ assert the same one.
 - No rule refuses or admits by a display name as a peer asserts it, and the derived name,
   which comes from the key, is the authoritative one. A display name is never a colleague's
   name, which only the user gives (D-313, a colleague has a name only when the user gives one), and two keys claiming one are shown each with the end
-  of their key (D-316, a colleague the user has not named is shown by their claim with the end of their key). D-017 (a room's identifier is authoritative, and its name is not), D-021
+  of their key (D-316, a colleague the user has not named is shown by their claim). D-017 (a room's identifier is authoritative, and its name is not), D-021
   (a derived name is a word pair computed from the key, never chosen).
 
 **Rejected.**

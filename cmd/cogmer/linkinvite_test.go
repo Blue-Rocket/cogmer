@@ -380,10 +380,11 @@ func TestAReplysPageNamesTheRoomPageWhereItsInvitationIsCancelled(t *testing.T) 
 // moment the reply is confirmed (D-466, a session whose user sent the join with an invitation before
 // being let in joins the room once let in).
 func TestTheInvitationLinksWordsSayHowTheColleaguesSessionJoinsEitherWay(t *testing.T) {
-	t.Setenv("COGMER_HOST", "claude")
+	// The inviting user's host says nothing of the colleague's, so the words name the command in each.
+	t.Setenv("COGMER_HOST", "codex")
 	got := strings.Join(strings.Fields(linkInvitationNext("Ben", "misty-canyon")), " ")
 	for _, want := range []string{"they are let in", "joins once they send a message in the session where they pasted the invitation's join command",
-		"or once they send /cogmer:room-join misty-canyon in a session"} {
+		"or once they send /cogmer:room-join misty-canyon in a Claude Code session or $cogmer room-join misty-canyon in Codex"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the words after the link are %q, want %q", got, want)
 		}
@@ -826,5 +827,33 @@ func TestTheRoomStatusListsTheRoomsOpenInvitations(t *testing.T) {
 	renderOpenInvitations(&b, r, []linkWaiting{{Room: "r2", For: "Zoe"}})
 	if got := b.String(); !strings.Contains(got, "No invitation by link to solar-wildwood made on this machine is open.") {
 		t.Errorf("the room status with none open says %q", got)
+	}
+}
+
+// An invitation for a name the user already calls a colleague by says that colleague is in the room
+// when they are, rather than telling the user how to invite them, and otherwise says how to invite them
+// without a link.
+func TestAnInvitationForAColleagueInTheRoomSaysTheyAreAlreadyThere(t *testing.T) {
+	a, _, _, _, room := linkPair(t)
+	a.use(t)
+	in, out := newTestUser(t), newTestUser(t)
+	if err := a.d.members.Allow(in.id, "Cal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.Allow(out.id, "Dee"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, in.id); err != nil {
+		t.Fatal(err)
+	}
+	for _, fromPage := range []bool{false, true} {
+		_, err := a.d.prepareLinkInvite(room.RoomID, "Cal", false, fromPage, time.Now())
+		if err == nil || !strings.Contains(err.Error(), "Cal is already in "+room.RoomName) || strings.Contains(err.Error(), "already call") {
+			t.Errorf("from a page %v: an invitation for a colleague in the room says %v", fromPage, err)
+		}
+		_, err = a.d.prepareLinkInvite(room.RoomID, "Dee", false, fromPage, time.Now())
+		if err == nil || !strings.Contains(err.Error(), "you already call a colleague Dee") {
+			t.Errorf("from a page %v: an invitation for a colleague outside the room says %v", fromPage, err)
+		}
 	}
 }

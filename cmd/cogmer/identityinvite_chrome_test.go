@@ -3,6 +3,9 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -126,6 +129,10 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 	if copy, _ := eval[bool](br, `!!document.getElementById('copyLink') && document.getElementById('copyLink').innerText === 'Copy link'`); !copy {
 		t.Error("the signing page shows no button that copies the link")
 	}
+	// The invitation is made, so the page offers no No, which would read as undoing it.
+	if no, _ := eval[bool](br, `!document.getElementById('stop').hidden && document.getElementById('stop').offsetParent !== null`); no {
+		t.Error("the page showing the made invitation still offers No")
+	}
 	link, _ := eval[string](br, `document.getElementById('inviteLink').textContent`)
 	pl := mustParseLink(t, link)
 	if pl.Room != room.RoomID || pl.approvedBy(a.d.id.User) != nil || pl.Machine != a.d.id.PeerID {
@@ -242,7 +249,7 @@ func TestChromeTheInvitingUsersPageSaysHowTheColleaguesSessionJoinsEitherWay(t *
 		br.waitFor("the step after letting Ben in", `document.body.textContent.includes("Ben can join now") || document.body.textContent.includes("Ben’s machine has the room")`)
 		sub, _ := eval[string](br, `document.querySelector(".sub").innerText`)
 		for _, want := range []string{"once they send a message in the session where they pasted the invitation’s join command",
-			"or once they send /cogmer:room-join " + room.RoomName + " in a session"} {
+			"or once they send /cogmer:room-join " + room.RoomName + " in a Claude Code session or $cogmer room-join " + room.RoomName + " in Codex"} {
 			if !strings.Contains(sub, want) {
 				t.Errorf("hosted %v: the step after letting Ben in reads %q, want %q", hosted, sub, want)
 			}
@@ -253,5 +260,53 @@ func TestChromeTheInvitingUsersPageSaysHowTheColleaguesSessionJoinsEitherWay(t *
 		if strings.Contains(sub, "brings Claude in") || (!hosted && strings.Contains(sub, "hosted machine")) {
 			t.Errorf("hosted %v: the step after letting Ben in reads %q", hosted, sub)
 		}
+	}
+}
+
+// A new attempt at making a link takes away the error the last one left, and an attempt that takes longer
+// than usual says so while the page waits, rather than showing "Making the link…" alone.
+func TestChromeASlowInvitationSaysSoAndAnOldErrorGoes(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	_, _, base := useTestRelay(t)
+	site := newCloudPageSite(t, base)
+	routes := a.d.LocalRoutes()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A request that names a colleague waits, as one does on a machine that is slow to answer.
+		if r.URL.Path == "/link/invite" {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), "Ben") {
+				select {
+				case <-release:
+				case <-time.After(20 * time.Second):
+				}
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		routes.ServeHTTP(w, r)
+	}))
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+
+	br := openChrome(t, site)
+	br.open(local.URL + "/room/" + url.PathEscape(room.RoomName))
+	invite := `//div[@id="invite"]//button[normalize-space()="Invite a colleague by link"]`
+	br.waitFor("the room's invitation by link", `!!document.evaluate(`+jsString(invite)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`)
+	br.click("Invite a colleague by link", invite)
+	makeLink := `//div[@id="invite"]//button[normalize-space()="Make the link"]`
+	br.click("Make the link with no name", makeLink)
+	br.waitFor("the page saying no link was made", `!!document.querySelector('#invite .err')`)
+	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
+	br.click("Make the link", makeLink)
+	if stale, _ := eval[bool](br, `!!document.querySelector('#invite .err')`); stale {
+		t.Error("the error from the attempt before stays on the page once a new attempt starts")
+	}
+	br.waitFor("the page saying the link is taking longer than usual", `!!document.getElementById('inviteStatus') && document.getElementById('inviteStatus').innerText.includes('taking longer than usual')`)
+	if stale, _ := eval[bool](br, `!!document.querySelector('#invite .err')`); stale {
+		t.Error("an error shows while the new attempt is still waiting")
 	}
 }

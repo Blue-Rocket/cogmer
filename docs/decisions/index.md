@@ -184,7 +184,7 @@ A peer's key, its name, and what its signatures cover.
 - D-312 A record the master passkey signs counts as soon as a receiver verifies it
 - D-313 A colleague has a name only when the user gives one
 - D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
-- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-316 A colleague the user has not named is shown by their claim, with the end of their key only where it tells two colleagues apart
 - D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
 - D-320 The scan for identity records that events name reads only the events stored since its last pass
 - D-330 A record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them
@@ -479,6 +479,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
 - D-480 A prompt that opens off the record is held back from the room with its answer
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## daemon
 
@@ -580,7 +581,7 @@ The local HTTP API and the browser view.
 - D-307 A page that holds a room's state is answered that it is unchanged
 - D-308 The static page is sent a page of a room's turns and asks for the earlier ones
 - D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
-- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-316 A colleague the user has not named is shown by their claim, with the end of their key only where it tells two colleagues apart
 - D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
 - D-325 A hosted daemon listens on a Unix socket that gives a connection no authority
 - D-337 The relay refuses a dial to a key no machine has registered at once, and holds no dial
@@ -639,6 +640,7 @@ The local HTTP API and the browser view.
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## commands
 
@@ -680,7 +682,7 @@ Slash commands, the plugin manifest and the product name.
 - D-298 A slash command reports the daemon and the recorded behavior checks at once, and its argument starts the whole check in the background
 - D-300 A prompt is judged and recorded without the text its host puts before what the user typed
 - D-315 A name the user gave more than one key is shown with the end of each key, and only the user settles it
-- D-316 A colleague the user has not named is shown by their claim with the end of their key, and the view asks once to name them
+- D-316 A colleague the user has not named is shown by their claim, with the end of their key only where it tells two colleagues apart
 - D-317 A derived name is a fingerprint that nobody types, shown beside a colleague not verified or not named and in the colleague list
 - D-327 A hosted daemon serves its user's commands on a socket only the user's account can open
 - D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
@@ -966,6 +968,7 @@ What untrusted input and a local web page may do.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
+- D-500 A turn enters the room without the address of any page that acts for its writer's user
 
 ## project
 

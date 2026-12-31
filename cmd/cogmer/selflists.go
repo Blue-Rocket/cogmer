@@ -757,7 +757,7 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 	if v.OfferedBy != "" {
 		if !m.Knows(v.OfferedBy) {
 			// Nobody is present, so the colleague who offered the room is recorded with
-			// no name, shown by their claim with the end of their key (D-316).
+			// no name, shown by their claim (D-316).
 			if _, err := m.RecordUnattended(id, v.OfferedBy, "", "the offer of "+firstNonEmpty(v.Name, roomID)); err != nil {
 				return err
 			}
@@ -969,7 +969,7 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 		}
 		if was.Label != "" && m.Label(peer) == was.Label {
 			// The label is taken back to no name, and the colleague is shown by their
-			// claim with the end of their key until the user names them (D-316).
+			// claim until the user names them (D-316).
 			errs = append(errs, m.clearName(peer), m.RecordColleague(id, peer))
 		}
 	}

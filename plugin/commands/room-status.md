@@ -53,7 +53,7 @@ open when it says so.
 
 If the user asks how to remove someone from the room, give the room page's Remove button first,
 from the watch address below: a question asked in this session is shared with the room, the person
-asked about included, so the page is the way that tells nobody. `/cogmer:room-revoke` with the
+asked about included, so the page is the way that tells nobody. `/cogmer:room-remove` with the
 person's name does the same from a session in the room. Removing takes them out for everyone, keeps
 what they already received with them, and cuts off anyone reached only through them until someone
 invites that person by link.

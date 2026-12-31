@@ -57,7 +57,8 @@ the user wants, show the available commands and ask which they want.
 | `room-log` | `log` |
 | `room-invite` | `invite <peer>` |
 | `room-cancel-invite` | `cancel-invite <name>` |
-| `room-revoke` | `revoke <peer>` |
+| `room-remove` | `remove <name>` |
+| `room-revoke`, the older name of `room-remove` | `remove <name>` |
 | `room-conflicts` | `conflicts [room]` |
 
 Run nothing the user did not ask for in the message you are answering, and never run a command

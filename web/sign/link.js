@@ -250,10 +250,10 @@ function watchLetIn(link) {
 // invitation's join command joins at their next message there, and any other session joins when they
 // send the room's join command in it, which a hosted machine's page fills in for them.
 function joinsWhen(who, room, hosted) {
-  const join = '/cogmer:room-join ' + room;
+  const join = '/cogmer:room-join ' + room + ' in a Claude Code session or $cogmer room-join ' + room + ' in Codex';
   return hosted
-    ? 'A session of ' + who + '\u2019s joins once they open ' + room + ' on their hosted machine\u2019s page and press its button, which opens Claude with ' + join + ' filled in. On a computer of theirs, a session joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session.'
-    : 'A session of ' + who + '\u2019s joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session.';
+    ? 'A session of ' + who + '\u2019s joins once they open ' + room + ' on their hosted machine\u2019s page and press its button, which opens Claude with /cogmer:room-join ' + room + ' filled in. On a computer of theirs, a session joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + '.'
+    : 'A session of ' + who + '\u2019s joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + '.';
 }
 
 // roomPlace is the words, with a link where the page can trust one, that name the room's page on the
@@ -299,9 +299,10 @@ function showReply(res, link) {
     $('replyLink').textContent = res.reply;
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
-    const session = sessionWords(res, who);
+    // A user still in the room, cut off from it, has nothing to join: sessions of theirs there carry on.
+    const session = res.stillIn ? 'You are still in ' + res.roomName + ', so nothing joins and nothing needs to: sessions of yours in ' + res.roomName + ' carry on there.' : sessionWords(res, who);
     $('laterHead').textContent = 'Later, once ' + who + ' lets you in' + (session ? '' : ': bring Claude in');
-    $('laterText').textContent = (res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + (session || bringClaude(res))
+    $('laterText').textContent = (res.stillIn ? '' : res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + (session || bringClaude(res))
       + (link ? ' This page says so once ' + who + ' lets you in. If ' + who + ' cancels the invitation instead, nothing more happens here, and ' + who + ' can send you a new one.' : '');
     $('later').hidden = false;
     pageLink(res, 'later');
@@ -487,26 +488,31 @@ async function main() {
   for (const n of a.ask.notes || []) note(n);
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
-  // The inviting user can decline a reply, which the hosting disclosure promises a hosted colleague's
-  // inviter can do once told where the colleague's machine runs (D-465, a reply link says when the
-  // replier's machine is hosted, and the inviting user is told before admitting them). Declining
-  // signs nothing and sends nothing, so the machine records nothing (D-163, only a person's
-  // confirmation of a link records a verification, and a refused link records nothing), and the
-  // invitation can still be answered, so the page leads to the room's page, where its user cancels it.
-  if (link.kind === 'r') {
-    $('decline').hidden = false;
-    $('decline').onclick = () => {
-      vc.close();
-      $('passkey').hidden = true;
-      $('out').textContent = '';
-      $('notes').replaceChildren();
-      $('ask').textContent = 'Not added';
-      const p = document.createElement('p');
-      p.id = 'declined';
-      p.append('To stop the link working, cancel the invitation on ', ...roomPlace(a.ask), '.');
-      $('notes').appendChild(p);
-    };
-  }
+  // An invitation and a reply are each put as a question whose No comes first and larger, and the
+  // passkey's Yes small beneath it, as on every signing page, so that the safe answer is the easy one
+  // (D-482, a request the user's message did not make is put to the user as a question whose safe
+  // answer is the easier one). The inviting user can decline a reply, which the hosting disclosure
+  // promises a hosted colleague's inviter can do once told where the colleague's machine runs (D-465, a
+  // reply link says when the replier's machine is hosted, and the inviting user is told before admitting
+  // them). Declining signs nothing and sends nothing, so the machine records nothing (D-163, only a
+  // person's confirmation of a link records a verification, and a refused link records nothing). A
+  // declined reply's invitation can still be answered, so the page leads to the room's page, where its
+  // user cancels it, and a declined invitation can still be opened again.
+  $('confirm').className = 'small';
+  $('decline').hidden = false;
+  $('decline').focus();
+  $('decline').onclick = () => {
+    vc.close();
+    $('passkey').hidden = true;
+    $('out').textContent = '';
+    $('notes').replaceChildren();
+    $('ask').textContent = link.kind === 'r' ? 'Not added' : 'Not accepted';
+    const p = document.createElement('p');
+    p.id = 'declined';
+    if (link.kind === 'r') p.append('To stop the link working, cancel the invitation on ', ...roomPlace(a.ask), '.');
+    else p.append('Nothing changed. If the invitation did reach you from ' + (link.name || 'your colleague') + ', open it again to accept it.');
+    $('notes').appendChild(p);
+  };
   $('confirm').onclick = async () => {
     $('confirm').disabled = true;
     $('decline').hidden = true;

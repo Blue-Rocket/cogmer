@@ -4,7 +4,7 @@
 
 **Decision.** A name a user gives a peer belongs to one master key, which is the peer's
 identifier, the P-256 key of the user's passkey (D-309, a user's master key is a
-passkey for their domain's site). `Allow` refuses a name a different key holds,
+passkey for their domain's site). `Allow` refuses a name that looks the same as one a different key holds,
 returning a `NameTakenError` that carries both keys. Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
 user should check with the colleague before recording it, and that the way to record a new key

@@ -64,7 +64,7 @@ var actCommands = map[string][]string{
 	actName:         {"self-name"},
 	actLink:         {"room-join", "peer-pair"},
 	actInvite:       {"room-invite"},
-	actRevoke:       {"room-revoke"},
+	actRevoke:       {"room-remove", "room-revoke"},
 	actForget:       {"peer-forget"},
 	actCancelInvite: {"room-cancel-invite"},
 }
@@ -77,7 +77,7 @@ var commandNames = map[string]bool{
 	"self-restart": true, "self-doctor": true, "peer-list": true, "peer-pair": true, "peer-rename": true,
 	"peer-forget": true, "room-create": true, "room-join": true, "room-leave": true, "room-pause": true,
 	"room-resume": true, "room-list": true, "room-status": true, "room-log": true, "room-invite": true,
-	"room-revoke": true, "room-conflicts": true, "room-cancel-invite": true,
+	"room-remove": true, "room-revoke": true, "room-conflicts": true, "room-cancel-invite": true,
 }
 
 // actPhrases are the words that ask for an act that names nothing, in the user's own message.
@@ -730,7 +730,7 @@ var commandsThatRunInASession = map[string]bool{
 	"whoami": true, "machines": true, "allow": true, "name": true, "conflicts": true, "peers": true, "pair": true,
 	"forget": true, "rename": true, "rooms": true, "start": true, "create": true, "join": true,
 	"link": true, "leave": true, "pause": true, "resume": true, "guests": true, "people": true, "invite": true,
-	"revoke": true, "cancel-invite": true, "doctor": true, "health": true, "log": true, "stop": true, "where": true,
+	"remove": true, "revoke": true, "cancel-invite": true, "doctor": true, "health": true, "log": true, "stop": true, "where": true,
 }
 
 // offTheRecord is the form at the start of a prompt that holds the whole turn back from the room

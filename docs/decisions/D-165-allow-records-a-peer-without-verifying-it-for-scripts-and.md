@@ -5,8 +5,8 @@
 **Decision.** `cogmer allow <identifier> [name]` records a known peer without running a
 verification, and prints that the peer is UNVERIFIED and that forgetting them and inviting them again by
 link verifies them. Given no name, it
-records the peer with none, shown by their claim with the end of their key until the user
-names them (D-316, a colleague the user has not named is shown by their claim with the end of their key).
+records the peer with none, shown by their claim until the user
+names them (D-316, a colleague the user has not named is shown by their claim).
 
 **Support.**
 - A peer is verified only when the two users confirm an invitation link and its reply, which `allow` does not do. D-451 (a colleague is verified only by an invitation link and its reply).

@@ -1076,7 +1076,7 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 	// presented as a name the user gave; the end of a key proves nothing, so it is given
 	// only to tell people apart (D-316; D-315).
 	b.WriteString("A turn with no \"label\" is from a person your user has not named: its \"speaker\" is their own claim, which nothing checked and your user never gave, ")
-	b.WriteString("and its \"tellApartAs\" is that claim followed by the end of their key. A turn whose label your user gave more than one person also carries \"tellApartAs\". ")
+	b.WriteString("and its \"tellApartAs\" is the name your user sees them by: that claim, followed by the end of their key where another person is shown by a name that looks the same, or where the claim could pass for a name followed by the end of a key or mixes alphabets. A turn whose label your user gave more than one person also carries \"tellApartAs\". ")
 	b.WriteString("\"tellApartAs\" is only for telling people apart, and proves nothing about who anyone is. ")
 	// A turn written while its writer's name was not chosen carries none, so it has no speaker,
 	// and the names this machine knows them by stand for it (D-097, a pairing string carries a chosen name and never a guessed one).
@@ -1310,6 +1310,10 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 		// (D-384, a cloud session's daemon puts a placeholder in place of each link to the session's
 		// page before a turn enters the room).
 		content = withoutOwnLinks(content, d.viewToken())
+		// An address of a signing page or of this computer's cogmer page acts for this machine's user,
+		// and reaches no colleague through a turn (D-500, a turn enters the room without the address of
+		// any page that acts for its writer's user).
+		content = withoutIssuedLinks(content, d.domain(), addr())
 	}
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {

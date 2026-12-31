@@ -443,10 +443,10 @@ export async function describe(r, site, ret) {
 // request on a message of the user's that asked in their own words, or a command the user typed, which a
 // program on the computer could also claim.
 function askedLine(lines, r, site, ret) {
-  if (r.fromPage) lines.push(["", "Asked from " + pageWords(ret, site) + ". If you didn't just click " + clickedButton(r) + ", choose No"]);
-  else if (r.unasked) lines.push(["Warning", "You never typed this, and no message of yours asked for it. Your assistant asked for it"]);
-  else if (r.byWords) lines.push(["Asked", "You did not type this. Your assistant asked for it after a message of yours that asks for it"]);
-  else if (r.typed) lines.push(["", "Asked by a command you typed. If you didn't just type it, choose No"]);
+  if (r.fromPage) lines.push(["", "Asked from " + pageWords(ret, site) + ". If you didn't just click " + clickedButton(r) + ", choose No."]);
+  else if (r.unasked) lines.push(["Warning", "You never typed this, and no message of yours asked for it. Your assistant asked for it."]);
+  else if (r.byWords) lines.push(["Asked", "You did not type this. Your assistant asked for it after a message of yours that asks for it."]);
+  else if (r.typed) lines.push(["", "Asked by a command you typed. If you didn't just type it, choose No."]);
 }
 
 // pageWords names the page of the user's that a click on it sent the user here from, by the address the

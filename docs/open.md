@@ -375,7 +375,13 @@ The same three steps, each naming the control on the hosted page in place of a c
 
 **A hosted user's page keeps saying it waits to be let in after the invitation was cancelled.** In run 16 the hosted page showed "waiting for Ines to let you in" after the inviting user cancelled, and the refusal the inviting user saw says the colleague's page cannot tell. The colleague's machine could learn of the cancel only from the inviting user's machine, which it may ask about the invitation it accepted; a refusal there that names the cancel would let the page say so.
 
-**A user who was removed still sees the button that pauses sharing.** In run 16 the room's page of a removed user offered "Pause sharing" beside a session whose turns reach nobody. The page could show the pause only while the user is in the room.
+**A user who was removed still sees the button that pauses sharing.** In run 16 the room's page of a removed user offered "Pause sharing" beside a session whose turns reach nobody, and in usability run 17 on staging 0.11.42 (2026-12-30) the removed user's page did the same. The page could show the pause only while the user is in the room.
+
+**Pressing No on a hosted machine's signing page lands on the machine's front page and says nothing.** In run 17 a hosted user who chose No on the passkey's page was sent to the hosted machine's front page rather than the room the act was about, with no line saying nothing changed. The signing page sends No to the origin and path of the page that asked, which for a hosted page is the front page; carrying the room in the return address, or having the hosted page say "Nothing changed" when it is returned to with no answer, would fix it.
+
+**A hosted machine's banner says "this machine holds no images" with nothing saying what images are.** Seen in run 17 on a hosted user's page. The words could name what is missing as pictures pasted into a turn, or the banner could leave them out.
+
+**The enclave option on a hosted page leaves a hosted-only user unsure whether they can make one.** In run 17 the text "on machines hosted only by operators you allow" did not say whether a user whose only machine is hosted may make an enclave. The page could say plainly whether this user can make one here, and what it takes.
 
 ## A room's structure, the default machine and removal
 
@@ -394,6 +400,14 @@ Every machine of a user that is not a cloud session holds the structure of each 
 ## Rooms and sessions
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
+
+**A colleague the user forgot carries the derived name and the unverified marker on every turn.** In run 17, after a forget and a cut-off, every turn of the forgotten colleague showed "key" and a word pair beside the name, and an "unverified" mark, as D-198 (the view shows the derived name and the unverified marker only on turns of a colleague not verified or not named) has it for a colleague not verified. A forgotten colleague is not verified, so the marks are true, but users read them as a new person. Moving the derived name into a technical detail of the turn, and keeping the marker, would answer the run's finding; it changes D-198 and the specification's section on names, so it waits on the maintainer.
+
+**The passkey's page for removing a colleague does not repeat the warning the card gave.** In run 17 the remove card said that removing Felix also cut the user off from Otto, reached only through Felix, and the signing page that followed did not say so. The page could carry the warning from the record the passkey signs, since the page shows only what the record holds.
+
+**The passkey's pages quote the room's name on some routes and not others.** In run 17 the same room read dusty-basin on one route and “dusty-basin” on another. The quoting follows whether a colleague chose the name (D-499, making an invitation link takes the user's passkey, which signs the room the link invites to), which a user cannot see; quoting every room name, or none, would read alike.
+
+**An assistant answers "Am I reconnected?" with advice about cogmer's documents, and speaks of the user and the inviting colleague in the third person.** Seen in run 17 in Claude Code 2.1.356 once a cut-off user was invited back. The transcripts hold only each turn's final text, so what the session's context said at that prompt is not known. A line in the context saying that the user is reconnected to the room, given at the next prompt as D-467 (a session is told at its next prompt what its user changed) has other changes told, would give the assistant the answer.
 
 **A room's cost grows with the square of its size, and a large room behind one shared address loses machines.** Every machine connects to and polls every other machine in the room, so each daemon's connections and polls grow with the room and the relay's connections with its square. A room-size measurement on 2026-12-29, run on one saturated 4-core machine and recorded in the commit that added this item, found the counts reliable and the timings not past 20 people: about 190 relay connections at 10 people and 780 at 20, idle CPU per daemon rising with the room, the relay's limit on connections from one address refusing machines at 30 behind one address, as an office behind one shared address would be, and, at 50 with only one member who had verified everyone, nearly no turns reaching that member. Memory and disk stayed small, and small rooms are unaffected.
 

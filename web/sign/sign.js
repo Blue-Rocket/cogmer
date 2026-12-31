@@ -643,13 +643,20 @@ function showLink(record, template, s) {
   const link = location.origin + "/i#" + b64u(new TextEncoder().encode(JSON.stringify(payload)));
   head("Your invitation link", `Send it to ${record.label || "your colleague"} yourself, in a chat or email you already share with them, where you know it is them. It admits nobody by itself: once they reply, you confirm their reply with your passkey.`, "Done");
   const code = document.createElement("code"); code.id = "inviteLink"; code.className = "key"; code.textContent = link;
-  const copy = document.createElement("button"); copy.type = "button"; copy.id = "copyLink"; copy.textContent = "Copy link";
+  const copy = document.createElement("button"); copy.type = "button"; copy.id = "copyLink"; copy.className = "primary"; copy.textContent = "Copy link";
   copy.onclick = () => navigator.clipboard.writeText(link).then(() => { copy.textContent = "Copied"; }, () => { copy.textContent = "Select the link to copy it"; });
   const p = document.createElement("p"); p.append(code);
   what.className = "";
-  what.replaceChildren(p, copy);
+  what.replaceChildren(p);
   tech.hidden = true;
+  // The invitation is made, so nothing is left to refuse: the question's No goes, and the one way on is
+  // back to the user's page, which lists the invitation and can cancel it.
+  stop.hidden = true;
+  go.className = "small";
   go.textContent = "Back to your page";
+  // Copying the link is what is left to do, so it is the page's one large button, styled as the page's
+  // others are in either color scheme.
+  go.before(copy);
   go.onclick = () => back(s);
 }
 

@@ -7,8 +7,8 @@ by, beside `speaker` and `peerName`, and omits the field when there is no label.
 the name the user gave them (D-313, a colleague has a name only when the user gives one), and the framing says it is the name the user knows that
 person by and is preferred over both. A colleague the user has not named carries no label:
 the framing says their `speaker` is their own claim, which nothing checked and the user never
-gave, and their turn carries `tellApartAs`, their claim with the end of their key, which the
-framing says only tells people apart and proves nothing about who anyone is (D-316, a colleague the user has not named is shown by their claim with the end of their key). A
+gave, and their turn carries `tellApartAs`, their claim, with the end of their key where another colleague is shown alike or where the claim ends as a name with the end of a key does or mixes scripts not written together, which the
+framing says only tells people apart and proves nothing about who anyone is (D-316, a colleague the user has not named is shown by their claim). A
 colleague whose name the user gave more than one key carries the label and `tellApartAs`
 both (D-315, a name the user gave more than one key is shown with the end of each key). On this
 user's own turn from another session the label is "you", and the block carries a field this

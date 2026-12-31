@@ -4,7 +4,7 @@
 
 **Decision.** The view leads with the label the user gave a colleague and shows the derived
 name beside it only for a colleague who is not verified. A colleague with no label is shown
-by the name they claim with the end of their key (D-316, a colleague the user has not named is shown by their claim with the end of their key) and the derived name beside it,
+by the name they claim (D-316, a colleague the user has not named is shown by their claim) and the derived name beside it,
 verified or not, so that no colleague is shown by a claim alone (D-317, a derived name is a
 fingerprint that nobody types), and by the derived name alone when no claim of theirs is
 known. A label
@@ -25,4 +25,4 @@ equal to the derived name counts as absent.
   treated as absent. `cmd/cogmer/ui.go`.
 
 **Rejected.**
-- *Leading with the peer's own display name as though it were a name bound to the key.* It is a claim, so a colleague with no label is shown by it with the end of their key and the fingerprint beside it, and it is a name only when the user gives it (D-313, a colleague has a name only when the user gives one).
+- *Leading with the peer's own display name as though it were a name bound to the key.* It is a claim, so a colleague with no label is shown by it with the fingerprint beside it, and it is a name only when the user gives it (D-313, a colleague has a name only when the user gives one).

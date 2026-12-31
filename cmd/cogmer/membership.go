@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS known_peers (
 );
 -- Each colleague the view has asked the user to name, and the user answered or put it
 -- off, so that the view asks once (D-316, a colleague the user has not named is shown
--- by their claim with the end of their key).
+-- by their claim).
 CREATE TABLE IF NOT EXISTS naming_asked (
   peer_id  TEXT PRIMARY KEY,
   asked_at TEXT NOT NULL
@@ -834,27 +834,27 @@ func (m *Membership) Labels() map[string]string {
 }
 
 // NameFree reports whether name may be given to peerID: it holds no mark that tells
-// colleagues apart, and no other key has it as the name the user gives it (D-074, a
-// name means one master key). A name derived from a key is a fingerprint and no name a
+// colleagues apart, and no other key has a name the user gave that looks the same, compared
+// as nameKey writes them (D-074, a name means one master key). A name derived from a key is a fingerprint and no name a
 // user types, so it is never a clash (D-021).
 func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
 	}
-	if strings.Contains(name, standInMark) {
+	if readsAsStandIn(name) {
 		return &ReservedMarkError{Name: name}
 	}
-	var existing, verified string
-	if err := m.db.QueryRow(`SELECT peer_id, COALESCE(verified_at,'') FROM known_peers WHERE name = ? AND peer_id <> ?`,
-		name, peerID).Scan(&existing, &verified); err == nil {
-		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
+	// A name that looks the same as one another key has is that name (D-315, a name the user gave
+	// more than one key is shown with the end of each key).
+	if existing := m.holderOf(name, peerID); existing != "" {
+		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: m.IsVerified(existing)}
 	}
 	return nil
 }
 
 // ReservedMarkError is a name holding the mark that separates a name from the end of a
 // key, which would let one colleague's name copy how another is shown (D-316, a
-// colleague the user has not named is shown by their claim with the end of their key).
+// colleague the user has not named is shown by their claim).
 type ReservedMarkError struct{ Name string }
 
 func (e *ReservedMarkError) Error() string {

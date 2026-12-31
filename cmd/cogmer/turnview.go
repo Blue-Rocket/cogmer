@@ -277,7 +277,7 @@ func (s *sessionStanding) sentence() string {
 // assistant asked does not look for it in cogmer's files, and that the question itself is shared
 // with the room, the person asked about included.
 func (s *sessionStanding) guestsSentence() string {
-	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each colleague in the list of who is in the room, on the room's page does it for everyone, and %sroom-revoke with their name does it from a session in the room; "+
+	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each colleague in the list of who is in the room, on the room's page does it for everyone, and %sroom-remove with their name does it from a session in the room; "+
 		"suggest the page, since what your user asks here is shared with the room, the person asked about included. "+
 		"Someone cut off because a colleague they were reached through was removed comes back through an invitation link made with Invite a colleague by link on the room's page, complete once the inviting user confirms their reply. ",
 		s.prefix)
@@ -435,7 +435,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			return n
 		}
 		// A guest is shown as the view shows a colleague: the name the user gave, or
-		// their claim with the end of their key, or the name derived from their key
+		// their claim, or the name derived from their key
 		// (D-316; D-073).
 		return shown[u]
 	}

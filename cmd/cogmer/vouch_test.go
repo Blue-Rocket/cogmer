@@ -830,8 +830,12 @@ func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *
 		t.Fatal(err)
 	}
 	inv := mustParseLink(t, invitation)
+	// Dev's page says he is still in the room, cut off, and not what a first invitation says.
+	if ask := c.dev.d.previewLink(inv, now); !strings.Contains(strings.Join(ask.Notes, " "), "You are still in "+c.room.RoomName+", but new turns no longer pass") {
+		t.Errorf("Dev's page, cut off from the room, says %q", ask.Notes)
+	}
 	res, err := c.dev.d.actOnLink(inv, now)
-	if err != nil || res.Reply == "" || res.In {
+	if err != nil || res.Reply == "" || res.In || !res.StillIn {
 		t.Fatalf("Dev's confirmation gave %+v, %v", res, err)
 	}
 	if ask := c.dev.d.previewLink(inv, now); ask.Accepted == nil || ask.Accepted.In || ask.Accepted.Reply != res.Reply {
@@ -946,7 +950,7 @@ func TestTheBlockSaysWhoMadeTheRoomAndHowAGuestIsRemoved(t *testing.T) {
 	}
 	block := FormatTeamContext(evs, receivingFacts{m: c.dev.d.members, self: c.dev.d.id.Peer(), trust: c.dev.d.trustIn(c.room.RoomID),
 		session: &sessionStanding{prefix: "/cogmer:"}, founders: c.dev.d.foundersOf(store, c.room.RoomID)})
-	for _, want := range []string{`"madeRoom":true`, "/cogmer:room-revoke", "Remove button beside each colleague in the list of who is in the room", "Invite a colleague by link"} {
+	for _, want := range []string{`"madeRoom":true`, "/cogmer:room-remove", "Remove button beside each colleague in the list of who is in the room", "Invite a colleague by link"} {
 		if !strings.Contains(block, want) {
 			t.Errorf("the block lacks %q:\n%s", want, block)
 		}

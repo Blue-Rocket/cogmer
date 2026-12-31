@@ -726,7 +726,7 @@ function read(path){
     (state.heldBack||[]).forEach(h=>{
       const p=document.createElement('p'); p.className='heldBack';
       const by=(h.letInBy||[]).length?', whom '+h.letInBy.join(' and ')+' let in,':'';
-      p.textContent='Turns from '+h.name+(h.peerName?' (key '+h.peerName+')':'')+by+' are held back: you have not verified them, and no colleague you verified has vouched for them. '
+      p.textContent='Turns from '+h.name+by+' are held back: you have not verified them, and no colleague you verified has vouched for them. '
         +'They arrive once you invite '+h.name+' by link yourself, or once a colleague you verified invites them by link.';
       nc.appendChild(p); held++;
     });
@@ -775,6 +775,8 @@ function read(path){
   // machine, which keeps the invitation and takes the reply (D-452, the hosted machine's page offers
   // what a computer's pages offer). Built from text nodes, since a name is text the user typed.
   const inviteEl=document.getElementById('invite');
+  // How long making a link takes before the page says it is taking longer than usual.
+  const INVITE_SLOW_MS=4000;
   let inviteRoom='', inviteOpen=false, inviteMade=null, inviteError='', inviteNote='', waiting=[], waitingAt=0;
   // The computer's own room page the signing page brought the user back to carries the passkey's answer
   // after #, which the page takes out of the address at once.
@@ -806,14 +808,18 @@ function read(path){
       const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
       const go=button('Make the link',()=>{
         go.disabled=true; inviteError='';
-        // The machine may first test that colleagues can reach it, so the page says it is working, and
-        // says so plainly if no answer comes, rather than showing nothing.
-        const status=node('p','Making the link\u2026'); status.setAttribute('role','status'); go.after(status);
+        // An error from an earlier attempt is about that attempt, so it goes as this one starts.
+        for(const e of inviteEl.querySelectorAll('.err')) e.remove();
+        // The machine may first test that colleagues can reach it, so the page says it is working, says
+        // so again when that takes longer than usual, and says plainly if no answer comes, rather than
+        // showing nothing.
+        const status=node('p','Making the link\u2026'); status.id='inviteStatus'; status.setAttribute('role','status'); go.after(status);
         let answered=false;
-        const slow=setTimeout(()=>{ if(answered) return; answered=true; go.disabled=false; inviteError='your machine did not answer in time. Try again in a moment.'; renderInvite(); },30000);
+        const longer=setTimeout(()=>{ if(!answered) status.textContent='Making the link is taking longer than usual. Your cogmer is still working on it, so you can wait here.'; },INVITE_SLOW_MS);
+        const slow=setTimeout(()=>{ if(answered) return; answered=true; clearTimeout(longer); go.disabled=false; inviteError='your machine did not answer in time. Try again in a moment.'; renderInvite(); },30000);
         Promise.resolve(post('/link/invite',{room:inviteRoom,name:name.value})).catch(()=>({error:'your cogmer did not answer'})).then(r=>{
           if(answered) return;
-          answered=true; clearTimeout(slow); status.remove();
+          answered=true; clearTimeout(slow); clearTimeout(longer); status.remove();
           r=r||{};
           go.disabled=false;
           // The user's passkey makes the link, and the signing page, which the click goes to at once on

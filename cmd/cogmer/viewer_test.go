@@ -533,3 +533,52 @@ func TestATurnEntersTheRoomWithLinksToTheSessionsPageReplaced(t *testing.T) {
 		}
 	}
 }
+
+// A turn enters the room with each address of a signing page of the user's domain, and of this
+// computer's cogmer page at its own port however the host is spelled, replaced by a placeholder, so
+// that no colleague's view, injected block or other route holds it. Other addresses, on another port
+// or another domain, enter as written.
+func TestATurnEntersTheRoomWithoutTheAddressesOfPagesThatActForItsUser(t *testing.T) {
+	sign := "https://sign." + testDomain + "/sign/#mode=sign&record=eyJ4IjoxfQ&return=http%3A%2F%2F127.0.0.1%3A4782%2Fidentity"
+	sp, lp := signLinkPlaceholder, localLinkPlaceholder
+	cases := []struct{ in, want string }{
+		{"Approve it at " + sign + ".", "Approve it at " + sp + "."},
+		{"Open [the card](" + sign + ") now", "Open " + sp + " now"},
+		{"Tap <" + sign + ">", "Tap <" + sp + ">"},
+		{"https://SIGN." + strings.ToUpper(testDomain) + "/sign/#x", sp},
+		{"Your room: http://127.0.0.1:4782/room/dusty-basin, then", "Your room: " + lp + ", then"},
+		{"[room](http://localhost:4782/room/x)", lp},
+		{"http://127.1:4782/identity and http://[::1]:4782/", lp + " and " + lp},
+		{"`http://0x7f000001:4782/`", "`" + lp + "`"},
+		{"https://sign.%65xample.test/x", sp},
+		{"https://sign." + testDomain + "\\sign", sp},
+		{"http://127.0.0.1:04782/identity", lp},
+		{"h\u200dttps:/\u200b/sign." + testDomain + "/x", sp},
+		{"https://sign." + testDomain + "\u200b/x", sp},
+		{"Your machine: https://k7q2xw." + testDomain + "/room/x.", "Your machine: " + hostedLinkPlaceholder + "."},
+		{"[page](https://K7Q2XW." + strings.ToUpper(testDomain) + "./)", hostedLinkPlaceholder},
+		{"https://a.b." + testDomain + "/ and https://" + testDomain + "/", "https://a.b." + testDomain + "/ and https://" + testDomain + "/"},
+		{"The dev server is at http://localhost:3000/ and https://sign.example.org/x.", "The dev server is at http://localhost:3000/ and https://sign.example.org/x."},
+		{"See https://example.com/a?b=c#d", "See https://example.com/a?b=c#d"},
+	}
+	for _, c := range cases {
+		if got := withoutIssuedLinks(c.in, testDomain, "127.0.0.1:4782"); got != c.want {
+			t.Errorf("%q became %q, want %q", c.in, got, c.want)
+		}
+	}
+	h := newStopHarness(t)
+	text := "Approve it at " + sign + " or http://" + addr() + "/identity."
+	h.prompt("p1")
+	h.appendTranscript(userLine("prompt p1"))
+	h.appendTranscript(assistantLine(text))
+	h.stop("p1", text)
+	evs, err := h.store().ListRoom(h.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range evs {
+		if ev.EventType == EventAssistantMessage && (strings.Contains(ev.Content, "sign.") || strings.Contains(ev.Content, addr())) {
+			t.Errorf("a turn entered the room as %q", ev.Content)
+		}
+	}
+}

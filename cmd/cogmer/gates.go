@@ -140,12 +140,16 @@ func gatePasskey(m *Membership, id *Identity, req actRequest, names ...string) b
 		// The user typed this act's own command, so the signing page opens at once, with no question
 		// on their page first.
 		fmt.Println("Not done yet: this completes only when you confirm it with your passkey.")
-		if openInBrowser(res.SignURL) == nil {
+		opened := openInBrowser(res.SignURL) == nil
+		if opened {
 			fmt.Println("Confirm it on the page that opened in your browser. If no page opened, open this address yourself:")
 		} else {
 			fmt.Println("Open this address in your browser and confirm it with your passkey:")
 		}
 		fmt.Printf("\n  %s\n\nNothing changes until you confirm it there.\n", res.SignURL)
+		if opened {
+			fmt.Print("\n" + strings.TrimSuffix(signAddressPrivate, "\n"))
+		}
 		return true
 	}
 	what, address := actPage(m, req.RoomID)

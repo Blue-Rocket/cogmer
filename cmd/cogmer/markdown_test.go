@@ -189,7 +189,7 @@ func onlyMarkupWeWrite(html string) string {
 			if strings.HasPrefix(name, "on") || !contains(allowed, name) {
 				return "\x01attribute " + name + " of " + m[2] + "\x01"
 			}
-			if name == "href" && !followable(unescapeAttr(a[2])) {
+			if name == "href" && !followable(unescapeAttr(a[2]), "") {
 				return "\x01address " + a[2] + "\x01"
 			}
 			if name == "style" && !columnAlignment.MatchString(a[2]) {
@@ -239,14 +239,14 @@ func TestTheMarkupCheckerSeesWhatItIsFor(t *testing.T) {
 
 func TestATurnIsRenderedOnceWhileItsTextIsTheSame(t *testing.T) {
 	var r renderedTurns
-	first := r.get("e1", "**a**")
+	first := r.get("e1", "**a**", "")
 	r.mu.Lock()
-	r.by["e1"] = renderedTurn{"**a**", "from the memory"}
+	r.by["e1"] = renderedTurn{"**a**", "", "from the memory"}
 	r.mu.Unlock()
-	if got := r.get("e1", "**a**"); got != "from the memory" {
+	if got := r.get("e1", "**a**", ""); got != "from the memory" {
 		t.Errorf("a turn already rendered is rendered again: %s", got)
 	}
-	if got := r.get("e1", "**b**"); got == "from the memory" || got == first {
+	if got := r.get("e1", "**b**", ""); got == "from the memory" || got == first {
 		t.Errorf("a turn whose text changed is served from the memory: %s", got)
 	}
 }
@@ -254,9 +254,66 @@ func TestATurnIsRenderedOnceWhileItsTextIsTheSame(t *testing.T) {
 func TestTheMemoryOfRenderedTurnsIsBounded(t *testing.T) {
 	var r renderedTurns
 	for i := 0; i < renderedTurnsKept*3; i++ {
-		r.get(strings.Repeat("x", i%7)+string(rune('a'+i%26))+string(rune(i)), "t")
+		r.get(strings.Repeat("x", i%7)+string(rune('a'+i%26))+string(rune(i)), "t", "")
 		if len(r.by) > renderedTurnsKept {
 			t.Fatalf("the memory holds %d turns after %d", len(r.by), i+1)
+		}
+	}
+}
+
+// A colleague's turn can hold an address on the reader's own machine, such as the cogmer page at a
+// loopback address, or on a signing page, where the reader's passkey answers. Either opens a page that
+// acts for the reader, so it is shown as text and never followed, however it is written.
+func TestAnAddressThatActsForTheReaderIsShownAndNeverFollowed(t *testing.T) {
+	sign := "https://sign.cogmer.dev/sign/#id=abc&mode=sign&record=xyz&return=http%3A%2F%2F127.0.0.1%3A4810%2Froom%2Fdusty-basin"
+	for _, in := range []string{
+		sign,
+		"[confirm Rosa](" + sign + ")",
+		"<" + sign + ">",
+		"https://SIGN.example.org/r#abc",
+		"http://127.0.0.1:4810/room/dusty-basin",
+		"[your room](http://127.0.0.1:4810/room/dusty-basin)",
+		"http://localhost:4810/identity",
+		"http://[::1]:4810/identity",
+		"http://127.1.2.3/",
+		"http://0.0.0.0:4810/",
+	} {
+		got := renderMarkdown(in)
+		if strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader can follow", in, got)
+		}
+		if !strings.Contains(got, "4810") && !strings.Contains(got, "sign.") && !strings.Contains(got, "SIGN.") && !strings.Contains(got, "127.1.2.3") {
+			t.Errorf("%q renders as %q, which no longer shows the address", in, got)
+		}
+	}
+	for _, in := range []string{"https://example.com/sign/", "https://design.example.com/", "[a server](http://10.0.0.5/)"} {
+		if got := renderMarkdown(in); !strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader cannot follow", in, got)
+		}
+	}
+}
+
+// An address is read as a browser reads it before it is judged: a host in full-width characters is
+// mapped as a browser maps it, and a host whose last label is a number is the IPv4 address a browser
+// makes of it. The reader's own domain's account and hosted machine pages act for the reader too.
+func TestEverySpellingOfAnAddressThatActsForTheReaderIsShownAndNeverFollowed(t *testing.T) {
+	for _, in := range []string{
+		"http://127.1/", "http://2130706433/", "http://0x7f000001/", "http://0177.0.0.1/", "http://0/",
+		"http://0x7f.1/", "http://127.0.0.1./", "http://[::ffff:127.0.0.1]/", "http://999.1/",
+		"[x](http://ｓｉｇｎ．example.org/)", "[x](http://１２７.0.0.1:4810/)", "[x](http://LOCALHOST:4810/)",
+		"https://account.cogmer.dev/#add", "https://rosa.cogmer.dev/", "https://ACCOUNT.cogmer.dev./",
+		"http://a-.\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54/",
+	} {
+		if !strings.HasPrefix(in, "[") {
+			in = "[x](" + in + ")"
+		}
+		if got := renderMarkdownFor(in, "cogmer.dev"); strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader can follow", in, got)
+		}
+	}
+	for _, in := range []string{"[x](http://10.0.0.5/)", "[x](http://1.2.3.4/)", "https://cogmer.dev/", "https://account.example.com/", "[x](http://167772165/)"} {
+		if got := renderMarkdownFor(in, "cogmer.dev"); !strings.Contains(got, "<a ") {
+			t.Errorf("%q renders as %q, which a reader cannot follow", in, got)
 		}
 	}
 }

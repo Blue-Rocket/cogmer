@@ -49,7 +49,7 @@ type uiEvent struct {
 	Display  string `json:"userDisplayName"`
 	// Label is what THIS person calls the peer, with the end of their key when the user
 	// gave that name to another key too (D-315), or, for a colleague the user has not
-	// named, their claim with the end of their key (D-316). It is "you" for a change to the
+	// named, their claim (D-316). It is "you" for a change to the
 	// room the user made and for a turn of the user's own that carries no name, and empty for
 	// the user's other turns and for a colleague known only by the name derived from their key
 	// (D-094).
@@ -326,7 +326,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	// A key this machine does not know, such as a colleague the user forgot, is shown on their turns
 	// by the name the guest list and the room's changes show them by, their claim with the end of
 	// their key, so that one colleague has one name on the page (D-316, a colleague the user has not
-	// named is shown by their claim with the end of their key).
+	// named is shown by their claim).
 	var unknown []string
 	for _, e := range evs {
 		if _, ok := shown[e.PeerID]; !ok && e.PeerID != self {
@@ -387,7 +387,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// verified or has no label, and nowhere else in the view: beside a verified
 		// colleague's label it is a second name for somebody the user already knows, and
 		// without it a colleague with no label is shown only by the name they claim
-		// (D-198, D-094). A colleague shown by their claim with the end of their key has
+		// (D-198, D-094). A colleague shown by their claim has
 		// no label, and the end of a key proves nothing (D-316).
 		// A colleague accepted through a vouch is shown by the name the colleague who vouched for
 		// them gave them, with how they came in, and with no fingerprint, unless the user named them
@@ -432,7 +432,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// A turn of the user's own that carries no name is shown as theirs by "you". A colleague's
 		// with no label and no name is shown by the name derived from their key, which the page and
 		// the export put in its place (D-094, the name you chose leads in the view; D-316, a
-		// colleague the user has not named is shown by their claim with the end of their key).
+		// colleague the user has not named is shown by their claim).
 		if ue.Mine && ue.Label == "" && ue.Display == "" {
 			ue.Label = "you"
 		}
@@ -534,7 +534,7 @@ func (d *Daemon) renderTurns(cur Room, evs []uiEvent) {
 	}
 	for i := range evs {
 		e := &evs[i]
-		e.HTML = d.rendered.get(e.EventID, e.Content) + imagesHTML(cur.RoomName, e.Images, held)
+		e.HTML = d.rendered.get(e.EventID, e.Content, d.domain()) + imagesHTML(cur.RoomName, e.Images, held)
 	}
 }
 
@@ -1421,7 +1421,7 @@ func (d *Daemon) selfStatus() *uiSelf {
 }
 
 // shownLabel is the name the view leads a turn with: the name the user gave, that name
-// or the colleague's claim with the end of their key (D-315; D-316), and nothing for a
+// or the colleague's claim (D-315; D-316), and nothing for a
 // colleague shown only by the name derived from their key, which the turn's own claim
 // then leads in place of.
 func shownLabel(shown map[string]string, peer string) string {

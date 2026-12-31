@@ -212,7 +212,15 @@ func (d *Daemon) pendingView() *pendingCommandView {
 		return nil
 	}
 	name := map[string]string{"create": "room-create", "join": "room-join"}[p.Intent.Op]
-	v := &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
+	// The command is named in the form of the host whose session sent it, not the daemon's, which a
+	// session of another host may have started.
+	command := "/cogmer:" + name
+	if h, ok := hostByName(p.Intent.Host); ok && p.Intent.Host != "" {
+		command = h.CommandText(command)
+	} else if d.codexLast() {
+		command = "$cogmer " + name
+	}
+	v := &pendingCommandView{Command: strings.TrimSpace(command), Done: p.Intent.Done, Failed: p.Intent.Failed}
 	if req, ok := keptAct(p.Intent); ok && p.Typed && !d.id.HasUser() {
 		v.Digest = p.digest()
 		switch req.Act {

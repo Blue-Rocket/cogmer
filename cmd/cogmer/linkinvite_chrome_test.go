@@ -104,6 +104,13 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 			t.Errorf("the invitation's page says %q above the passkey's button: %v, want %v", line, above, hosted)
 		}
 	}
+	// The invitation is a question whose safe answer is the easy one: a large, focused No before a small
+	// passkey button, under the cogmer header the other signing pages carry.
+	if ok, _ := eval[bool](colleague, `(() => { const d = document.getElementById("decline"), c = document.getElementById("confirm");
+		return !!document.querySelector("header.top .logo") && d.offsetParent !== null && d.innerText.trim() === "No" && d.classList.contains("main") &&
+			!c.classList.contains("main") && !!(d.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && document.activeElement === d; })()`); !ok {
+		t.Error("the invitation's page does not put a large, focused No before a small passkey button under the cogmer header")
+	}
 	colleague.click("the confirmation", `//button[normalize-space()="Yes, it is from them, with my passkey"]`)
 	colleague.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
 	reply, err := eval[string](colleague, `document.getElementById("replyLink").textContent`)
@@ -133,10 +140,12 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	}
 	if decline {
 		secondary, _ := eval[bool](inviter, `(() => { const d = document.getElementById("decline"), c = document.getElementById("confirm");
-			return d.offsetParent !== null && d.innerText.trim() === "Don’t add them" && !d.classList.contains("main") && c.classList.contains("main") &&
-				!!(c.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+			return d.offsetParent !== null && d.innerText.trim() === "No" && d.classList.contains("main") && !c.classList.contains("main") &&
+				!!(d.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && document.activeElement === d; })()`)
 		if !secondary {
-			t.Error("the reply's page does not show Don’t add them after the passkey's button, as a button that is not the main one")
+			parts, _ := eval[string](inviter, `(() => { const d = document.getElementById("decline"), c = document.getElementById("confirm");
+				return JSON.stringify({shown: d.offsetParent !== null, text: d.innerText, dmain: d.className, cmain: c.className, dw: d.offsetWidth, cw: c.offsetWidth, focus: document.activeElement && document.activeElement.id, cs: getComputedStyle(d).width + "/" + getComputedStyle(d).display + "/" + getComputedStyle(d).padding, pw: d.parentElement.offsetWidth, pid: d.parentElement.id}); })()`)
+			t.Errorf("the reply's page does not put a large, focused No before a small passkey button: %s", parts)
 		}
 		// Every request the page could send from here on is counted, through its connection to the
 		// machine and through fetch.
@@ -145,7 +154,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 			const ff = window.fetch; window.fetch = function (...x) { window.sentAfterDecline++; return ff.apply(this, x); }; return true; })()`); err != nil {
 			t.Fatal(err)
 		}
-		inviter.click("declining", `//button[normalize-space()="Don’t add them"]`)
+		inviter.click("declining", `//button[@id="decline" and normalize-space()="No"]`)
 		inviter.waitFor("the page saying Ben was not added", `document.getElementById("ask").innerText === "Not added"`)
 		if shown, _ := eval[string](inviter, `document.getElementById("declined").innerText`); shown != "To stop the link working, cancel the invitation on your room page." {
 			t.Errorf("once declined the page says %q", shown)
@@ -181,7 +190,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	// which joins by itself, so the page says what is true either way, with the hosted machine's page
 	// first when the reply named a host, and never that a command is the one step left.
 	added, _ := eval[string](inviter, `document.getElementById("notes").innerText`)
-	for _, want := range []string{"once they send a message in the session where they pasted the invitation’s join command", "send /cogmer:room-join " + room.RoomName + " in a session"} {
+	for _, want := range []string{"once they send a message in the session where they pasted the invitation’s join command", "send /cogmer:room-join " + room.RoomName + " in a Claude Code session or $cogmer room-join " + room.RoomName + " in Codex"} {
 		if !strings.Contains(added, want) {
 			t.Errorf("once Ben is added the page says %q, want %q", added, want)
 		}

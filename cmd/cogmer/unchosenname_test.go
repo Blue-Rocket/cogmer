@@ -115,9 +115,9 @@ func anaEvents(t *testing.T, b *offlinePeer, room Room, anaPeer string) (uiState
 }
 
 // A colleague the user has not named, whose events carry no name, is shown by the name derived
-// from their key, and once a turn of theirs carries a name, by that claim with the end of their key,
+// from their key, and once a turn of theirs carries a name, by that claim,
 // on every turn of theirs, a later one with no name included (D-316, a colleague the user has not
-// named is shown by their claim with the end of their key; D-097, a pairing string carries a chosen name and never a guessed one).
+// named is shown by their claim; D-097, a pairing string carries a chosen name and never a guessed one).
 func TestAColleaguesEventWithNoNameIsShownByTheDerivedNameUntilATurnOfTheirsCarriesOne(t *testing.T) {
 	a, b, room, anaPeer := unnamedFounding(t)
 	derived := PeerName(anaPeer)
@@ -150,11 +150,11 @@ func TestAColleaguesEventWithNoNameIsShownByTheDerivedNameUntilATurnOfTheirsCarr
 		t.Fatal(err)
 	}
 	pull(t, b, a)
-	want := "Ann·" + keyEnd(anaPeer, 4)
+	want := "Ann"
 	_, evs = anaEvents(t, b, room, anaPeer)
 	for _, e := range evs {
 		if e.Label != want {
-			t.Errorf("ana's event %q is shown by %q, want her claim with the end of her key, %q", e.Content, e.Label, want)
+			t.Errorf("ana's event %q is shown by %q, want her claim, %q", e.Content, e.Label, want)
 		}
 	}
 }
@@ -216,7 +216,7 @@ func TestTheInjectedBlockGivesATurnWithNoNameNoSpeakerAndTheNamesThatStandForIt(
 		if _, ok := turn["speaker"]; ok {
 			t.Errorf("a turn with no name has the speaker %q", turn["speaker"])
 		}
-		if want := "Ann·" + keyEnd(anaPeer, 4); turn["tellApartAs"] != want {
+		if want := "Ann"; turn["tellApartAs"] != want {
 			t.Errorf("a turn with no name is told apart as %v, want %q", turn["tellApartAs"], want)
 		}
 	}

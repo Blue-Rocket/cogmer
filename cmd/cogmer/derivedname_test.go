@@ -40,7 +40,7 @@ func TestColleaguesWhoseKeysDeriveOneNameAreBothRecorded(t *testing.T) {
 	if name, err := m.RecordUnattended(nil, b, "", "a test"); err != nil || name != "" {
 		t.Fatalf("the second colleague was recorded as %q (%v), want no name", name, err)
 	}
-	if m.Label(a) != "alice" || m.Called(b) != "Bea\u00b7"+keyEnd(b, 4) {
+	if m.Label(a) != "alice" || m.Called(b) != "Bea" {
 		t.Errorf("the two are called %q and %q", m.Label(a), m.Called(b))
 	}
 	known, err := m.KnownPeers()
