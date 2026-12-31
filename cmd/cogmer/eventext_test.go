@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -163,5 +164,37 @@ func TestARetentionDeletesAnEventOfATypeThisBuildDoesNotKnowAsATurn(t *testing.T
 	}
 	if turns, guests := turnsHeld(t, full, room.RoomID); len(turns) == 0 || len(turns) > 10 || guests == 0 {
 		t.Errorf("the retention left turns %v and %d changes to the guest list", turns, guests)
+	}
+}
+
+// An event of a type this build does not know changes nobody's place in the room or whom the room
+// trusts, whatever its text says, since a change to membership or trust takes a new wire version
+// (D-513). Its text here is an invitation's, naming a user nobody invited.
+func TestAnEventOfAnUnknownTypeChangesNeitherTheGuestListNorTrust(t *testing.T) {
+	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"))
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	raw, err := json.Marshal(guestContent{Format: guestFormatApproved, User: cal.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.say(t, room.RoomID, "", "GUEST_INVITE_SOMEDAY", string(raw))
+	if n := pull(t, b, a); n != 1 {
+		t.Fatalf("the machine stored %d events, want the one of an unknown type", n)
+	}
+	if b.d.members.IsGuest(room.RoomID, cal.id) {
+		t.Error("an event of an unknown type made a user a guest")
+	}
+	if g := b.d.guestList(room.RoomID); g != nil && g.Admitted[cal.id] {
+		t.Error("an event of an unknown type put a user on the guest list")
+	}
+	if b.d.trustIn(room.RoomID).acceptsEvent(cal.id, cal.id, 1) {
+		t.Error("an event of an unknown type made the room trust a user")
 	}
 }
