@@ -90,6 +90,12 @@ A remote event never makes an interactive session take a turn (section 3.7).
 cogmer draws nothing inside the session. A view of the room is a separate program,
 so a busy room never costs a user the pane they are working in.
 
+Where a host leaves a session no way to share that shows nothing in it, the user may
+choose a way that shows in the session, such as a tool call the model makes at every
+turn, once cogmer has told them what it costs, and cogmer never makes that choice for
+them, because only the user can judge whether being in a room is worth a session that
+shows its sharing.
+
 The collaboration hooks communicate only with the daemon on their own machine, so nothing remote
 sits on a path where the host could notice it failing. Each user's daemon owns
 that user's collaboration.
@@ -4382,7 +4388,7 @@ run the shell lines a command holds, so that a cloud user can join and leave roo
 from the session itself.
 
 A Cowork session's sandbox reaches only the domains the user's account or organization allows, so
-cogmer reaches a Cowork session only once the names under the domain of the user's service, `*.cogmer.ai`
+a daemon in the sandbox reaches cogmer only once the names under the domain of the user's service, `*.cogmer.ai`
 for cogmer's own, are among them. That one entry covers everything a session reaches, colleagues on
 other services cogmer's root certifies included, whom it reaches through the relay of the user's service, so that an owner
 allows one thing whatever services cogmer's root certifies the user's colleagues use.
@@ -4391,6 +4397,14 @@ When a session's sandbox refuses one of the names under the domain of the user's
 session's status and its page give the user a message, ready to send, that names the entry and where an
 owner or the user adds it, so that a user whose session shares nothing learns what to ask for and has
 nothing to compose.
+
+A Cowork user whose sandbox may not reach those names can share through a connector they add to their
+Claude account, which the model calls at each turn of a session in which the user's own words turned
+sharing on, so that a user whose organization will not allow the names is not shut out of a room.
+
+That way of sharing is never on by default, and the user is told before turning it on that each such
+turn shows the calls, takes longer and spends more of the session's context, so that the user weighs
+its cost before paying it.
 
 ## Where each command lives
 

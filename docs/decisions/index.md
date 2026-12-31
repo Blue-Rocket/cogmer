@@ -425,6 +425,7 @@ Addresses, reachability, the relay and the connections between peers.
 - D-418 A daemon acts on a relay's dial by its first three words, so that a relay can add words to a dial
 - D-422 A cloud session's page reads nothing until the user's passkey signs in that browser, which admits a key the page keeps
 - D-484 A machine completes a handshake with the machines of a guest of a room it holds
+- D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 
 ## capture
 
@@ -480,6 +481,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-480 A prompt that opens off the record is held back from the room with its answer
 - D-483 A guest whose chain a revocation broke is told why by the machines that refuse them
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 
 ## daemon
 
@@ -846,6 +848,7 @@ Hosts other than Claude Code.
 - D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
 - D-477 The model may run any cogmer command, and cogmer decides whether each act happens
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
+- D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 
 ## trust
 
@@ -969,6 +972,7 @@ What untrusted input and a local web page may do.
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 
 ## project
 

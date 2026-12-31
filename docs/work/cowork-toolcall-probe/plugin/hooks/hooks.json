@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh\" prompt", "timeout": 10}]}
+    ],
+    "PostToolUse": [
+      {"matcher": ".*(share_turn|fetch_colleague_turns).*",
+       "hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh\" posttool", "timeout": 10}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh\" stop", "timeout": 10}]}
+    ]
+  }
+}
