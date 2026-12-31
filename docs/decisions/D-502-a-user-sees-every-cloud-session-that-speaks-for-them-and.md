@@ -10,4 +10,4 @@
 - *Asking, as for a machine, whether someone other than the user could still use the session, and counting none of its turns when the answer is yes or unknown.* A user cannot tell whether a key was copied out of a sandbox, so the answer would almost always be unknown, and ending a finished session would mark every turn the user's own session shared.
 - *Listing on each machine only the sessions that asked that machine.* A copied key that asks only one of the user's machines would be missing from the page the user opens on another.
 
-**Limits.** It does not decide what a cloud session's own page shows of the user's other cloud sessions. A session that reached none of the user's machines is listed nowhere.
+**Limits.** Ending a session stops its renewal and its acceptance by the user's machines and colleagues, and erases no copy of its key that anyone holds. It does not decide what a cloud session's own page shows of the user's other cloud sessions. A session that reached none of the user's machines is listed nowhere.

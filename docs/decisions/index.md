@@ -204,7 +204,7 @@ A peer's key, its name, and what its signatures cover.
 - D-380 An operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown
 - D-381 A passkey user's cloud session takes part in a room only with a record their passkey signs for that session and room
 - D-386 A cloud task is certified by one passkey assertion that also approves it for its first room
-- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing
 - D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
 - D-389 A task finds its user and the user's machines from the domain's copy of chains and from what the browser on the domain remembers
 - D-390 The cloud task's page offers a user with no passkey a hosted machine or a computer of their own, and returns to the task after a hosted sign-up
@@ -347,7 +347,7 @@ Replicating events between peers: sequences, the wire format and recovery from l
 - D-376 A newcomer to an enclave receives its turns only from their admission on
 - D-377 In an enclave, a guest's turns are held from a newcomer until the guest acknowledges them
 - D-378 A user can thank a colleague for a turn, and only that colleague sees it (not built)
-- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing
 - D-412 A machine whose custody record says it is hosted is judged with its operator's certificates, kept ones when its chain leaves them out
 - D-419 A machine given a new key after a restore waits for its user's passkey to sign where it runs
 - D-435 A file attached to a prompt is served to a colleague only by the machine it was attached on, from where it was attached (not built)
@@ -531,7 +531,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-363 A hosted user's daemon runs under an account of its own in a systemd sandbox on an ordinary virtual machine
 - D-364 A daemon keeps of each room only the newest history its operator's configuration file allows
 - D-365 A daemon's behavior never depends on whether it is hosted
-- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing (not built)
+- D-387 The user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing
 - D-388 A command in a cloud task with no identity runs once the user approves the task on the link it prints
 - D-392 The plugin carries the program for each target, compressed, and its first hook unpacks the one for the machine
 - D-394 A command typed on a computer before the identity exists runs once the identity is made
