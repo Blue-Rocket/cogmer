@@ -2238,6 +2238,22 @@ func (e *noPeerCalledError) Error() string {
 	return fmt.Sprintf(commandText("no peer you call %q; pass a name from /cogmer:peer-list, or the key it shows"), e.name)
 }
 
+// invitedByLink reports whether the key a typed name resolved to, pid with the error err, is invited
+// by a link rather than sent a room's offer directly: a name that matches no colleague, and a name that
+// matches someone who is not the user's colleague, such as a guest the user reaches only through a
+// chain, cut off or not, since the link and its reply are how a key becomes a verified colleague
+// (D-404, an invitation link and its reply verify two colleagues over a channel they trust). A
+// colleague recorded and not verified is not, since a link is made only for a name no colleague of
+// the user's has, and such a colleague is forgotten and invited again (D-451, a colleague is verified
+// only by an invitation link and its reply).
+func invitedByLink(m *Membership, pid string, err error) bool {
+	var none *noPeerCalledError
+	if errors.As(err, &none) {
+		return true
+	}
+	return err == nil && !m.Knows(pid)
+}
+
 func runInvite(args []string) {
 	if len(args) == 0 {
 		log.Fatal(commandText("usage: /cogmer:room-invite <peer>   (from inside the session that is in the room)"))
@@ -2245,8 +2261,7 @@ func runInvite(args []string) {
 	withMembership(func(m *Membership, self *Identity) {
 		r := roomToChange(m)
 		pid, err := resolveInRoom(m, r.RoomID, self.Peer(), strings.Join(args, " "))
-		var none *noPeerCalledError
-		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
+		if invitedByLink(m, pid, err) && self.HasUser() && IsP256ID(self.User) {
 			// A colleague the user does not know yet is invited by a link the user sends over a
 			// channel the two trust, which completes when the colleague's reply comes back the
 			// same way and the user confirms it with their passkey (D-404). Making the link takes the
