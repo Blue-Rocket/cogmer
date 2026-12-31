@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
@@ -175,7 +176,9 @@ func pluginAgeHook(t *testing.T, have, minimum string, inRoom bool) map[string]a
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
 		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1", "COGMER_DISTRIBUTION=Blue-Rocket/cogmer-plugin"}
 	cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"SessionStart","source":"resume"}`)
+	start := time.Now()
 	out, err := cmd.Output()
+	lastPluginAgeHookTook = time.Since(start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +188,9 @@ func pluginAgeHook(t *testing.T, have, minimum string, inRoom bool) map[string]a
 	}
 	return v
 }
+
+// lastPluginAgeHookTook is how long the hook pluginAgeHook last ran took, without the build before it.
+var lastPluginAgeHookTook time.Duration
 
 func TestASessionWhosePluginIsServedIsToldNothingOfItsAge(t *testing.T) {
 	for _, minimum := range []string{"", "0.11.44", "0.11.40", "not a version"} {
@@ -244,4 +250,20 @@ func hookContext(v map[string]any) string {
 	h, _ := v["hookSpecificOutput"].(map[string]any)
 	s, _ := h["additionalContext"].(string)
 	return s
+}
+
+// The session-start hook reads plugin-minimum as it is and never waits for the daemon to write it: with
+// no daemon answering, a session in a room whose plugin is too old starts as quickly as one whose plugin
+// is served, and with no file it starts silent (D-504).
+func TestTheTooOldCheckAddsNoWaitToTheSessionStart(t *testing.T) {
+	for _, c := range []struct{ minimum, want string }{{"", ""}, {"0.11.44", ""}, {"0.12.0", "too old"}} {
+		v := pluginAgeHook(t, "0.11.44", c.minimum, true)
+		took := lastPluginAgeHookTook
+		if got := systemMessage(v); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("with plugin-minimum %q the session was shown %q", c.minimum, got)
+		}
+		if took > oneBoundStart {
+			t.Errorf("with plugin-minimum %q the session start took %v", c.minimum, took)
+		}
+	}
 }

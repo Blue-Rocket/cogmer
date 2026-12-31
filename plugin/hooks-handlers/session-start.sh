@@ -125,15 +125,16 @@ fi
 # fail open, so a session of it that is in a room says so when it starts, with how to update, while the
 # plugin is that old. A session in no room, and a session whose plugin is served, is told nothing (D-504,
 # a program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
-# when it starts). The check reads one file, and the session's own only when this plugin is older, and
-# runs the program for the line only when the session is in a room. The payload names the session; a
-# host that gives none within a second leaves it empty, and the session is then told nothing.
-# A line that ran past its second leaves the notices below to a later hook, so that the session start
-# waits for one second at most for the line, after at most one for the session's name.
+# when it starts). The check reads plugin-minimum as it is when the session starts and never waits for
+# the daemon to write it, so a file missing or out of date shows the line at a later session start or
+# on the pages. Only when this plugin is older does it read the payload the host gave, which names the
+# session, as every other hook reads its payload, and run the program for the line, within the second
+# bounded_line allows a line a mark asks for. A line that ran past its second leaves the notices below
+# to a later hook.
 notice_late=0
 start_payload=""
 if [ -z "$ct_notice" ] && plugin_too_old; then
-  IFS= read -r -t 1 -d '' start_payload || true
+  start_payload="$(cat)"
 fi
 if [ -n "$start_payload" ] && session_in_room "$start_payload" "$host" && notice_bin="$(cogmer_binary)"; then
   plugin_root="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
