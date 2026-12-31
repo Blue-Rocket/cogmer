@@ -48,6 +48,12 @@ export function renameNote(m) {
   return m.renaming ? 'renaming to ' + m.renaming + ', not confirmed yet' : '';
 }
 
+// sessionText says when the passkey approved a cloud session, until when it speaks for the user, and
+// when it last reached this page's machine.
+export function sessionText(s) {
+  return 'approved ' + turnTime(s.approved) + ' · speaks for you until ' + turnTime(s.until) + (s.asked ? ' · last reached this machine ' + turnTime(s.asked) : '');
+}
+
 // doneText is what the card says once an act ends, by the machine's answer.
 export function doneText(res) {
   return { renamed: 'Renamed.', unconfirmed: 'Rename sent, not confirmed yet.', removed: 'Removed.' }[res.status] || '';
@@ -127,7 +133,44 @@ export function openMachines(api, signed) {
       // The name derived from the user's key is said to be one, as on a computer's machines page.
       el('p', `Your machines, as ${state.displayName || ''}. ${state.userName || ''} is the name computed from your key, which a colleague may see beside your name. Renaming or removing a machine takes your passkey, on the signing page of your domain.`, P),
       ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)),
-      ...statementPart(), ...addPart());
+      ...sessionsPart(), ...statementPart(), ...addPart());
+  }
+
+  // Every cloud session that speaks for the user, each with a button that ends it, as on a computer's
+  // machines page (D-502, a user sees every cloud session that speaks for them and ends any of them
+  // with their passkey).
+  function sessionsPart() {
+    const list = state.sessions || [];
+    const head = el('h3', 'Cloud sessions', 'margin:18px 0 6px;font:600 16px/22px var(--display,system-ui)');
+    if (!list.length) return [head, el('p', 'No cloud session speaks for you.', P)];
+    const rows = list.map((s) => {
+      const row = el('div', undefined, 'border-bottom:1px solid var(--line,#ddd);padding:8px 0');
+      row.dataset.session = s.session;
+      const top = el('p', undefined, 'margin:0');
+      top.append(el('b', 'Cloud session ' + s.name));
+      if ((s.rooms || []).length) top.append(el('span', ' in ' + s.rooms.join(', '), DIM));
+      row.append(top, el('p', sessionText(s), DIM + ';margin:0'), button('End', () => endAsk(s)));
+      return row;
+    });
+    return [head, el('p', 'These cloud sessions speak for you. End any you do not recognize or no longer use.', P), ...rows];
+  }
+
+  // Ending a session asks first, with the safe answer as the large button and the one that goes to
+  // the passkey as a small link (D-482, a request the user's message did not make is put to the user
+  // as a question whose safe answer is the easier one).
+  function endAsk(s) {
+    const keep = el('button', 'No, keep it', 'display:block;width:100%;margin:18px 0 12px;padding:16px;font:700 20px/24px var(--display,system-ui);border-radius:12px;border:0;background:var(--primary,#1f2a44);color:var(--on-primary,#f2f2ee);cursor:pointer');
+    keep.type = 'button';
+    keep.onclick = () => list();
+    const go = el('button', 'Yes, end it with my passkey', 'font-size:12px;color:var(--dim,#5a6274);background:none;border:0;padding:2px 0;text-decoration:underline;cursor:pointer');
+    go.type = 'button';
+    go.onclick = async () => sign(await api.post('/machines/end-session', { session: s.session }), (e) => list(e));
+    show('End cloud session ' + s.name + '?',
+      el('p', 'From then on your machines and your colleagues refuse it, and none of your machines renews it.', P),
+      el('p', 'The turns it shared up to now stay in their rooms.', P),
+      el('p', 'If the session is still running, it shares nothing more until you approve it again with your passkey on its link.', P),
+      keep, go);
+    keep.focus();
   }
 
   // Where the operator of the user's domain departs from cogmer's commitments, in the operator's own

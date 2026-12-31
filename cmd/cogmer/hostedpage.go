@@ -711,6 +711,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/machines/default", sessionAction(d.handleDesignateDefault))
 	mux.HandleFunc("/machines/remove", sessionAction(d.handleRemove))
 	mux.HandleFunc("/machines/remove/propose", sessionAction(d.handleRemovePropose))
+	mux.HandleFunc("/machines/end-session", sessionAction(d.handleEndSession))
 	mux.HandleFunc("/identity/passkey/signed", sessionAction(d.handlePasskeySigned))
 	return mux
 }
@@ -725,9 +726,13 @@ type hostedMachinesState struct {
 	UserName    string        `json:"userName"`
 	DisplayName string        `json:"displayName,omitempty"`
 	Machines    []machineView `json:"machines"`
-	Domain      string        `json:"domain"`
-	Statement   string        `json:"statement,omitempty"`
-	Install     string        `json:"install,omitempty"`
+	// Sessions is every cloud session that speaks for the user, which the card lists with a button
+	// that ends it (D-502, a user sees every cloud session that speaks for them and ends any of them
+	// with their passkey).
+	Sessions  []cloudSessionView `json:"sessions"`
+	Domain    string             `json:"domain"`
+	Statement string             `json:"statement,omitempty"`
+	Install   string             `json:"install,omitempty"`
 	// Marketplace is the repository the user's domain publishes cogmer from, which the room's step
 	// that adds cogmer to Claude names with a Copy button, and empty when the machine has not read
 	// its domain's release document (D-468, each domain publishes the distribution its users install
@@ -743,7 +748,7 @@ func (d *Daemon) handleHostedMachines(w http.ResponseWriter, r *http.Request) {
 	id := d.id
 	dist := d.domainDistribution()
 	st := hostedMachinesState{User: id.User, UserName: PeerName(id.User), DisplayName: id.UserDisplayName, Machines: d.machineViews(),
-		Domain: d.domain(), Install: dist.install(), Marketplace: dist.Marketplace, Installer: dist.Installer}
+		Sessions: d.cloudSessionViews(), Domain: d.domain(), Install: dist.install(), Marketplace: dist.Marketplace, Installer: dist.Installer}
 	if id.Chain != nil && id.Chain.Domain != nil {
 		st.Statement = id.Chain.Domain.Statement
 	}

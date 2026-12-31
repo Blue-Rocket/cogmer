@@ -92,6 +92,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
+	mux.HandleFunc("/machines/end-session", guardLocal(d.handleEndSession))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
@@ -194,6 +195,10 @@ type identityState struct {
 	// cutoff is an event the user's machines post).
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
+	// Sessions is every cloud session that speaks for the user, which the page lists with a button
+	// that ends it, and empty in a cloud session (D-502, a user sees every cloud session that speaks
+	// for them and ends any of them with their passkey).
+	Sessions []cloudSessionView `json:"sessions,omitempty"`
 	// NeedsCustody is true for a passkey user's machine whose chain carries no custody
 	// record, which colleagues refuse until the passkey signs one, as after it was given a new key
 	// (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it
@@ -370,6 +375,7 @@ func (d *Daemon) identityState() identityState {
 		st.OfferHosted, st.AccountPage, st.HostedWaitlist = true, accountPage(d.domain()), d.hostingWaitlist.Load()
 	}
 	st.Machines = d.machineViews()
+	st.Sessions = d.cloudSessionViews()
 	st.NeedsCustody = st.Passkey && !st.Cloud && awaitsCustody(id)
 	st.Restored = st.NeedsCustody && d.restoredAwaiting()
 	if id.Chain != nil && id.Chain.Domain != nil {

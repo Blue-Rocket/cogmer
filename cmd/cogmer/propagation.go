@@ -339,7 +339,7 @@ func (m *Membership) setIdentityScanned(room string, through int64, eventID, sto
 
 // RunIdentity fetches the records events name, posts the cutoffs this machine owes for
 // its user's removal notices, pushes the records owed to colleagues and to this user's
-// other machines and asks each removed machine owed it to erase its key, on a loop of
+// other machines, sends the offers owed to colleagues, and asks each removed machine owed it to erase its key, on a loop of
 // its own, which ends once this machine has removed itself and erased
 // its own key (D-252, a removed machine the user holds is asked to erase its key when it
 // next answers).
@@ -355,6 +355,7 @@ func (d *Daemon) RunIdentity(every time.Duration) {
 		d.postCutoffs()
 		d.postVouches()
 		d.pushIdentityRecords(now)
+		d.sendOwedOffers(now)
 		d.askErasures(now)
 		if d.eraseOnceDelivered() {
 			return

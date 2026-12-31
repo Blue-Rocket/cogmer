@@ -195,7 +195,8 @@ func (d *Daemon) defaultHeld(store *Store, roomID string) (map[string]int64, boo
 	return have, outlines, found
 }
 
-// owesAnything says whether any machine lacks something this machine holds. A record
+// owesAnything says whether any machine lacks something this machine holds. An offer owed to a
+// colleague counts until a machine of theirs takes it or the invitation's time ends. A record
 // owed to a target that has not acknowledged it counts until D-268 (a record is owed to no removed machine and for a bounded run of failed attempts) ends it, or a week
 // after it was first owed, whichever is sooner. An event
 // counts when this machine holds and serves the next event of a signer after what
@@ -218,6 +219,9 @@ func (d *Daemon) owesAnything() bool {
 		return true
 	}
 	if err != sql.ErrNoRows {
+		return true
+	}
+	if d.members.anyOfferOwed(time.Now()) {
 		return true
 	}
 	rooms, err := d.heldRooms()

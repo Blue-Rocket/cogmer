@@ -670,6 +670,14 @@ user approves it again, so that a session survives the user's machines being awa
 A session's approval is renewed for at most 30 days past the end of the approval the user gave, so that a session's key
 copied out of a sandbox stops speaking for the user within that time even if nobody removes it.
 
+The machines page of each of the user's machines, a hosted machine's page included, lists every cloud
+session that speaks for the user and has reached any of the user's machines, with when the user
+approved it, the rooms it was approved for, until when it speaks for the user and when it last reached
+that machine, and ends any of them with one tap of the user's passkey after a question whose safe
+answer is the large one, so that a session the user does not recognize, or a key copied out of one,
+stops speaking for the user at once rather than when its renewals run out. The user's machines and
+colleagues refuse an ended session from then on, and the turns it shared until then still count.
+
 The page offers a user who has no passkey yet a machine cogmer hosts as its main button, with a
 computer of their own as a smaller link beneath it that says what changes, which is that no operator
 holds their rooms and their sessions share only while that computer is on, and after a hosted
@@ -2379,6 +2387,12 @@ machine that accepted, joins the room and keeps its turns, as it keeps every oth
 theirs, so that the colleague reads what the inviting user wrote on their machine's page with no
 session in the room. A colleague who accepted on another of their machines finds the room on that
 machine's pages as let in, with how to bring Claude in.
+
+The inviting user's machine tells the colleague's machines that the colleague is let in until one of
+them has heard it, for as long as the invitation could have been answered, and the room's page says
+until then that none of the colleague's machines has been reachable to hear it, so that a colleague
+whose computer was asleep when the reply was confirmed is let in once it wakes, and neither user is left
+believing the colleague is in while the colleague's page says it waits.
 
 No session joins a room by accepting an invitation or by being let in alone, because a session
 started for other work must never be tied to a room. The page of the reply and the colleague's pages

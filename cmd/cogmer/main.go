@@ -2249,8 +2249,12 @@ func runInvite(args []string) {
 				return
 			}
 			var res sendOfferResponse
-			if err := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res); err != nil || !res.Delivered {
-				fmt.Printf("%s may already enter %s. Their machine could not be reached just now; run this again once they are online.\n", m.calledText(pid), r.RoomName)
+			if err := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res); err != nil {
+				fmt.Printf("%s may already enter %s. They were not told again, since cogmer is not running here.\n", m.calledText(pid), r.RoomName)
+				return
+			}
+			if !res.Delivered {
+				fmt.Printf("%s may already enter %s. None of their machines could be reached just now; this machine keeps telling them while it is on, until one of their machines hears it.\n", m.calledText(pid), r.RoomName)
 				return
 			}
 			fmt.Printf(commandText("%s may already enter %s. Told them again. They accept with:  /cogmer:room-join %s\n"), m.calledText(pid), r.RoomName, r.RoomName)

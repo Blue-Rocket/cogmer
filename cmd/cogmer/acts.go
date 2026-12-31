@@ -1075,9 +1075,8 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 		if !m.IsVerified(req.Peer) {
 			return out + " They are not verified yet, so nothing passes between you until an invitation link and its reply verify them.", nil
 		}
-		if err := d.deliverOffer(req.Peer, room); err != nil {
-			log.Printf("act: the offer of %s to %s waits until their machine can be reached: %v", room.RoomName, PeerName(req.Peer), err)
-			return out + " Their machine could not be reached just now, so they were not told; ask your assistant to invite them again once they are online, which only tells them.", nil
+		if err := d.offerRoom(req.Peer, room); err != nil {
+			return out + " None of their machines could be reached just now, so they have not been told yet; this machine keeps telling them while it is on, until one of their machines hears it.", nil
 		}
 		return out + " Told them: they accept it by joining " + room.RoomName + ".", nil
 	case actRevoke:

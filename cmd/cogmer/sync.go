@@ -210,6 +210,11 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			log.Printf("sync: could not record that %s joined %s: %v", PeerName(req.requestMachine()), room.RoomName, err)
 		}
 	}
+	// A machine of a colleague that asks for the room has the news an offer of it carries (D-105, an
+	// invitation is delivered to a paired guest as an offer over the paired channel).
+	if req.PeerID != d.id.Peer() {
+		d.members.offerDelivered(req.PeerID, room.RoomID)
+	}
 
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
