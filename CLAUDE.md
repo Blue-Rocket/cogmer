@@ -59,8 +59,11 @@ and how to run it.
   merge is where one branch's decisions are first read beside another's. A decision
   edited after its check is checked again at the push, and one left unchanged never is. A
   short summary of
-  its findings, with open questions highlighted, goes to the person. Fix the clear
-  findings, leave the arguable ones to the person, and push only when the person says to.
+  its findings goes to the person. Fix the clear findings and push once a check of the
+  final text leaves nothing open. Settle an arguable finding that the decisions, the
+  values or the person's standing instructions answer, and say so as a choice of your own;
+  leave to the person a change to the values, the reversal of a decision that records
+  their words, and a question about what the user experiences or how the system is built.
 - **Corrections are clean replacements.** Leave no superseded text, and do not narrate
   what the old text said.
 - **Give every `§`, `D-NNN` and `B-NN` a few words**, such as "D-054 (verification
