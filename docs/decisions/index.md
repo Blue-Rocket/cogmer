@@ -247,6 +247,7 @@ A peer's key, its name, and what its signatures cover.
 - D-490 A room's founding counts whatever the cutoff of the machine that signed it
 - D-496 A change to who may read a room or whom the user trusts counts only with its author's passkey on it
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
+- D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 
 ## pairing
 
@@ -641,6 +642,7 @@ The local HTTP API and the browser view.
 - D-497 The user's tap that makes a change to who reads a room is the approval the change carries
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 
 ## commands
 
@@ -969,6 +971,7 @@ What untrusted input and a local web page may do.
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
 - D-500 A turn enters the room without the address of any page that acts for its writer's user
+- D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 
 ## project
 

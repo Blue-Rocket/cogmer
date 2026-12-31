@@ -664,6 +664,14 @@ user approves it again, so that a session survives the user's machines being awa
 A session's approval is renewed for at most 30 days past the end of the approval the user gave, so that a session's key
 copied out of a sandbox stops speaking for the user within that time even if nobody removes it.
 
+The machines page of each of the user's machines, a hosted machine's page included, lists every cloud
+session that speaks for the user and has reached any of the user's machines, with when the user
+approved it, the rooms it was approved for, until when it speaks for the user and when it last asked
+that machine, and ends any of them with one tap of the user's passkey after a question whose safe
+answer is the large one, so that a session the user does not recognize, or a key copied out of one,
+stops speaking for the user at once rather than when its renewals run out. The user's machines and
+colleagues refuse an ended session from then on, and the turns it shared until then still count.
+
 The page offers a user who has no passkey yet a machine cogmer hosts as its main button, with a
 computer of their own as a smaller link beneath it that says what changes, which is that no operator
 holds their rooms and their sessions share only while that computer is on, and after a hosted

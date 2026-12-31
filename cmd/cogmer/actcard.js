@@ -75,3 +75,25 @@ function showActCards(cards, onGo, post){
   });
   if(go) go.onclick = () => onGo(c.id);
 }
+
+// showAskCard puts one card the page itself asks over the page, such as one before ending a cloud
+// session, laid out and answered as an act's card is: the safe answer is the large, focused button,
+// which Enter and Escape choose and which only closes the card, and onGo is called when the user
+// takes the small answer.
+function showAskCard(c, onGo){
+  if(!document.getElementById('actcard-style')){
+    const st = document.createElement('style'); st.id = 'actcard-style'; st.textContent = actCardStyle; document.head.append(st);
+  }
+  let host = document.getElementById('askcard');
+  if(!host){ host = document.createElement('div'); host.id = 'askcard'; document.body.append(host); }
+  const veil = actCardNode(c);
+  host.replaceChildren(veil);
+  const safe = veil.querySelector('.safe'), go = veil.querySelector('.go');
+  const close = () => host.replaceChildren();
+  safe.onclick = close;
+  safe.focus();
+  veil.addEventListener('keydown', e => {
+    if(e.key === 'Escape' || (e.key === 'Enter' && e.target !== go)){ e.preventDefault(); close(); }
+  });
+  go.onclick = () => { close(); onGo(); };
+}

@@ -69,8 +69,6 @@ allowed command, and with the Codex skill, would show how much the permission ch
 
 The inviting machine could send the offer again, at its next exchanges, to the colleague's machines that have not yet asked for the room, until one takes it or the invitation's 30 days end. It costs a list of undelivered offers on the inviting machine and a retry in a loop the machine already runs. No run has shown the failure yet.
 
-**No page removes a cloud task's key or lists the tasks a user's machines renew.** The first release waits on this item, because whoever copies a task's key can speak as the user in the task's rooms for up to 30 days, and the user has no way to stop it. A key copied out of a task is renewed for whoever asks with it for up to 30 days (D-387, the user's machines renew a cloud task's certificate for three days at a time, and a task none renews pauses its sharing), and a removal the passkey signs would end it at once (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), which receivers honor (`CountsTask` and `Check` in `cmd/cogmer/`, read on 2026-12-02). The machines page lists machines from their certificates, and a task has none, so it would need the renewals a machine gives, kept with the task's key and when it last asked.
-
 ## Installing and the first commands
 
 A new user installs the plugin, and the first commands they run answer instead of failing.

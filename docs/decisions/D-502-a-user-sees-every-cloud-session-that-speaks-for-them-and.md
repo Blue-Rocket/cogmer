@@ -1,0 +1,13 @@
+# D-502 — A user sees every cloud session that speaks for them and ends any of them with their passkey
+
+**Date:** 2026-12-31 · **Status:** active · **Areas:** identity, trust, view
+
+**Decision.** Each of the user's machines lists on its machines page every cloud session that a certificate of the user's passkey approves and no removal ends, and the user ends any of them there with a removal their passkey signs, so that a session's key copied out of its sandbox stops speaking for the user once the removal reaches the user's machines and colleagues, rather than when its renewals run out (D-387, the user's machines renew a cloud task's certificate). The user's machines exchange the certificates of the user's cloud sessions with the other records they exchange, so that a session that reached any of them is listed on each, and each machine says when the session last asked that machine for the user's lists, which is when that machine renews the session. Ending a session asks nothing about whether someone else could use it, and the removal names, in each room whose structure the page's machine holds, the last of the session's turns held there, so that what the user's own session shared keeps counting. This is an exception to D-220 (a removal is a notice, and each room's cutoff is an event the user's machines post), whose page asks that question before removing a machine.
+
+**Why a decision.** It governs the machines page of a computer and of a hosted machine, what the user's machines exchange and keep about the user's cloud sessions, and the cutoffs of every removal of a session, which a maintainer would otherwise build as a page that lists only the sessions one machine renewed, or as the removal of a machine with its question. It spans the pages, the records the user's machines exchange and every receiver of a removal, so no test, code or comment at one of them could hold it.
+
+**Rejected.**
+- *Asking, as for a machine, whether someone other than the user could still use the session, and counting none of its turns when the answer is yes or unknown.* A user cannot tell whether a key was copied out of a sandbox, so the answer would almost always be unknown, and ending a finished session would mark every turn the user's own session shared.
+- *Listing on each machine only the sessions that asked that machine.* A copied key that asks only one of the user's machines would be missing from the page the user opens on another.
+
+**Limits.** It does not decide what a cloud session's own page shows of the user's other cloud sessions. A session that reached none of the user's machines is listed nowhere.

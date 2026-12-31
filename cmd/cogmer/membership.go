@@ -402,6 +402,9 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(stampsSchema); err != nil {
 		return nil, fmt.Errorf("init user stamps: %w", err)
 	}
+	if _, err := db.Exec(taskSeenSchema); err != nil {
+		return nil, fmt.Errorf("init cloud sessions seen: %w", err)
+	}
 	m := &Membership{db: db}
 	m.ensureMarkers()
 	return m, nil

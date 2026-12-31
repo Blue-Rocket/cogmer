@@ -688,7 +688,21 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 	var renewal *TaskRenewal
 	if req.Chain.IsTask() {
 		if link, err := d.members.UserState(id.User, req.Chain).Check(*req.Chain, req.Signer); err == nil {
-			renewal = d.renewalFor(link, time.Now())
+			now := time.Now()
+			renewal = d.renewalFor(link, now)
+			renewed := ""
+			if renewal != nil {
+				renewed = renewal.Expires
+			}
+			// Kept, with the session's certificate, so that the machines page lists the session and says
+			// when it last asked here (D-502, a user sees every cloud session that speaks for them and
+			// ends any of them with their passkey).
+			if err := d.members.StoreChain(*req.Chain); err != nil {
+				log.Printf("lists: the certificate of a cloud session of yours was not kept: %v", err)
+			}
+			if err := d.members.noteTaskAsked(id.User, req.Signer, now, renewed); err != nil {
+				log.Printf("lists: when a cloud session of yours asked was not kept: %v", err)
+			}
 			// Written before the lists are counted, so that the answer carries the change.
 			if err := d.recordTaskRooms(*req.Chain, req.Signer, p.Rooms); err != nil {
 				log.Printf("lists: the rooms of a cloud session of yours were not all written to your room list: %v", err)

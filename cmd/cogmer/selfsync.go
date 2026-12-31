@@ -95,9 +95,11 @@ func selfRequestBytes(tag, user, signer, ts, nonce, endpoint string, payload []b
 }
 
 // selfRecordKinds are the kinds of record a user's machines exchange: the custody records of the
-// user's machines, the removal notices and the changes to the copied lists. A task's certificate
-// travels in the chain of the event it came with, and is not exchanged.
-var selfRecordKinds = []string{RecordCustody, RecordRemoval, RecordList}
+// user's machines, the removal notices, the changes to the copied lists and the passkey's
+// certificates of the user's cloud sessions, so that each machine's page lists every cloud session
+// that reached any of them (D-502, a user sees every cloud session that speaks for them and ends any
+// of them with their passkey).
+var selfRecordKinds = []string{RecordCustody, RecordRemoval, RecordList, RecordCloudTask}
 
 // storedRecord is a record with the hash it is stored under.
 type storedRecord struct {
@@ -106,8 +108,8 @@ type storedRecord struct {
 }
 
 func (m *Membership) storedSelfRecords(user string) []storedRecord {
-	rows, err := m.db.Query(`SELECT hash, kind, body FROM identity_records WHERE user = ? AND kind IN (?,?,?) ORDER BY hash`,
-		user, selfRecordKinds[0], selfRecordKinds[1], selfRecordKinds[2])
+	rows, err := m.db.Query(`SELECT hash, kind, body FROM identity_records WHERE user = ? AND kind IN (?,?,?,?) ORDER BY hash`,
+		user, selfRecordKinds[0], selfRecordKinds[1], selfRecordKinds[2], selfRecordKinds[3])
 	if err != nil {
 		return nil
 	}
