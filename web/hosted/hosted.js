@@ -123,17 +123,20 @@ const machinesKept = {
   clear() { try { sessionStorage.removeItem('cogmer.machines'); } catch { /* nothing kept */ } },
 };
 let machinesSigned = null;
-// An invitation by link asked for on this page sends the user to the signing page with the invitation's
-// record, and the passkey's answer comes back with mode=signed while inviteKept holds the room and the
-// name the invitation is for, and the page where the user clicked hands it to the machine, which makes
-// the link, and shows the link there (D-499, making an invitation link takes the user's passkey, which
-// signs the room the link invites to).
-const inviteKept = {
-  get() { try { return JSON.parse(sessionStorage.getItem('cogmer.invite') || 'null'); } catch { return null; } },
-  set(v) { try { sessionStorage.setItem('cogmer.invite', JSON.stringify(v)); } catch { /* the answer is then taken for a sign-in's */ } },
-  clear() { try { sessionStorage.removeItem('cogmer.invite'); } catch { /* nothing kept */ } },
+// A room's act asked for on this page, such as an invitation by link, inviting a colleague the user
+// knows or removing one, sends the user to the signing page with the act's record, and the passkey's
+// answer comes back to this page's own address with mode=signed while actKept holds the room and the
+// name an invitation is for. The room's page hands it to the machine, which carries the act out, and
+// shows what it did, the link an invitation made among it (D-499, making an invitation link takes the
+// user's passkey, which signs the room the link invites to; D-478, an act that changes who may read a
+// room or whom the user knows completes only on the user's passkey or a colleague's own act). The
+// machine serves no other page to come back to.
+const actKept = {
+  get() { try { return JSON.parse(sessionStorage.getItem('cogmer.act') || 'null'); } catch { return null; } },
+  set(v) { try { sessionStorage.setItem('cogmer.act', JSON.stringify(v)); } catch { /* the answer is then taken for a sign-in's */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.act'); } catch { /* nothing kept */ } },
 };
-let inviteSigned = null;
+let actSigned = null;
 if (params.get('mode') === 'signed' && custodyKept.get()) {
   custodySigned = Object.fromEntries(params);
   custodyKept.clear();
@@ -142,11 +145,11 @@ if (params.get('mode') === 'signed' && custodyKept.get()) {
   machinesSigned = Object.fromEntries(params);
   machinesKept.clear();
   history.replaceState(null, '', location.pathname);
-} else if (params.get('mode') === 'signed' && inviteKept.get()) {
-  const kept = inviteKept.get();
-  inviteSigned = { room: String(kept.room || ''), roomName: String(kept.roomName || ''), name: String(kept.name || ''), fields: {
+} else if (params.get('mode') === 'signed' && actKept.get()) {
+  const kept = actKept.get();
+  actSigned = { room: String(kept.room || ''), roomName: String(kept.roomName || ''), name: String(kept.name || ''), fields: {
     id: params.get('id'), authenticatorData: params.get('authenticatorData'), clientDataJSON: params.get('clientDataJSON'), signature: params.get('signature') } };
-  inviteKept.clear();
+  actKept.clear();
   history.replaceState(null, '', location.pathname);
 } else if (params.get('mode') === 'signed') {
   signed = Object.fromEntries(params);
@@ -155,6 +158,9 @@ if (params.get('mode') === 'signed' && custodyKept.get()) {
   created = Object.fromEntries(params);
   history.replaceState(null, '', location.pathname);
 }
+// The signing page's No comes back with no answer, and a room's act it was asked for is then not
+// waiting, so that the passkey's answer to a later sign-in is not taken for that act's.
+if (params.get('mode') !== 'signed') actKept.clear();
 const waiting = pending.get();
 // The claim token is kept in this browser and taken out of the address, so that it is not left in
 // the history or copied with a room's link.
@@ -219,7 +225,7 @@ const actRoomKept = {
   set(r) { try { sessionStorage.setItem('cogmer.actRoom', r); } catch { /* the front page opens instead */ } },
 };
 const keptActRoom = actRoomKept.take();
-const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (inviteSigned ? inviteSigned.roomName : '') || keptActRoom;
+const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (actSigned ? actSigned.roomName : '') || keptActRoom;
 window.cogmerGoSign = (u) => { if (room) actRoomKept.set(room); location.assign(u); };
 
 // ---- what the page says ----------------------------------------------------------------------
@@ -450,7 +456,7 @@ const machinesAPI = {
   post,
   toSigningPage(res) {
     machinesKept.set();
-    inviteKept.clear();
+    actKept.clear();
     location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/', res.retires));
   },
 };
@@ -471,7 +477,7 @@ async function signIn() {
     const record = signInRecord(ch, location.origin, await pageKey());
     pending.set({ record, room });
     machinesKept.clear();
-    inviteKept.clear();
+    actKept.clear();
     location.assign(signURL(signPage(record.user), record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
@@ -575,7 +581,7 @@ async function signCustody() {
     if (a.error) { say('Could not ask your machine what to sign: ' + a.error, 'custody'); return; }
     if (!a.needed) { custodyOffer = null; say('Your passkey has already signed where your machine runs.'); setTimeout(() => say(''), 5000); return; }
     custodyKept.set();
-    inviteKept.clear();
+    actKept.clear();
     location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/', a.retires));
   } finally {
     custodyButton.disabled = false;
@@ -919,11 +925,11 @@ window.cogmerView = {
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
   },
-  inviteSigned,
-  // inviteReturn keeps the room and the name an invitation is for while the user is on the signing
-  // page, and is where that page brings them back.
-  inviteReturn(kept) {
-    inviteKept.set(kept);
+  actSigned,
+  // actReturn keeps the room of an act, and the name an invitation is for, while the user is on the
+  // signing page, and is where that page brings them back.
+  actReturn(kept) {
+    actKept.set(kept);
     machinesKept.clear();
     custodyKept.clear();
     return location.origin + '/';

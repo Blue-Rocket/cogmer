@@ -86,7 +86,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		return "", nil
 	}
 	invites, err := store.GuestInvitesBy(room.RoomID, self)
-	if err != nil || len(invites) == 0 {
+	if err != nil {
 		return "", nil
 	}
 	list := d.guestList(room.RoomID)
@@ -142,10 +142,45 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			out += fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)
 		}
 	}
+	// A colleague the user removed is told of once, so that the assistant never says they are still in
+	// the room, nor that it cannot tell whether the removal happened. A colleague let in again since is
+	// in the room, and the removal is not told.
+	revokes, err := store.GuestEventsBy(room.RoomID, self, GuestRevoke)
+	if err != nil {
+		revokes = nil
+	}
+	for _, e := range revokes {
+		g, ok := guestEventFrom(e)
+		if !ok || g.Subject == self || (list != nil && list.Admitted[g.Subject]) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+		if err != nil || at.Before(joined) {
+			continue
+		}
+		if told, err := store.DeliveredTo(session, e.ID()); err != nil || told {
+			continue
+		}
+		name := d.members.noticeText(g.Subject)
+		out += fmt.Sprintf("Your user removed %s from this session's room at %s, so %s is no longer in the room: their new turns no longer reach it, "+
+			"and its new turns no longer reach them. What they already read stays with them.\n", name, at.Local().Format("15:04"), name)
+		tell = append(tell, e)
+	}
 	if out == "" {
 		return "", nil
 	}
 	return "<cogmer-notice>\n" + out + "</cogmer-notice>\n", tell
+}
+
+// GuestEventsBy is every change of kind to a room's guest list that user signed, in the room's order.
+func (s *Store) GuestEventsBy(room, user, kind string) ([]Event, error) {
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
+		WHERE room_id = ? AND event_type = ? AND peer_id = ? AND content IS NOT NULL
+		`+orderBy, room, kind, user)
+	if err != nil {
+		return nil, err
+	}
+	return scanEvents(rows)
 }
 
 // SessionJoinedAt is when a session in a room joined it.
@@ -160,13 +195,7 @@ func (m *Membership) SessionJoinedAt(sessionID string) (time.Time, bool) {
 
 // GuestInvitesBy is every invitation in a room that user signed, in the room's order.
 func (s *Store) GuestInvitesBy(room, user string) ([]Event, error) {
-	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
-		WHERE room_id = ? AND event_type = ? AND peer_id = ? AND content IS NOT NULL
-		`+orderBy, room, GuestInvite, user)
-	if err != nil {
-		return nil, err
-	}
-	return scanEvents(rows)
+	return s.GuestEventsBy(room, user, GuestInvite)
 }
 
 // FirstTurnOf is the identifier of a user's first turn in a room, a prompt or an answer.

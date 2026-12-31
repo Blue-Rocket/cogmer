@@ -473,7 +473,7 @@ function pageWords(ret, site) {
 // labels it.
 function clickedButton(r) {
   if (r.scheme === 24) return "Make the link";
-  return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Invite" }[r.act] || "the button";
+  return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Make the link" }[r.act] || "the button";
 }
 
 // question is the heading of the page for an act or an invitation the passkey approves, which puts it

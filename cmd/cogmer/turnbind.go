@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -215,6 +216,11 @@ func codexTurnMessage(lines [][]byte, subs []string) (msg userMessage, done bool
 	}
 	answered := map[string]bool{}
 	turn, latestTurn := "", ""
+	// Codex's code mode can keep the command line in a value with store() and run it from a later call
+	// with load(), so the running call may name only the value. Such a call is this command's when a call
+	// of the same turn stored a value it loads together with a line of this command.
+	var loads map[string]bool
+	loadTurn := ""
 	for i := len(lines) - 1; i >= 0; i-- {
 		if turn == "" && len(lines)-i > recentRecords {
 			return userMessage{}, true, errNoPendingCall
@@ -231,8 +237,27 @@ func codexTurnMessage(lines [][]byte, subs []string) (msg userMessage, done bool
 			if r.Type == "response_item" && (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") {
 				answered[p.CallID] = true
 			}
-			if r.Type == "response_item" && (p.Type == "function_call" || p.Type == "custom_tool_call") && !answered[p.CallID] &&
-				runsCommand(p.Arguments+" "+p.Input, subs) {
+			isCall := r.Type == "response_item" && (p.Type == "function_call" || p.Type == "custom_tool_call")
+			if isCall && loads != nil && p.Metadata.TurnID == loadTurn && storesCommand(p.Arguments+" "+p.Input, loads, subs) {
+				turn = loadTurn
+				if latestTurn != "" && latestTurn != turn {
+					return userMessage{}, true, errNoPendingCall
+				}
+				continue
+			}
+			if isCall && loads != nil && p.Metadata.TurnID == loadTurn {
+				// The latest store of a loaded value decides what it holds, so one that holds no line of
+				// this command takes the value out of the search.
+				for name := range storedValues(p.Arguments + " " + p.Input) {
+					delete(loads, name)
+				}
+			}
+			if isCall && !answered[p.CallID] && loads == nil && !runsCommand(p.Arguments+" "+p.Input, subs) {
+				if vs := loadedValues(p.Arguments + " " + p.Input); len(vs) > 0 && p.Metadata.TurnID != "" {
+					loads, loadTurn = vs, p.Metadata.TurnID
+				}
+			}
+			if isCall && !answered[p.CallID] && runsCommand(p.Arguments+" "+p.Input, subs) {
 				turn = p.Metadata.TurnID
 				if turn == "" {
 					return userMessage{}, true, errors.New("the call names no turn")
@@ -254,6 +279,46 @@ func codexTurnMessage(lines [][]byte, subs []string) (msg userMessage, done bool
 		}
 	}
 	return userMessage{}, false, nil
+}
+
+// loadedValuePattern and storedValuePattern find the values a script of Codex's code mode reads with
+// load(), by name, and keeps with store(), by name and the literal string it keeps.
+var (
+	loadedValuePattern = regexp.MustCompile(`(?:^|[^.\w])load\(\s*['"\x60]([^'"\x60]+)['"\x60]\s*\)`)
+	storedValuePattern = regexp.MustCompile(`(?:^|[^.\w])store\(\s*['"\x60]([^'"\x60]+)['"\x60]\s*,\s*(\x60[^\x60]*\x60|'[^']*'|"[^"]*")`)
+)
+
+// loadedValues is the names of the values script reads with load().
+func loadedValues(script string) map[string]bool {
+	var out map[string]bool
+	for _, m := range loadedValuePattern.FindAllStringSubmatch(script, -1) {
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[m[1]] = true
+	}
+	return out
+}
+
+// storedValues is each value script keeps with store() as a literal string, by name, the last kept
+// under a name counting.
+func storedValues(script string) map[string]string {
+	out := map[string]string{}
+	for _, m := range storedValuePattern.FindAllStringSubmatch(script, -1) {
+		out[m[1]] = m[2]
+	}
+	return out
+}
+
+// storesCommand reports whether script keeps, under one of names, a literal string that holds a line
+// of one of subs.
+func storesCommand(script string, names map[string]bool, subs []string) bool {
+	for name, v := range storedValues(script) {
+		if names[name] && runsCommand(v, subs) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- a command the user typed, as the daemon heard it ---

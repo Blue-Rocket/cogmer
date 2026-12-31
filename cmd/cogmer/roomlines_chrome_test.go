@@ -66,3 +66,49 @@ func TestChromeARemovedUsersPageGivesNoWayToPause(t *testing.T) {
 		t.Error("a removed user's page tells them how to pause or resume their session")
 	}
 }
+
+// The list of who is in the room says beside a colleague who has taken part, and whose reachable machine
+// reports no session of theirs in the room any more, that none is, as the line beside their last turn
+// does, so that the list does not read as if they were still taking part (D-133, presence is not
+// membership).
+func TestChromeTheRoomsListSaysWhenAColleaguesSessionsHaveLeft(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	if err := a.d.members.Allow(ben.id, "Ben"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.MarkVerified(ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	desk := ben.machine(t, "desk")
+	if _, err := a.store.Append(1, desk, room.RoomID, "ben-session", EventUserPrompt, "BEN'S TURN", nil); err != nil {
+		t.Fatal(err)
+	}
+	const addr = "cr://BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@relay.example.test"
+	if err := a.d.members.SetMachineEndpoint(desk.PeerID, ben.id, addr); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.RecordRoomMachine(room.RoomID, desk.PeerID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	a.d.markPeerSeen(addr)
+	a.d.noteSessions(room.RoomID, desk.PeerID, &sessionsReport{InRoom: 1})
+	local := httptest.NewServer(a.d.LocalRoutes())
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
+	b.open(local.URL + "/room/" + url.PathEscape(room.RoomName))
+	const list = `document.getElementById('guestList').textContent`
+	b.waitFor("the room's list naming Ben as having taken part", list+`.includes('has taken part')`)
+	if left, _ := eval[bool](b, list+`.includes('no session of theirs is in the room now')`); left {
+		t.Error("the list says a colleague whose session is in the room has none there")
+	}
+	a.d.markPeerSeen(addr)
+	a.d.noteSessions(room.RoomID, desk.PeerID, &sessionsReport{InRoom: 0})
+	a.d.notify()
+	b.waitFor("the list saying Ben has no session in the room", list+`.includes('no session of theirs is in the room now')`)
+}

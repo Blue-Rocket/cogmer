@@ -2495,6 +2495,12 @@ has taken part in the room yet, and is told once more when the colleague's first
 that the user's assistant never offers to invite a colleague who is already in, nor says they have
 not joined. A session that joined the room after the colleague was let in is told neither.
 
+Once a user removes a colleague, each session of the user's in the room is told at its next prompt,
+once, that the user removed them and at what time, so that the user's assistant never names a removed
+colleague as in the room, nor says it cannot tell whether the removal happened. A session that joined
+the room after the removal, or whose user let the colleague in again before its next prompt, is not
+told.
+
 Until a session of the colleague's has taken part, the notice also says how one joins, in words true
 whichever way the colleague took, since the user's machine cannot tell: the session where the colleague
 pasted the invitation's join command joins at their next message there, and any other session of theirs
@@ -3397,7 +3403,10 @@ The view:
   or not, so that any number of them open at once never leave the one in front waiting for an
   answer;
 - says beside a colleague who has taken part, when their machine answers and reports no session of
-  theirs in the room any more, as when they left it, that no session of theirs is in the room now.
+  theirs in the room any more, as when they left it, that no session of theirs is in the room now, both
+  beside their last turn and in the list of who is in the room, and the room status a session reads
+  says the same of them, so that neither the page nor an assistant names as taking part a colleague
+  who left.
 
 ## Thanking a colleague
 

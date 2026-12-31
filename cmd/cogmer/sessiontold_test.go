@@ -290,3 +290,61 @@ func TestASessionIsToldOfAColleagueLetInByConfirmingTheirReply(t *testing.T) {
 		t.Fatalf("the first prompt after the user confirmed Ben's reply was told:\n%s", told)
 	}
 }
+
+// A session of the user's in the room is told once, at its next prompt, that the user removed a
+// colleague, as a removal made on the room's page reaches it at no moment of its own, so that its
+// assistant neither names the colleague as in the room nor says it has seen no sign of the removal; a
+// removal undone by letting the colleague in again before the prompt is not told.
+func TestASessionIsToldOnceThatItsUserRemovedAColleague(t *testing.T) {
+	ana, ben, cy := newTestUser(t), newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	for _, u := range []*testUser{ben, cy} {
+		if _, err := a.d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, u.id); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.InviteUser(room.RoomID, u.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id string) string {
+		t.Helper()
+		got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: id, Prompt: "prompt " + id, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	stop := func(id, context string) {
+		t.Helper()
+		hookPost(t, a.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: id,
+			TranscriptPath: transcriptTurn(t, "prompt "+id, context, "answer "+id), LastAssistantMessage: "answer " + id})
+	}
+	removed := func(u *testUser) string {
+		return "Your user removed " + a.d.members.noticeText(u.id) + " from this session's room at "
+	}
+	stop("p0", prompt("p0"))
+
+	if err := a.d.RevokeUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.RevokeUser(room.RoomID, cy.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, cy.id); err != nil {
+		t.Fatal(err)
+	}
+	told := prompt("p1")
+	if !strings.Contains(told, removed(ben)) || !strings.Contains(told, "no longer in the room") || strings.Contains(told, removed(cy)) {
+		t.Fatalf("the first prompt after the user removed a colleague, and removed and let in another, was told:\n%s", told)
+	}
+	stop("p1", told)
+	if got := prompt("p2"); strings.Contains(got, removed(ben)) {
+		t.Errorf("a removal the transcript showed was told again:\n%s", got)
+	}
+	for _, e := range heldEvents(t, a, room.RoomID) {
+		if strings.Contains(e.Content, "cogmer-notice") {
+			t.Errorf("the room holds cogmer's words in a %s: %q", e.EventType, e.Content)
+		}
+	}
+}
