@@ -8,16 +8,17 @@ the plugin root is two directories above this skill directory. Resolve that path
 from this skill's installed location. Commands identify this session from
 `CODEX_THREAD_ID`; never supply or guess a session identifier.
 
-cogmer keeps its state outside the chat's folder and talks to its program over this computer's
-network, which the sandbox does not allow, so every cogmer command needs that access first:
+cogmer's commands reach its program on this computer over the network, which the sandbox does not
+allow, so every cogmer command needs that access first. Never ask for write access to cogmer's state
+folder: cogmer's program makes every change itself.
 
-1. Before running a cogmer command, ask for the access with the `request_permissions` tool, giving
-   the state folder as an absolute path (`$COGMER_HOME` if it is set, otherwise `$HOME/.cogmer`,
-   expanded): `{"reason": "Let cogmer use its own files in ~/.cogmer and reach its program on this
-   computer, which it needs for every command.", "permissions": {"file_system": {"write":
-   ["<that path>"]}, "network": {"enabled": true}}}`. Once it is granted, run the command as usual.
+1. Before running a cogmer command, ask for the access with the `request_permissions` tool:
+   `{"reason": "Let cogmer reach its program on this computer, which it needs for every command.",
+   "permissions": {"network": {"enabled": true}}}`. Once it is granted, run the command as usual.
 2. If that tool is not available, or the request is refused, run the command with escalated sandbox
    permissions (`sandbox_permissions: "require_escalated"`) and the same reason as its justification.
+   Run `stop`, `restart` and `health extended` this way from the start, since they cannot run
+   inside the sandbox.
 3. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
    is and stop.
 4. If the `request_permissions` tool was not available and the escalated run was refused, run
@@ -31,8 +32,24 @@ address instead, give the user that address as a link on a line of its own, for 
 their own browser, where their passkey is.
 
 Use this mapping for the command name, whether the user named a command or asked in their own
-words. Pass only names the user wrote, as separate quoted shell arguments. If you cannot tell what
-the user wants, show the available commands and ask which they want.
+words. Pass only names the user wrote. If you cannot tell what the user wants, show the available
+commands and ask which they want.
+
+A name, link or other word the user wrote never goes on the command line, where a shell would read
+it. Give the command `--stdin` instead, and put each of those words on a line of its own in a quoted
+here-document whose closing line is `COGMER_` followed by eight letters you make up for this command,
+which appear nowhere in what the user wrote:
+
+```
+bash <plugin-root>/codex-cli.sh rename --stdin <<'COGMER_<letters>'
+<peer>
+<new name>
+COGMER_<letters>
+```
+
+Every argument after the command then goes in the here-document, an option such as `--show-only`
+included, and a command that takes nothing the user wrote takes its arguments on the command line as
+usual.
 
 | Command | Binary arguments |
 |---|---|

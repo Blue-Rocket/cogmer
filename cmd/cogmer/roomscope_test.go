@@ -178,6 +178,7 @@ func TestASessionIsGivenOnlyItsOwnRoomsTurns(t *testing.T) {
 		body, _ := json.Marshal(promptReq{SessionID: session, PromptID: session + "-1", Prompt: "hello"})
 		r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(body))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

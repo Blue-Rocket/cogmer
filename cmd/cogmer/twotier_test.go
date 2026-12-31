@@ -512,10 +512,13 @@ func typedFor(t *testing.T, env []string, sid string, args ...string) {
 	if sid == "" || len(args) == 0 || typedCommands[args[0]] == "" {
 		return
 	}
-	addr := ""
+	addr, home := "", ""
 	for _, e := range env {
 		if v, ok := strings.CutPrefix(e, "COGMER_ADDR="); ok {
 			addr = v
+		}
+		if v, ok := strings.CutPrefix(e, "COGMER_HOME="); ok {
+			home = v
 		}
 	}
 	if addr == "" {
@@ -524,11 +527,18 @@ func typedFor(t *testing.T, env []string, sid string, args ...string) {
 	typedSeq++
 	raw, _ := json.Marshal(promptReq{Host: "claude", SessionID: sid, PromptID: fmt.Sprintf("typed-%d", typedSeq),
 		Prompt: strings.TrimSpace("/cogmer:" + typedCommands[args[0]] + " " + strings.Join(args[1:], " "))})
-	resp, err := localPost(localClient(5*time.Second), "http://"+addr+"/hook/prompt", raw)
+	req, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/hook/prompt", bytes.NewReader(raw))
+	req.Header.Set(localGuardHeader, localGuardValue)
+	// The prompt hook proves it can write the daemon's state directory (D-510).
+	proveTestRequestIn(home, req)
+	resp, err := localClient(5 * time.Second).Do(req)
 	if err != nil {
 		t.Fatalf("handing the daemon the typed command: %v", err)
 	}
 	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("handing the daemon the typed command: %s", resp.Status)
+	}
 }
 
 // typedCommands are the commands a user types for each subcommand whose act waits on the user's
@@ -556,6 +566,7 @@ func TestACardIsMadeOnlyForAKnownColleagueAndRoom(t *testing.T) {
 		raw, _ := json.Marshal(req)
 		r := httptest.NewRequest(http.MethodPost, "/act/ask", bytes.NewReader(raw))
 		r.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(r)
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, r)
 		if w.Code == http.StatusOK {
@@ -817,6 +828,7 @@ func TestTheTapThatMakesTheIdentityApprovesTheCommandThePageNamed(t *testing.T) 
 			raw, _ := json.Marshal(req)
 			r := httptest.NewRequest(http.MethodPost, "/act/take", bytes.NewReader(raw))
 			r.Header.Set(localGuardHeader, localGuardValue)
+			proveTestRequest(r)
 			w := httptest.NewRecorder()
 			m.d.LocalRoutes().ServeHTTP(w, r)
 			var res struct{ Approved bool }

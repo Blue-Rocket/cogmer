@@ -132,6 +132,7 @@ func TestAStopHookNamingAFIFOIsAnsweredAndNothingIsStored(t *testing.T) {
 	b, _ := json.Marshal(stopReq{SessionID: "s", PromptID: "p", TranscriptPath: fifo, LastAssistantMessage: "OMEGA"})
 	r := httptest.NewRequest(http.MethodPost, "/hook/stop", bytes.NewReader(b))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	within(t, "the stop hook", func() { d.LocalRoutes().ServeHTTP(w, r) })
 	var out map[string]any

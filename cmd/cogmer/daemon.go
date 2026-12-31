@@ -311,8 +311,10 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/healthz", d.health)
 	// Guarded: these change state. /hook/* publishes into a room, which reaches
 	// colleagues' context windows (D-087).
-	mux.HandleFunc("/hook/prompt", guardLocal(d.handlePrompt))
-	mux.HandleFunc("/hook/stop", guardLocal(d.handleStop))
+	// Each also requires a proof that its caller can write the state directory, which a model's
+	// sandboxed shell cannot give (D-510).
+	mux.HandleFunc("/hook/prompt", guardLocal(d.guardWriter(d.handlePrompt)))
+	mux.HandleFunc("/hook/stop", guardLocal(d.guardWriter(d.handleStop)))
 	mux.HandleFunc("/view/link", guardLocal(d.handleViewLink))
 	// A command that changed what the room's page shows of this machine's sessions, such as a
 	// pause, asks the open pages to draw again. It changes nothing itself.
@@ -325,6 +327,8 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/room/session/pause", guardLocal(d.handleSharing(true)))
 	mux.HandleFunc("/room/session/resume", guardLocal(d.handleLocalResume))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
+	// A command Codex ran in its sandbox, which the daemon runs as a process of its own (D-510).
+	mux.HandleFunc("/codex/command", guardLocal(d.handleCodexRun))
 	// The newest release's version, which the status compares with its plugin's, and the prompt that
 	// updates a plugin installed from a folder (D-455).
 	mux.HandleFunc("/release", guardLocal(d.handleRelease))

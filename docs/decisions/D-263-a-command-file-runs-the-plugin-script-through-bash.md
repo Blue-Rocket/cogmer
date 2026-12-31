@@ -11,8 +11,11 @@ is `Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" <subcommand>:*)`, naming that one s
   script as a file. A script run directly fails with "Permission denied" on every command,
   while the hooks, which run `bash <script>`, go on working and show nothing.
   `plugin/codex-cli.sh`, `plugin/hooks-handlers/`.
-- In the default permission mode the pattern lets the subcommand run with its arguments, and
-  refuses arguments that add a `;` command or a `$(...)` substitution. `plugin/commands/room-create.md`.
+- A command file's shell line carries the subcommand and a flag, never what the user typed
+  after the command (D-511, a typed command's arguments reach the program from what its prompt
+  hook heard, and never through a shell). For a line the model runs itself, in the default
+  permission mode the pattern lets the subcommand run with its arguments, and refuses arguments
+  that add a `;` command or a `$(...)` substitution. `plugin/commands/room-create.md`.
 - Each shell line and its pattern name the same subcommand, and no pattern is wider than its
   line. `cmd/cogmer/command_test.go`, `TestCommandFilesRunCliThroughBashAndAllowOnlyTheirOwnSubcommands`.
 

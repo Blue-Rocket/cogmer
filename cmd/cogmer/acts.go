@@ -422,7 +422,8 @@ func (d *Daemon) actRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/act/dismiss", guardLocal(d.handleActDismiss))
 	mux.HandleFunc("/act/approve", guardLocal(d.handleActApprove))
 	mux.HandleFunc("/act/take", guardLocal(d.handleActTake))
-	mux.HandleFunc("/act/typed", guardLocal(d.handleTyped))
+	mux.HandleFunc("/act/typed", guardLocal(d.guardWriter(d.handleTyped)))
+	mux.HandleFunc("/act/typed-args", guardLocal(d.guardWriter(d.handleTypedArgs)))
 }
 
 // handleActAsk puts an act before the user as a card, and answers with its identifier.

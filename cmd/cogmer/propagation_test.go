@@ -79,6 +79,7 @@ func prompt(t *testing.T, p *offlinePeer, session, promptID string) string {
 	body, _ := json.Marshal(promptReq{SessionID: session, PromptID: promptID, Prompt: "next"})
 	r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(body))
 	r.Header.Set(localGuardHeader, localGuardValue)
+	proveTestRequest(r)
 	w := httptest.NewRecorder()
 	p.d.LocalRoutes().ServeHTTP(w, r)
 	if w.Code != http.StatusOK {

@@ -100,6 +100,11 @@ type Probe struct {
 	// CodexCallOrder is why the Codex probe's shell call does not show what the message check needs, or
 	// "" when it does (B46).
 	CodexCallOrder string
+	// CodexGrantedStateWrite is whether a command in Codex's workspace sandbox with the network allowed
+	// could create a file in cogmer's state directory: "writable", "closed", or why it is unknown (B49).
+	CodexGrantedStateWrite string
+	// CodexHookContextRoles is the role of each message Codex marked as a hook's added context (B50).
+	CodexHookContextRoles []string
 	// MarketplaceUpdated is the version of a plugin Claude Code held after its marketplace's one
 	// commit was replaced by an unrelated one and the marketplace and plugin were updated, or why
 	// the probe could not tell (B37).

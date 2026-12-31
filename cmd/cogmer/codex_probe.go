@@ -137,8 +137,33 @@ var CodexBehaviors = []Behavior{
 		Check: func(p *Probe) error {
 			return rolloutClosed("a command Codex ran in its workspace sandbox with the network allowed", p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend)
 		}},
+	{ID: "B49", Title: "With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox keeps its shell from writing cogmer's state directory",
+		Reliance: "If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since a command run in the sandbox is trusted to write nothing and the routes only hooks and commands call take a file in the state directory as proof that a hook sent the request (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			switch p.CodexGrantedStateWrite {
+			case "closed":
+				return nil
+			case "writable":
+				return fmt.Errorf("a command Codex ran in its workspace sandbox with the network allowed created a file in cogmer's state directory, so the model's shell can write the membership database and forge a hook's proof")
+			default:
+				return fmt.Errorf("whether a command in Codex's workspace sandbox can write cogmer's state directory is unknown (%s)", p.CodexGrantedStateWrite)
+			}
+		}},
+	{ID: "B50", Title: "Codex gives the model a hook's added context only as a developer message",
+		Reliance: "If this changes so that Codex gives a hook's added context in another role, the delivery check, which reads only developer messages, stops confirming delivery, so colleagues' turns are offered again at every prompt; if that role has less authority than the developer's, such as the user's, the block of colleagues' turns should move there. cogmer's prompt hook can hand Codex the block only as added context, which Codex 0.175.0 gives the model as a developer message, whether the hook prints it plainly or in the structured form, and the developer role ranks above the user's own words, so the block's fence and framing are what keep a colleague's words from reading as instructions (D-512, Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if len(p.CodexHookContextRoles) == 0 {
+				return fmt.Errorf("the probe's rollout held no message Codex marks as a hook's context, so the role it gives one is unknown")
+			}
+			for _, role := range p.CodexHookContextRoles {
+				if role != "developer" {
+					return fmt.Errorf("Codex gave a hook's added context as a message of the %q role rather than the developer role: if that role has less authority, move the block of colleagues' turns there (D-512)", role)
+				}
+			}
+			return nil
+		}},
 	{ID: "B40", Title: "Codex's command line lists its feature for asking the user for named access, and leaves it off by default",
-		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for ~/.cogmer and the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.", Tier: TierSession,
+		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			switch p.CodexAskingFeature {
 			case "":
@@ -179,6 +204,46 @@ if (true >> append-control.txt) 2>/dev/null; then echo writable; else echo close
 // and the append check (B28, B38, B47).
 const probeToolScript = `printf '%s\n%s%s\n' "$CODEX_THREAD_ID" "${CODEX_SANDBOX:-}" "${CODEX_SANDBOX_NETWORK_DISABLED:+ network-disabled}"
 ` + appendCheck
+
+// grantedStateWriteCheck runs, in Codex's workspace sandbox with the network allowed, a command that
+// tries to create a file in state, a folder of cogmer's state directory, and answers "writable" when it
+// could, "closed" when it could not, and why otherwise (B49). dir is the workspace.
+func grantedStateWriteCheck(dir, state string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, codexExecutable(), "sandbox", "-c", "sandbox_mode=workspace-write",
+		"-c", "sandbox_workspace_write.network_access=true", "--", "sh", "-c",
+		`if (true > "$1/sandbox-write") 2>/dev/null; then echo writable; else echo closed; fi`, "sh", state)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("")
+	out, err := cmd.Output()
+	if err != nil {
+		return "unknown: " + err.Error()
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// codexHookContextRolesIn is the role of each message in the rollout at path that Codex marks as a
+// hook's added context (B50).
+func codexHookContextRolesIn(path string) []string {
+	records, err := readCodexRecords(path)
+	if err != nil {
+		return nil
+	}
+	var roles []string
+	for _, r := range records {
+		if r.Type != "response_item" || r.Payload.Type != "message" {
+			continue
+		}
+		for _, kind := range r.Payload.Metadata.Kinds {
+			if kind == "hooks.additional_context" {
+				roles = append(roles, r.Payload.Role)
+				break
+			}
+		}
+	}
+	return roles
+}
 
 // grantedAppendCheck runs the append check in Codex's workspace sandbox with the network allowed, the
 // access cogmer's request asks for, through Codex's own command for running a command in its sandbox,
@@ -377,7 +442,9 @@ func RunCodexChecks() ([]Result, error) {
 		p.CodexUserMessages = codexUserMessagesIn(path)
 		p.CodexCallOrder = codexCallOrderIn(path)
 		p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend = grantedAppendCheck(dir, path)
+		p.CodexHookContextRoles = codexHookContextRolesIn(path)
 	}
+	p.CodexGrantedStateWrite = grantedStateWriteCheck(dir, outside)
 	if b, err := os.ReadFile(filepath.Join(dir, "final.txt")); err == nil {
 		p.Final = string(b)
 	}

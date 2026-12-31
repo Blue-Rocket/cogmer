@@ -58,6 +58,14 @@ func main() {
 	guardEarlierState(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	recordCommandsCopy(os.Args[1])
+	// A command file passes its arguments as the user typed them, never through its shell line.
+	if len(os.Args) >= 3 && os.Args[2] == typedArgsFlag {
+		os.Args = append(os.Args[:2], typedArgsOrExit(os.Args[1])...)
+	}
+	// A skill has the model pass the user's words on standard input, never in a shell line.
+	if len(os.Args) >= 3 && os.Args[2] == stdinArgsFlag {
+		os.Args = append(os.Args[:2], stdinArgs(os.Stdin)...)
+	}
 	// A turn in which the session ran a cogmer command is held back from the room, as a turn whose
 	// prompt was a command is (D-209, a command in a session is no turn of the room).
 	if commandsThatRunInASession[os.Args[1]] {
@@ -66,6 +74,8 @@ func main() {
 	switch os.Args[1] {
 	case "daemon":
 		runDaemon()
+	case "codex-run":
+		runCodexRun(os.Args[2:])
 	case "hook":
 		if len(os.Args) < 3 {
 			usage()
@@ -2452,7 +2462,7 @@ func runWhoami() {
 // daemon, the hooks and a run from a terminal record nothing.
 func recordCommandsCopy(command string) {
 	switch command {
-	case "daemon", "hook", "version":
+	case "daemon", "hook", "version", "codex-run":
 		return
 	}
 	h, err := currentHost()

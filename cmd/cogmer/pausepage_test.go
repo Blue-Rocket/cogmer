@@ -23,6 +23,7 @@ func (r *pauseRig) sharingClick(path, roomID, handle string, header bool, origin
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
 	if header {
 		req.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(req)
 	}
 	if origin != "" {
 		req.Header.Set("Origin", origin)
@@ -190,6 +191,7 @@ func TestTheRoomPagesPauseAndResumeRefuseAPageAndEverySessionButThisMachinesInTh
 		}
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set(localGuardHeader, localGuardValue)
+		proveTestRequest(req)
 		w := httptest.NewRecorder()
 		r.d.LocalRoutes().ServeHTTP(w, req)
 		if w.Code != http.StatusMethodNotAllowed || r.d.members.SessionPaused("mine") != paused {

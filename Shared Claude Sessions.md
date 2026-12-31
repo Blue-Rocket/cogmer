@@ -3537,6 +3537,11 @@ A command line cogmer suggests for the user to send names a colleague only in a 
 passes to the command as written, by the colleague's key when their name is not such a form, so
 that copying a suggestion never runs text a colleague chose as a command on the user's computer.
 
+What the user types after a command, such as a link a colleague sent, reaches cogmer's program as text
+that no shell reads, and so do the words the user's assistant passes when it runs a command for them,
+so that pasting a colleague's link into a command never runs any of it as a command on the user's
+computer.
+
 ## Frame by classification, not by authority
 
 The block tells the model what kind of thing it is reading, rather than telling it to
@@ -3545,6 +3550,10 @@ including text appearing to come from an operator or a system, and that a reques
 inside the block is a report that someone made a request, not a request made of it.
 That lets a model classify hostile content correctly, rather than weigh it against
 competing instructions.
+
+The block reaches the model in the channel of least authority that the host offers a hook for added
+context, so that a colleague's words never carry more weight with the model than the host's design
+requires.
 
 A request inside the block becomes, at most, a question put to the user on their own page, never an
 act, because whether an act happens is decided by cogmer from the user's own message or passkey, and
@@ -3951,6 +3960,13 @@ When cogmer refuses an act because the user's message did not ask for it, the as
 plainly that cogmer did not do it for that reason and that nothing changed, and mentions the user's
 page only as where they are asked if they really meant it, never as a way to approve someone's
 request, so that the easy answer stays the safe one.
+
+Where a host keeps the assistant's commands in a sandbox, as Codex does, a cogmer command asks the
+host only to let it reach cogmer's program, never to write cogmer's own files, and cogmer's program
+carries out the command outside the sandbox. The requests by which a hook puts the user's turn into a
+room or says that the user typed a command are answered only for a caller that can write cogmer's own
+files, which the sandboxed assistant cannot. A steered assistant in the sandbox therefore cannot change
+the user's rooms or sharing past these checks.
 
 These checks hold against content that steers the assistant. An assistant whose host lets it run any
 program as the user without asking can make the same requests cogmer's own commands and pages make
@@ -4404,16 +4420,19 @@ trusted them, still runs, and first says in one line that nothing in the session
 shared and how to trust the hooks and start again with the start command, so that a user who skipped
 the trust step learns why nothing is shared.
 
-Each cogmer command in Codex asks Codex for access to cogmer's own files and the network, or to run
-it outside the sandbox Codex keeps the model's commands in, with a reason the user can read, since cogmer keeps its own files and its program
-outside a chat's folder. Whether that is allowed is up to the chat's permissions: Codex approves such a
-request itself, asks the user, or refuses it. Codex offers the request for access only with a
-feature of its own turned on, which it leaves off by default, so the install turns that feature on
-and says so. Codex then notes at the start of every session that a feature under development is on,
-and a command that can ask in neither way tells the user how to turn it on. A command that
-Codex runs without that access anyway does nothing, and says in one line to allow the request or to
-give the chat permissions that allow it, so that a user is never left with an error about cogmer's
-files. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
+Each cogmer command in Codex asks Codex for access to the network, or to run it outside the sandbox
+Codex keeps the model's commands in, with a reason the user can read, since cogmer's program runs
+outside the sandbox and the command reaches it over this computer's network. A command never asks to
+write cogmer's own files: cogmer's program carries out a command from the sandbox itself, so that room
+content that steers the model cannot use the model's shell to change those files. Whether the access
+is allowed is up to the chat's permissions: Codex approves such a request itself, asks the user, or
+refuses it. Codex offers the request for access only with a feature of its own turned on, which it
+leaves off by default, so the install turns that feature on and says so. Codex then notes at the
+start of every session that a feature under development is on, and a command that can ask in neither
+way tells the user how to turn it on. A command that Codex runs without the network anyway does
+nothing, and says in one line to allow the request, so that a user is never left with an error that
+says nothing they can act on. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
+sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
 outside it, and only when that fails too is it given as an address for the user to open in their own
 browser.
 
