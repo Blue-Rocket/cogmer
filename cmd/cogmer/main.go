@@ -2149,6 +2149,10 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 		if line == "reachable" && strings.Contains(g.Trust, noLongerPass) {
 			// Reaching their machine moves no turn while the link is broken, so the line says both.
 			line = "this machine reaches theirs, but no new turn passes until that is put right"
+		} else if line == "reachable" && byID[g.ID].Sessions == 0 {
+			// Their machine answers and reports no session of theirs in the room, as when they left it or
+			// have not brought a session in, which the room's page says beside them too.
+			line = "reachable, and no session of theirs is in the room now"
 		}
 		fmt.Fprintf(w, "    %s\n", line)
 		if strings.HasPrefix(line, "NOT REACHABLE") {

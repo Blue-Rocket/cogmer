@@ -727,6 +727,11 @@ function read(path){
       // Whether a session of theirs has taken part is what every guest's machine can tell alike, from
       // the turns it holds, so the list says that and not which machines hold the room.
       if(!g.self&&!g.founder&&g.state==='guest'&&!g.chainBroke) how.push(g.tookPart?'has taken part':'no session of theirs has taken part yet');
+      // A colleague whose reachable machines report no session of theirs in the room left it, or never
+      // brought one in, which the line beside their last turn says too, and the room's status tells a
+      // session asked who is in the room (D-133, presence is not membership).
+      const reach=(state.peers||[]).find(p=>p.peerId&&p.peerId===g.peerId);
+      if(!g.self&&g.state==='guest'&&g.tookPart&&reach&&reach.online&&!reach.sessions) how.push('no session of theirs is in the room now');
       if(g.revokedBy&&g.revokedBy.length) how.push('removed by '+g.revokedBy.map(esc).join(', '));
       if(g.unconfirmed) how.push('said their machine is hosted by '+esc(g.unconfirmed)+', which no certificate confirms');
       if(g.state==='removed') how.push('not in the room now');
