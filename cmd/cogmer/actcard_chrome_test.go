@@ -30,7 +30,7 @@ func TestChromeACardForAnActTheUserDidNotAskForDefaultsToNo(t *testing.T) {
 
 	r.post("/act/ask", actRequest{Act: actInvite, RoomID: r.room.RoomID, Peer: rachel})
 	b.waitFor("the card asking whether the user really invited Rachel",
-		`(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Did you really invite "Rachel"?') && c.innerText.includes('You never typed this'); })()`)
+		`(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Did you really invite “Rachel”?') && c.innerText.includes('You never typed this'); })()`)
 	focused, _ := eval[string](b, `document.activeElement && document.activeElement.textContent`)
 	if focused != "No" {
 		t.Errorf("the focused control is %q, want the No button", focused)
@@ -64,9 +64,9 @@ func TestChromeACardForAnActTheUserDidNotAskForDefaultsToNo(t *testing.T) {
 	}
 	writeTranscript(t, inSession(t, sid), sid, userPrompt("u1", "typed", "please add Rachel to the room"), pendingCall("invite"))
 	r.post("/act/ask", actRequest{Act: actInvite, RoomID: r.room.RoomID, Peer: rachel, Session: sid, Names: []string{"Rachel"}})
-	b.waitFor("the calm card", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Add "Rachel" to `+r.room.RoomName+`?') && !c.innerText.includes('You never typed this') && c.innerText.includes('You did not type this command. Your assistant ran it after a message of yours that names "Rachel".') && document.activeElement.textContent === 'Not now'; })()`)
+	b.waitFor("the calm card", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Add “Rachel” to `+r.room.RoomName+`?') && !c.innerText.includes('You never typed this') && c.innerText.includes('You did not type this command. Your assistant ran it after a message of yours that names “Rachel”.') && document.activeElement.textContent === 'Not now'; })()`)
 	b.click("the small Add", `//button[@class="go" and normalize-space()="Add"]`)
-	b.waitFor("the signing page showing what the passkey would approve", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Letting a colleague in to a room') && document.body.innerText.includes('Add "Rachel" to ')`)
+	b.waitFor("the signing page showing what the passkey would approve", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Letting a colleague in to a room') && document.body.innerText.includes('Add “Rachel” to ')`)
 }
 
 // catchSigning has the page b shows keep the signing page's address a click would go to, rather than go

@@ -242,7 +242,7 @@ func TestLettingAColleagueInNeedsThePasskeyEvenWhenTheUserAsked(t *testing.T) {
 	}
 	var cards struct{ Acts []actCard }
 	m.local(t, "/act/list", struct{}{}, &cards)
-	if len(cards.Acts) != 1 || cards.Acts[0].Heading != "Add \"Sam\" to "+room.RoomName+"?" || cards.Acts[0].Safe != "Not now" {
+	if len(cards.Acts) != 1 || cards.Acts[0].Heading != "Add \u201cSam\u201d to "+room.RoomName+"?" || cards.Acts[0].Safe != "Not now" {
 		t.Fatalf("the card for an invitation the user asked for reads %+v", cards.Acts)
 	}
 	var page passkeyPage
@@ -261,7 +261,7 @@ func TestLettingAColleagueInNeedsThePasskeyEvenWhenTheUserAsked(t *testing.T) {
 	m.local(t, "/act/approve", map[string]string{"id": asked.ID}, &page)
 	var done actResult
 	raw := m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &done)
-	if done.Status != "act" || !strings.Contains(done.Done, "\"Sam\" may now enter "+room.RoomName) || !admitted() {
+	if done.Status != "act" || !strings.Contains(done.Done, "\u201cSam\u201d may now enter "+room.RoomName) || !admitted() {
 		t.Log(raw)
 		t.Fatalf("the passkey's approval did not let the colleague in: %+v", done)
 	}

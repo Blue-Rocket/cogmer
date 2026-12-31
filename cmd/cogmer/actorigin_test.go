@@ -45,7 +45,7 @@ func TestACardForAnActAskedInWordsSaysTheUserDidNotTypeIt(t *testing.T) {
 	if len(cards) != 1 || !cards[0].Asked || cards[0].Unasked != "" || len(cards[0].Stakes) < 2 {
 		t.Fatalf("the card for an act asked for in words reads %+v", cards)
 	}
-	want := "You did not type this command. Your assistant ran it after a message of yours that names \"Sam\"."
+	want := "You did not type this command. Your assistant ran it after a message of yours that names \u201cSam\u201d."
 	if cards[0].Stakes[0] != want {
 		t.Fatalf("the card opens %q, want %q", cards[0].Stakes[0], want)
 	}
@@ -124,8 +124,8 @@ func TestACardForAnUnaskedActSaysWhichColleaguesTurnsNamedIt(t *testing.T) {
 		t.Fatalf("cards: %+v", cards)
 	}
 	zed, yan := cards[0], cards[1]
-	want := "A turn from \"Sam\" that reached this session names \"Zed\"."
-	if zed.Asked || zed.Heading != "Did you really invite \"Zed\"?" || len(zed.Stakes) == 0 || zed.Stakes[0] != want {
+	want := "A turn from \u201cSam\u201d that reached this session names \u201cZed\u201d."
+	if zed.Asked || zed.Heading != "Did you really invite \u201cZed\u201d?" || len(zed.Stakes) == 0 || zed.Stakes[0] != want {
 		t.Fatalf("the card for an invitation a colleague's turn named reads %+v, want first %q", zed, want)
 	}
 	for _, s := range yan.Stakes {

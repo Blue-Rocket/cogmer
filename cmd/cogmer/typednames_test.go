@@ -195,3 +195,47 @@ func TestANameTypedAsShownReachesThatColleagueBeforeAnyKeyEnding(t *testing.T) {
 		t.Errorf("the named colleague's name with the mark reached %q (%v)", got, err)
 	}
 }
+
+// userWhoseKeyEndsIn is a passkey user whose key ends in end, made by writing end over the end of a
+// new user's key until the result is still a point on the curve.
+func userWhoseKeyEndsIn(t *testing.T, end string) string {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		key, domain, _ := strings.Cut(strings.TrimPrefix(testUserID(t), p256Prefix), "@")
+		u := p256Prefix + key[:len(key)-len(end)] + end + "@" + domain
+		if CheckUserID(u) == nil {
+			return u
+		}
+	}
+	t.Fatalf("no key ending in %q was made", end)
+	return ""
+}
+
+// A name typed exactly as the view shows one colleague, with a hyphen in it, reaches that colleague,
+// even where the hyphen could stand for the mark between another colleague's name and the end of
+// their key (D-174, a typed name that could mean more than one colleague is refused unless a page
+// shows one by it).
+func TestAHyphenatedNameTypedAsShownReachesThatColleagueBeforeAnyKeyEnding(t *testing.T) {
+	for _, claimed := range []bool{false, true} {
+		m := testMembership(t)
+		jean := userWhoseKeyEndsIn(t, "Paul")
+		if err := m.Allow(jean, "Jean"); err != nil {
+			t.Fatal(err)
+		}
+		jeanPaul := testUserID(t)
+		if claimed {
+			recordClaiming(t, m, jeanPaul, "Jean-Paul", 1)
+		} else if err := m.Allow(jeanPaul, "Jean-Paul"); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Called(jeanPaul); got != "Jean-Paul" {
+			t.Fatalf("the colleague is shown as %q, want Jean-Paul", got)
+		}
+		if got, err := resolvePeer(m, "Jean-Paul"); err != nil || got != jeanPaul {
+			t.Errorf("Jean-Paul, typed as shown (claimed %v), reached %q (%v)", claimed, got, err)
+		}
+		if got, err := resolvePeer(m, "Jean"+standInMark+"Paul"); err != nil || got != jean {
+			t.Errorf("Jean with the mark and the end of the key (claimed %v) reached %q (%v)", claimed, got, err)
+		}
+	}
+}

@@ -1067,6 +1067,18 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	return pid, err
 }
 
+// resolveForCommand is resolvePeer for a command run in a session, which, when the session is in a room,
+// also reaches a guest of that room by every name the room shows them by (resolveInRoom), so that a name a
+// page or the colleague list shows reaches its colleague from every command.
+func resolveForCommand(m *Membership, self, session, arg string) (string, error) {
+	if session != "" {
+		if r, ok := m.RoomForSession(session); ok {
+			return resolveInRoom(m, r.RoomID, self, arg)
+		}
+	}
+	return resolvePeer(m, arg)
+}
+
 // resolvePeerAs is resolvePeer for arg as typed.
 func resolvePeerAs(m *Membership, arg string) (string, error) {
 	if err := CheckUserID(arg); err == nil {
@@ -1239,10 +1251,18 @@ func unknownGuestsText(m *Membership, self string) string {
 		if len(unknown) == 0 {
 			continue
 		}
-		names := m.shownAs(g)
+		// Each is named as the room's page names them, by the name a colleague who vouched for them gave
+		// them where there is one (D-471), with the name they give themselves beside it when it differs.
+		name := m.roomNamer(m.RoomTrust(r.RoomID, self), g)
+		claims := reportedNames(unknown)
 		fmt.Fprintf(&b, "\nIn %s, a colleague let in these guests, whom this machine does not know:\n", r.RoomName)
 		for _, p := range unknown {
-			fmt.Fprintf(&b, "  %s  %s\n", peerNameText(p, names[p]), p)
+			shown := name(p)
+			line := peerNameText(p, shown)
+			if c := claims[p]; c != "" && !sameName(c, shown) && !strings.HasPrefix(shown, c+standInMark) {
+				line += " (calls themselves " + quotedName(c) + ")"
+			}
+			fmt.Fprintf(&b, "  %s  %s\n", line, p)
 		}
 	}
 	if b.Len() == 0 {
@@ -1309,7 +1329,7 @@ func runRename(args []string) {
 		log.Fatal(commandText("usage: /cogmer:peer-rename <peer> <new name>"))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		pid, err := resolvePeer(m, args[0])
+		pid, err := resolveForCommand(m, id.Peer(), sessionID(), args[0])
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -1330,7 +1350,7 @@ func runRename(args []string) {
 // to the user's other machines as a label does (D-228). It returns what to tell the
 // user.
 func renamePeer(m *Membership, id *Identity, who, name string) (string, error) {
-	pid, err := resolvePeer(m, who)
+	pid, err := resolveForCommand(m, id.Peer(), sessionID(), who)
 	if err != nil {
 		return "", err
 	}
@@ -1375,17 +1395,19 @@ func runForget(args []string) {
 		log.Fatal(commandText("usage: /cogmer:peer-forget <peer>"))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		pid, err := resolvePeer(m, args[0])
+		// A name with a space reaches the command as more than one argument.
+		who := joinedArgs(args)
+		pid, err := resolveForCommand(m, id.Peer(), sessionID(), who)
 		if err != nil {
 			log.Fatal(err)
 		}
 		if !m.Knows(pid) {
-			log.Fatalf(commandText("no peer you call %q; run /cogmer:peer-list"), args[0])
+			log.Fatalf(commandText("this machine does not know %s, so there is nobody to forget; /cogmer:room-remove takes a guest out of a room"), quotedName(who))
 		}
 		// Forgetting a colleague completes only on the user's passkey, on their page, where the daemon
 		// forgets them on every machine of the user (D-478; D-228; D-073, forgetting a peer changes no
 		// room's guest list).
-		if !gatePasskey(m, id, actRequest{Act: actForget, Peer: pid}, args[0]) {
+		if !gatePasskey(m, id, actRequest{Act: actForget, Peer: pid}, who) {
 			os.Exit(1)
 		}
 	})
@@ -2222,7 +2244,7 @@ func runInvite(args []string) {
 	}
 	withMembership(func(m *Membership, self *Identity) {
 		r := roomToChange(m)
-		pid, err := resolvePeer(m, strings.Join(args, " "))
+		pid, err := resolveInRoom(m, r.RoomID, self.Peer(), strings.Join(args, " "))
 		var none *noPeerCalledError
 		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
 			// A colleague the user does not know yet is invited by a link the user sends over a
@@ -2283,18 +2305,32 @@ func runRevoke(args []string) {
 		log.Fatal(commandText("usage: /cogmer:room-remove <name>   (from inside the session that is in the room)"))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		r := roomToChange(m)
-		// A name with a space, such as a name followed by the end of a key typed with a space between,
-		// may reach the command as more than one argument.
-		pid, err := resolveInRoom(m, r.RoomID, id.Peer(), strings.Join(args, " "))
-		if err != nil {
+		switch err := revokeNamed(m, id, roomToChange(m), args); {
+		case errors.Is(err, errNotPut):
+			os.Exit(1)
+		case err != nil:
 			log.Fatal(err)
 		}
-		// Removing a colleague from a room completes only on the user's passkey, on their page (D-478).
-		if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, joinedArgs(args)) {
-			os.Exit(1)
-		}
 	})
+}
+
+// errNotPut is a command's act that was not put to the user, having said why.
+var errNotPut = errors.New("the act was not put to the user")
+
+// revokeNamed is the remove command in the room r, for the colleague args name, which is put to the
+// user's passkey on their page.
+func revokeNamed(m *Membership, id *Identity, r Room, args []string) error {
+	// A name with a space, such as a name followed by the end of a key typed with a space between,
+	// may reach the command as more than one argument.
+	pid, err := resolveInRoom(m, r.RoomID, id.Peer(), strings.Join(args, " "))
+	if err != nil {
+		return err
+	}
+	// Removing a colleague from a room completes only on the user's passkey, on their page (D-478).
+	if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, joinedArgs(args)) {
+		return errNotPut
+	}
+	return nil
 }
 
 // runCancelInvite cancels the invitation by link the user made to the session's room for a colleague

@@ -5,7 +5,6 @@ import (
 	"log"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -281,25 +280,69 @@ func (m *Membership) vouchNames(t *roomTrust) (name map[string]string, text map[
 		users = append(users, k.User, k.Through)
 	}
 	shown := m.shownAs(users)
-	// A name given through a vouch that is a name the user gave somebody, or "you", is shown with
-	// the end of the key, so that a guest in the chain cannot show somebody as a colleague the user
-	// knows (D-471, a guest accepted through a chain is shown by the name the guest who verified
-	// them gave them).
-	taken := map[string]bool{"you": true}
-	for _, l := range m.Labels() {
-		taken[strings.ToLower(l)] = true
+	// A name given through a vouch that looks like any other name somebody could be shown or recognized
+	// by, the user's own name, "you", a name the user gave, a name derived from a key, a colleague's claim
+	// and another name given through a vouch included, compared as nameKey writes names, is shown with the
+	// end of the key, so that a guest in the chain cannot show somebody as a colleague the user knows, and
+	// a sentence naming them is never read as one about the user (D-471, a guest accepted through a chain
+	// is shown by the name the guest who verified them gave them; D-316, a colleague the user has not named
+	// is shown by their claim).
+	table := m.names()
+	taken := map[string]int{nameKey("you"): 1}
+	for k, n := range table.taken {
+		taken[k] += n
+	}
+	// own is each name in taken that is u's own, so that a name is compared with everybody else's.
+	own := func(u string) map[string]int {
+		out := map[string]int{nameKey(PeerName(u)): 1}
+		if !m.Knows(u) {
+			out[nameKey(shown[u])]++
+		} else if c := table.called[u]; c != "" {
+			out[nameKey(c)]++
+		}
+		return out
+	}
+	counted := map[string]bool{}
+	for _, u := range users {
+		if u == t.self || m.Knows(u) || counted[u] {
+			continue
+		}
+		counted[u] = true
+		for k, n := range own(u) {
+			taken[k] += n
+		}
+	}
+	given := map[string]string{}
+	for u, v := range t.via {
+		if n := shownName(v.Name); n != "" {
+			given[u] = n
+		}
+	}
+	for _, k := range t.kept {
+		if _, ok := given[k.User]; !ok && k.Name != "" && !t.accepts(k.User) {
+			given[k.User] = k.Name
+		}
+	}
+	for _, n := range given {
+		taken[nameKey(n)]++
+	}
+	// toldApart is n, given to u through a vouch, with the end of u's key where anybody else could be
+	// shown or recognized by a name that looks like it.
+	toldApart := func(u, n string) string {
+		theirs := own(u)[nameKey(n)] + 1
+		if taken[nameKey(n)] > theirs {
+			return standIn(n, u, standInChars)
+		}
+		return n
 	}
 	name, text = map[string]string{}, map[string]string{}
 	nameOf := func(u string) string {
 		if u == t.self {
 			return "you"
 		}
-		if v, ok := t.via[u]; ok {
-			if n := shownName(v.Name); n != "" {
-				if taken[strings.ToLower(n)] {
-					return standIn(n, u, standInChars)
-				}
-				return n
+		if _, ok := t.via[u]; ok {
+			if n := given[u]; n != "" {
+				return toldApart(u, n)
 			}
 		}
 		return shown[u]
@@ -316,10 +359,7 @@ func (m *Membership) vouchNames(t *roomTrust) (name map[string]string, text map[
 		}
 		text[k.User] = brokenChainText(nameOf(k.Through))
 		if k.Name != "" {
-			name[k.User] = k.Name
-			if taken[strings.ToLower(k.Name)] {
-				name[k.User] = standIn(k.Name, k.User, standInChars)
-			}
+			name[k.User] = toldApart(k.User, k.Name)
 		}
 	}
 	return name, text

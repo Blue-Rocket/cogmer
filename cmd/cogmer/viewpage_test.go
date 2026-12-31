@@ -34,7 +34,7 @@ func TestTheRoomsPaneDoesNotSayThereAreNoRoomsBeforeItHasAList(t *testing.T) {
 	if loading < 0 || none < 0 || loading > none {
 		t.Fatalf("the pane's loading state (%d) does not come before its no-rooms message (%d)", loading, none)
 	}
-	if !strings.Contains(page, "rooms=JSON.parse(m.data)||[]; loaded=true; render();") {
+	if !strings.Contains(page, "rooms=list||[]; loaded=true; render();") {
 		t.Error("the first list does not end the loading state")
 	}
 	if !strings.Contains(page, "setInterval(render,60000);\n  render();\n  connect();") {

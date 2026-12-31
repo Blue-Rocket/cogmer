@@ -99,7 +99,7 @@ func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 
 	for _, path := range []string{
 		"/", "/room/" + room.RoomName, "/events?room=" + room.RoomID, "/export?room=" + room.RoomID,
-		"/stream", "/rooms", "/rooms/stream", "/peers", "/self", "/image/x", "/identity",
+		"/stream", "/rooms", "/rooms/stream", "/streams", "/peers", "/self", "/image/x", "/identity",
 		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/offer/send",
 		"/room/guests", "/identity/state",
 		"/machines/cloud/add", "/machines/remove", "/identity/passkey/joined",
