@@ -830,11 +830,14 @@ the rule index above and the checks agree. Every rule in the index has a paragra
 starting with its ID. Every rule marked checked is cited by some check's message,
 and every ID a check cites is in the index and marked checked.
 
-The `decision-consistency` skill runs once for a branch that changes a decision, when the
-branch is ready to push, and not after each edit. It reads each changed decision beside the
+The `decision-consistency` skill runs once for each candidate, when its branches are merged
+into `staging`, over every decision that differs from the remote's `staging`, and not after
+each edit or for each branch. The merge into `staging` is where one branch's decisions are
+first read beside another's. It reads each changed decision beside the
 decisions it cites, those that cite it, and the index lines of its areas, opening only the
 entries whose titles bear on it. It records the text it read under that text's hash, and the
-push hook asks for it only for a decision whose present text no run has read. It also reads
+push hook asks for it only before a push to `staging` or `main`, and only for a decision
+whose present text no run has read. It also reads
 the judgment rules for decisions that no test can: whether a changed old-form entry was
 judged under W-46, and which old-form entries in the changed decisions' areas nothing
 outside the log cites, as candidates for that judgment. It reports and changes nothing.

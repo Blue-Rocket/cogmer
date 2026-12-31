@@ -1,6 +1,6 @@
 ---
 name: decision-consistency
-description: Check the decisions a push adds or changes against the other active decisions they touch, for contradictions, revived rejected alternatives and earlier entries left unrewritten. Use before a push that changes docs/decisions/, when the push hook asks for it, or when asked to check a decision's consistency. Runs in a subagent and reports; it edits no decision.
+description: Check the decisions a push to staging or main adds or changes against the other active decisions they touch, for contradictions, revived rejected alternatives and earlier entries left unrewritten. Use once for each candidate, at its merge into staging, when the push hook asks for it, or when asked to check a decision's consistency. Runs in a subagent and reports; it edits no decision.
 context: fork
 agent: general-purpose
 model: sonnet
@@ -14,19 +14,24 @@ well formed and that what it cites exists. This check reads the decisions a push
 changes beside the active decisions they touch, and reports where they disagree. It
 reports and never edits a decision. The person decides what to change.
 
-Run it once for a branch, when the branch is ready to push, and not after each edit to a
-decision: the push hook asks for it only then, and a run records the text it read, so a
+Run it once for each candidate, when its branches are merged into `staging`, over every
+decision the candidate changes, and not for each branch or after each edit to a decision.
+The merge into `staging` is where one branch's decisions are first read beside another's. The push hook asks
+for it only before a push to `staging` or `main`, and a run records the text it read, so a
 decision checked and edited again is checked again at the push.
 
 ## 1. Find the changed decisions
 
 Run every command in the checkout being pushed, which the push hook names, since each
 worktree has its own HEAD. If the arguments name decision files or numbers, check
-those. Otherwise take the decisions changed by the commits that no remote-tracking ref
-holds, which are the commits a push sends, and any decision changed in the working tree:
+those. Otherwise take the decisions that differ between HEAD and the remote's head of the
+branch the push updates, `origin/staging` for a candidate or `origin/main` for a release,
+counted from their merge base as the hook counts them, and any decision changed in the
+working tree:
 
 ```
-{ git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/
+b=origin/staging   # origin/main for a push to main
+{ git diff --name-only --diff-filter=AMR "$b...HEAD" -- docs/decisions/
   git diff --name-only --diff-filter=AMR HEAD -- docs/decisions/; } |
   sort -u | grep -E '^docs/decisions/D-[0-9]{3}-[^/]*\.md$'
 ```
@@ -157,7 +162,7 @@ d="$(git rev-parse --git-common-dir)/decision-consistency" && mkdir -p "$d" &&
   printf '%s\n' "<file>" > "$d/$(git hash-object <file>)"
 ```
 
-The hook compares the record with the decision's text at HEAD, so a decision checked while
+The hook compares the record with the decision's text in the commit pushed, so a decision checked while
 uncommitted passes once it is committed as it was read.
 
 Then report, grouped by changed decision: each finding's kind from section 3, the two

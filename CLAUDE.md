@@ -38,20 +38,25 @@ and how to run it.
 - **Never commit or push past a failing test.** A pipeline such as
   `go test ./... | tail && git commit` reports the status of its last command, so a
   failing test does not stop the commit, and the test result has to gate the command
-  itself. Stage the change and gate the commit on `scripts/test-and-record.sh`, which
-  runs the suite with `-short` and records the staged tree as passed it. With `--full`
-  it runs the whole suite, which `.githooks/pre-push` requires: the hook refuses a push
-  whose tree the whole suite has not passed on this clone, and runs the whole suite on
-  that commit when no record says it passed, which covers a merge, a rebase and a commit
-  that passed only the short suite. Git runs it
+  itself. The short suite gates each commit: stage the change and gate the commit on
+  `scripts/test-and-record.sh`, which runs the suite with `-short` and records the staged
+  tree as passed it. The whole suite gates each push to `staging` or `main`, and nothing
+  gates a push to any other branch. `scripts/test-and-record.sh --full` runs the whole
+  suite and records the tree, and `.githooks/pre-push` refuses a push to `staging` or
+  `main` whose tree the whole suite has not passed on this clone, and runs the whole suite
+  on that commit when no record says it passed, which covers a merge, a rebase and a
+  commit that passed only the short suite. Git runs the hook
   because the project's Claude Code settings set `core.hooksPath` to `.githooks` at
   each session start, so a clone used without Claude Code needs
   `git config core.hooksPath .githooks` once.
-- **Check changed decisions against the rest once, when the branch is ready to push.**
-  No test reads two decisions against each other. A push that changes `docs/decisions/`
-  is stopped by a hook in the project's Claude Code settings until the
-  `decision-consistency` skill has read the present text of each changed decision, in a
-  subagent, and recorded it. Run it once for the branch, not after each edit: a decision
+- **Check a candidate's changed decisions against the rest once, at its merge into
+  `staging`.** No test reads two decisions against each other. A push to `staging` or
+  `main` that changes a decision is stopped by a hook in the project's Claude Code
+  settings until the `decision-consistency` skill has read the present text of each
+  decision that differs from the remote's head of that branch, in a subagent, and
+  recorded it. A push to any other branch is not checked. Run the skill once for the
+  candidate, at the merge into `staging`, over every decision the candidate changes. The
+  merge is where one branch's decisions are first read beside another's. A decision
   edited after its check is checked again at the push, and one left unchanged never is. A
   short summary of
   its findings, with open questions highlighted, goes to the person. Fix the clear
