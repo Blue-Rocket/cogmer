@@ -179,7 +179,7 @@ done
 if [ -n "$missing" ]; then
   reason="This push from $(pwd) updates ${missing% }, and the clone has no remote-tracking ref for it even after fetching that branch, so the decisions it sends cannot be told. Fetch the branch from the remote so that the ref exists, then push again."
 elif [ -n "$list" ]; then
-  reason="This push from $(pwd) sends to staging or main decisions whose present text has not been checked against the other active decisions: ${list% }. Run the decision-consistency skill once in $(pwd) for this push, which runs in a subagent and records the text it checked. Fix its clear findings, give the person a short summary with open questions highlighted, and push again only if the person says to."
+  reason="This push from $(pwd) sends to staging or main decisions whose present text has not been checked against the other active decisions: ${list% }. Run the decision-consistency skill once in $(pwd) for this push, which runs in a subagent and records the text it checked. Fix its clear findings, push again once a check of the final text leaves nothing open, and give the person a short summary of its findings."
 else
   exit 0
 fi

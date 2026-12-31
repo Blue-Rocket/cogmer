@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -303,7 +304,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// told where they end for each signer, so that it records them as deleted. The window is
 	// cut only when the page holds a turn, so that a poll with nothing to send costs nothing.
 	var outside map[string]int64
-	if req.Window > 0 && form == pageWhole && slices.ContainsFunc(evs, func(e Event) bool { return isTurnType(e.EventType) }) {
+	if req.Window > 0 && form == pageWhole && slices.ContainsFunc(evs, func(e Event) bool { return isRetainedType(e.EventType) }) {
 		cuts, err := store.windowCuts(room.RoomID, req.Window)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -943,7 +944,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer readList()
 	for i := range events {
 		ev := events[i]
-		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
+		if isRetainedType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
 			continue
 		}
 		structureChange := isStructureEventType(ev.EventType)
@@ -973,6 +974,18 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes the room's events whole", ev.ID(), addr)
 			rejected++
 			continue
+		}
+		// An event of a type this build does not know is kept as its outline instead, since a later
+		// release may count its type as structure and send it whole, and refused it would be asked
+		// for again at every poll (D-513, an event of a type a machine does not know is kept and
+		// passed on, and never shown or given to an assistant).
+		if structure && !ev.Outline && !isKnownEventType(ev.EventType) {
+			dg, err := ev.digest()
+			if err != nil {
+				rejected++
+				continue
+			}
+			ev.Content, ev.Metadata, ev.Digest, ev.Outline = "", nil, hex.EncodeToString(dg[:]), true
 		}
 		if structure && !ev.Outline && !isStructureEventType(ev.EventType) {
 			log.Printf("sync: REJECTED event %.12s from %s — it is a turn whole, and this machine holds only the room's structure", ev.ID(), addr)

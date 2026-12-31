@@ -73,7 +73,8 @@ func (d *Daemon) sharingNotice(session string, paused bool, prefix string) strin
 }
 
 // admissionNotice is what a session's prompt is told of the colleagues its user let in to its room
-// since the session joined it, and the invitations it tells of, which are recorded as offered with
+// since the session joined it, of the colleagues anyone removed and of colleagues' sessions that left
+// it, and the events it tells of, which are recorded as offered with
 // the turns so that each is told until the session's transcript shows it was. A colleague is told of
 // once as let in, and once more when the first of their turns is among those offered, unless both
 // are told at the same prompt. The colleague is named by the name the user gave them, or by the name
@@ -142,16 +143,25 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			out += fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)
 		}
 	}
-	// A colleague the user removed is told of once, so that the assistant never says they are still in
-	// the room, nor that it cannot tell whether the removal happened. A colleague let in again since is
-	// in the room, and the removal is not told.
-	revokes, err := store.GuestEventsBy(room.RoomID, self, GuestRevoke)
+	// A colleague removed from the room is told of once, with who removed them, whether the user or a
+	// colleague, so that the assistant never says they are still in the room, nor guesses who removed
+	// them (D-520, a session is told at its next prompt who changed who is in its room). A colleague let
+	// in again since is in the room, and the removal is not told. The user's own removal is told by the
+	// notice that says the user was removed.
+	revokes, err := store.GuestEventsOfKind(room.RoomID, GuestRevoke)
 	if err != nil {
 		revokes = nil
 	}
+	// A removal that broke a chain the user reached colleagues through is told by the notice of that
+	// break, which names the removal with what it cut off (D-483, a guest whose chain a revocation broke
+	// is told why by the machines that refuse them), so it is not told twice.
+	brokeThrough := map[string]bool{}
+	for _, b := range d.brokenView(room.RoomID, d.trustIn(room.RoomID)) {
+		brokeThrough[b.through] = true
+	}
 	for _, e := range revokes {
 		g, ok := guestEventFrom(e)
-		if !ok || g.Subject == self || (list != nil && list.Admitted[g.Subject]) {
+		if !ok || g.Subject == self || (list != nil && list.Admitted[g.Subject]) || brokeThrough[g.Subject] {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
@@ -162,8 +172,36 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			continue
 		}
 		name := d.members.noticeText(g.Subject)
-		out += fmt.Sprintf("Your user removed %s from this session's room at %s, so %s is no longer in the room: their new turns no longer reach it, "+
-			"and its new turns no longer reach them. What they already read stays with them.\n", name, at.Local().Format("15:04"), name)
+		by := "Your user"
+		if e.PeerID != self {
+			by = d.members.noticeText(e.PeerID)
+		}
+		out += fmt.Sprintf("%s removed %s from this session's room at %s, so %s is no longer in the room: their new turns no longer reach it, "+
+			"and its new turns no longer reach them. What they already read stays with them.\n", by, name, at.Local().Format("15:04"), name)
+		tell = append(tell, e)
+	}
+	// A colleague's session leaving the room is told of once, so that the assistant tells a colleague
+	// who left from one whose session is quiet (D-521, a session leaving its room is recorded in the
+	// room for every colleague; D-520).
+	lefts, err := store.SessionLeftEvents(room.RoomID)
+	if err != nil {
+		lefts = nil
+	}
+	for _, e := range lefts {
+		if e.PeerID == self || (list != nil && !list.Admitted[e.PeerID]) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+		if err != nil || at.Before(joined) {
+			continue
+		}
+		if told, err := store.DeliveredTo(session, e.ID()); err != nil || told {
+			continue
+		}
+		name := d.members.noticeText(e.PeerID)
+		out += fmt.Sprintf("A session of %s's left this session's room at %s, by the leave command. %s is still let in to the room: "+
+			"the turns of any other session of theirs in it still reach this session, and a session of theirs may join it again.\n",
+			name, at.Local().Format("15:04"), name)
 		tell = append(tell, e)
 	}
 	if out == "" {

@@ -42,7 +42,10 @@ func formatRoomLog(room Room, evs []Event, judge func(Event) standing, fence str
 	for _, e := range evs {
 		// A row that holds only a turn's outline has no text to print (D-441, an event is signed
 		// over a digest of its text and metadata, so that its outline verifies without them).
-		if isStructureEventType(e.EventType) || e.EventType == EventUserImage || e.Outline {
+		// Nor does anything that is not a turn: a change to the guest list, a session leaving the room
+		// (D-521) and an event of a type this build does not know (D-513, an event of a type a machine
+		// does not know is never shown or given to an assistant).
+		if !isTurnType(e.EventType) || e.EventType == EventUserImage || e.Outline {
 			continue
 		}
 		st := judge(e)

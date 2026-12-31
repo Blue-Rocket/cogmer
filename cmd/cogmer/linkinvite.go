@@ -433,6 +433,10 @@ type linkAwaiting struct {
 	// when the user accepted, if one did, so that only a vouch made since says the reply was
 	// confirmed.
 	PriorVouch string `json:"priorVouch,omitempty"`
+	// Runs is what the invitation carried of where the inviting user's machine runs, so that the user's
+	// pages say it again once the inviting user lets them in (D-506, a colleague is shown where a
+	// newcomer's machine runs before admitting them).
+	Runs *linkRuns `json:"runs,omitempty"`
 }
 
 // linkState is the invitations a machine made, those its user confirmed and awaits replies to, and
@@ -1259,7 +1263,7 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time, conf *LinkConfir
 	d.links.mu.Lock()
 	all := d.linkAwaitingLocked(now)
 	all[p.Invitation] = linkAwaiting{ID: p.Invitation, Room: p.Room, RoomName: p.RoomName, Inviter: inviter, Reply: reply, Made: now.UTC(),
-		PriorVouch: d.vouchBy(p.Room, inviter, "")}
+		PriorVouch: d.vouchBy(p.Room, inviter, ""), Runs: p.Runs}
 	err = d.writeLinkFile(linkAwaitingFile, all)
 	d.links.mu.Unlock()
 	if err != nil {

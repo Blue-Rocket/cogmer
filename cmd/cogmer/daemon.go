@@ -326,6 +326,8 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// sends the session's turns again (D-462).
 	mux.HandleFunc("/room/session/pause", guardLocal(d.handleSharing(true)))
 	mux.HandleFunc("/room/session/resume", guardLocal(d.handleLocalResume))
+	// Guarded: it writes into the room that a session of this machine left it (D-521).
+	mux.HandleFunc("/room/session/left", guardLocal(d.handleSessionLeft))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
 	// A command Codex ran in its sandbox, which the daemon runs as a process of its own (D-510).
 	mux.HandleFunc("/codex/command", guardLocal(d.handleCodexRun))
@@ -1293,11 +1295,13 @@ func onlyAccepted(evs []Event, t *roomTrust) []Event {
 // onlyCounting drops events whose author does not count on a room's guest list at
 // their machine's sequence, and the room's structure, changes to the list and cutoffs,
 // which are never a turn given to an assistant (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-// A nil list is a room whose list is room_guests, and drops only the changes.
+// A nil list is a room whose list is room_guests, and drops only the changes. An event of a type
+// this build does not know is dropped too (D-513, an event of a type a machine does not know is
+// never shown or given to an assistant).
 func onlyCounting(evs []Event, g *GuestList) []Event {
 	out := evs[:0:0]
 	for _, e := range evs {
-		if isStructureEventType(e.EventType) {
+		if isStructureEventType(e.EventType) || !isKnownEventType(e.EventType) {
 			continue
 		}
 		if g != nil && !g.Counts(e.PeerID, e.signerKey(), e.PeerSequence) {

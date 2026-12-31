@@ -1486,7 +1486,9 @@ func roomListText(m *Membership, id *Identity, cur string, confirmed []linkWaiti
 	type row struct{ name, says, note string }
 	var rest []row
 	for _, o := range m.Offers() {
-		rest = append(rest, row{o.RoomName, firstNonEmpty(m.shownText(o.Host), "Your colleague") + " let you in. To bring Claude in, send /cogmer:room-join " + o.RoomName + " in a session.",
+		// Where the colleague's machine runs is said before any session of the user's takes part (D-506).
+		rest = append(rest, row{o.RoomName, firstNonEmpty(m.shownText(o.Host), "Your colleague") + " let you in. Where their machine runs: " +
+			offerHostLine(m, o, time.Now()) + ". To bring Claude in, send /cogmer:room-join " + o.RoomName + " in a session.",
 			m.offerEnclaveNote(id.User, o.Enclave)})
 	}
 	for _, w := range confirmed {
@@ -1852,8 +1854,15 @@ func joinNamed(name string, showOnlyFlag bool, original []string, gate bool) {
 		if r.ShowOnly {
 			fmt.Print(showOnlyNote(r))
 		}
+		// The colleague who let the user in is named with where their machine runs, the line a user is
+		// shown before taking part in a room a colleague let them in to (D-506, a colleague is shown where
+		// a newcomer's machine runs before admitting them). A room joined from the user's list names
+		// that colleague by the room's own record of who let the user in.
+		if host == "" {
+			host = roomInviterOf(m, id, r)
+		}
 		if host != "" {
-			fmt.Printf("you share %s with %s, who invited you.\n", r.RoomName, m.calledText(host))
+			fmt.Printf("you share %s with %s, who invited you. Where their machine runs: %s.\n", r.RoomName, m.calledText(host), offerHostLine(m, Offer{RoomID: r.RoomID, Host: host}, time.Now()))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet.\n")
 				fmt.Print(unverifiedAdvice(m, host))
@@ -1904,7 +1913,14 @@ func runLeave() {
 			fmt.Printf("%v\n", err)
 			return
 		}
+		// The room records that this session left, so that colleagues' pages and sessions tell it from a
+		// quiet session (D-521, a session leaving its room is recorded in the room for every colleague).
+		// A daemon that does not answer leaves the room unwritten, and the leave stands.
+		told := postLocal("/room/session/left", sessionLeftRequest{Session: sid}, &map[string]bool{}) == nil
 		fmt.Printf("this session has left %s. It stops sending its turns and stops receiving colleagues'.\n", room.RoomName)
+		if told {
+			fmt.Println("Your colleagues' pages show that a session of yours left the room, and their sessions are told.")
+		}
 		fmt.Printf(commandText("To keep its turns to itself and still receive colleagues', rejoin with /cogmer:room-join %s\n"), room.RoomName)
 		fmt.Print(commandText("and run /cogmer:room-pause; /cogmer:room-resume shares its turns again.\n\n"))
 		fmt.Println("Nothing is hidden or undone: the room's history is unchanged, still readable")
@@ -1941,6 +1957,7 @@ func runGuests() {
 			rows = append([]guestRow{{Name: "you", ID: id.Peer(), Self: true}}, rows...)
 		}
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
+		renderRemovedColleagues(os.Stdout, roomRemovals(m, id, r, g))
 		renderRemoval(os.Stdout, removal, removed, refusing)
 		// The invitations by link to the room that wait for a reply are listed with who is in it, so
 		// that a session asked which invitations are open answers from them.
@@ -2003,6 +2020,136 @@ func roomFounders(m *Membership, id *Identity, r Room) map[string]bool {
 		}
 	}
 	return out
+}
+
+// offerHostLine is inviterHostLine for a command, which reads the invitations accepted on this machine
+// from the state directory.
+func offerHostLine(m *Membership, o Offer, now time.Time) string {
+	for _, a := range linkAwaitingIn(homeDir(), now) {
+		if a.Room == o.RoomID && a.Inviter == o.Host && a.Runs != nil {
+			line, _, _ := m.hostLine(o.Host, a.Runs, now)
+			return line
+		}
+	}
+	return m.colleagueHostLine(o.Host, now)
+}
+
+// roomInviterOf is the colleague whose latest invitation of the user the room's events hold, or "" when
+// they hold none from a colleague.
+func roomInviterOf(m *Membership, id *Identity, r Room) string {
+	if !m.EventListed(r.RoomID) {
+		return ""
+	}
+	d := &Daemon{id: id, members: m}
+	defer d.closeStores()
+	store, err := d.storeFor(r.RoomID)
+	if err != nil {
+		return ""
+	}
+	evs, err := store.GuestEventsOfKind(r.RoomID, GuestInvite)
+	if err != nil {
+		return ""
+	}
+	self, by := id.Peer(), ""
+	for _, e := range evs {
+		if g, ok := guestEventFrom(e); ok && g.Subject == self && e.PeerID != self {
+			by = e.PeerID
+		}
+	}
+	return by
+}
+
+// removedColleague is a colleague removed from a room and not let in again, with each guest who removed
+// them, as the room status names them, and when the latest removal says it was made.
+type removedColleague struct {
+	Name string
+	By   []string
+	At   string
+}
+
+// roomRemovals is each colleague the room's events say was removed, other than the user, whom the room's
+// list does not admit now, with who removed them, so that a session asked who removed whom reads it
+// rather than guessing (D-520, a session is told at its next prompt who changed who is in its room).
+// Each name a person chose is a quotation, since the room status is read by a model (D-475, a name in
+// cogmer's own words to a model is written as a quotation).
+func roomRemovals(m *Membership, id *Identity, r Room, admitted []string) []removedColleague {
+	if !m.EventListed(r.RoomID) {
+		return nil
+	}
+	d := &Daemon{id: id, members: m}
+	defer d.closeStores()
+	store, err := d.storeFor(r.RoomID)
+	if err != nil {
+		return nil
+	}
+	return removalsIn(store, m, id.Peer(), r.RoomID, admitted)
+}
+
+// removalsIn is roomRemovals from the room's store, for the user self.
+func removalsIn(store *Store, m *Membership, self, roomID string, admitted []string) []removedColleague {
+	evs, err := store.GuestEventsOfKind(roomID, GuestRevoke)
+	if err != nil {
+		return nil
+	}
+	in := map[string]bool{}
+	for _, u := range admitted {
+		in[u] = true
+	}
+	var users []string
+	for _, e := range evs {
+		if g, ok := guestEventFrom(e); ok {
+			users = append(users, g.Subject, e.PeerID)
+		}
+	}
+	shown := m.shownAs(users)
+	name := func(u string) string {
+		if u == self {
+			return "you"
+		}
+		return peerNameText(u, shown[u])
+	}
+	byUser := map[string]*removedColleague{}
+	var order []string
+	now := time.Now()
+	for _, e := range evs {
+		g, ok := guestEventFrom(e)
+		if !ok || g.Subject == self || in[g.Subject] {
+			continue
+		}
+		c, ok := byUser[g.Subject]
+		if !ok {
+			c = &removedColleague{Name: name(g.Subject)}
+			byUser[g.Subject] = c
+			order = append(order, g.Subject)
+		}
+		if by := name(e.PeerID); !slices.Contains(c.By, by) {
+			c.By = append(c.By, by)
+		}
+		if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
+			c.At = turnTime(t, now)
+		}
+	}
+	out := make([]removedColleague, 0, len(order))
+	for _, u := range order {
+		out = append(out, *byUser[u])
+	}
+	return out
+}
+
+// renderRemovedColleagues lists the colleagues removed from the room, by whom and when.
+func renderRemovedColleagues(w io.Writer, rs []removedColleague) {
+	if len(rs) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Removed from the room, and not let in again:")
+	for _, c := range rs {
+		at := ""
+		if c.At != "" {
+			at = " at " + c.At
+		}
+		fmt.Fprintf(w, "  %s, removed by %s%s\n", c.Name, strings.Join(c.By, " and "), at)
+	}
 }
 
 // localRemoval reads this machine's record of its user's removal from a room, which is
@@ -2155,10 +2302,10 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 		if line == "reachable" && strings.Contains(g.Trust, noLongerPass) {
 			// Reaching their machine moves no turn while the link is broken, so the line says both.
 			line = "this machine reaches theirs, but no new turn passes until that is put right"
-		} else if line == "reachable" && byID[g.ID].Sessions == 0 {
-			// Their machine answers and reports no session of theirs in the room, as when they left it or
-			// have not brought a session in, which the room's page says beside them too.
-			line = "reachable, and no session of theirs is in the room now"
+		} else if line == "reachable" && byID[g.ID].Presence != "" {
+			// What their machines report of their sessions in the room, in the words the room's page
+			// shows beside them, worked out once by the daemon for both (presenceOf).
+			line = "reachable, and " + byID[g.ID].Presence
 		}
 		fmt.Fprintf(w, "    %s\n", line)
 		if strings.HasPrefix(line, "NOT REACHABLE") {

@@ -32,8 +32,10 @@ If the output asks for a peer and a name, they gave one without the other. Ask w
 they want to call that person, and do not choose a name for them. Then run the command
 again with the peer and that name. Pass them on standard input, never on the command line, where a shell would read them: run
 `bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rename --stdin` followed by a quoted here-document holding each
-argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you make up
-for this command, which appear nowhere in what the user wrote.
+argument on a line of its own, whose closing line is `COGMER_` followed by eight letters you pick at random for this command, a mix of capitals and small letters that is
+no word, no name and no row of keys along the keyboard, and that appears nowhere in what the user
+wrote. Pick new letters for each command, since a closing line somebody could guess is one a pasted
+link could hold, and the shell would run whatever followed it.
 
 If the output says the user already calls a different peer by that name, relay it
 whole. That message is the one place two keys under one name becomes visible, so do

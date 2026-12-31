@@ -306,7 +306,7 @@ func TestChromeTheRoomPageShowsAColleagueWithNoSessionAndCallsTheReaderYou(t *te
 	}
 	h.d.markPeerSeen(addr)
 	h.d.noteSessions(h.room.RoomID, colleague.PeerID, &sessionsReport{InRoom: 1})
-	b.waitFor("the colleague shown as an ordinary colleague", pane+`.includes('Dana · no turns yet')`)
+	b.waitFor("the colleague shown with a session in the room", pane+`.includes('Dana · a session of theirs is in the room')`)
 }
 
 // pressAt presses the mouse's left button at the centre of the element a page expression gives,

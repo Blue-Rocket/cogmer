@@ -308,14 +308,16 @@ type enclaveServing struct {
 	skip map[string]map[int64]bool
 }
 
-// sends reports whether an event is sent to the asker: every event that is not a turn, since
+// sends reports whether an event is sent to the asker: every change to the room's structure, since
 // the guest list's changes reach every guest, and a turn past before, within until and not
-// skipped. Sync and the image handler both judge a turn by it, so that an image reaches a
+// skipped. An event of a type this build does not know is judged as a turn, since it may hold
+// what a newcomer is not sent (D-513, an event of a type a machine does not know is kept and
+// passed on). Sync and the image handler both judge a turn by it, so that an image reaches a
 // guest only through a turn the guest receives (D-376, a newcomer receives an enclave's turns
 // from their admission on; D-377, a guest's turns are held from a newcomer until the guest
 // acknowledges them). The zero value sends everything, as an ordinary room does.
 func (s enclaveServing) sends(e *Event) bool {
-	if !isTurnType(e.EventType) {
+	if isStructureEventType(e.EventType) {
 		return true
 	}
 	signer := e.signerKey()

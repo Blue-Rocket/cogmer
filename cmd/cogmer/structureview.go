@@ -95,7 +95,7 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 	turns, last := map[string]int{}, map[string]time.Time{}
 	sv := &structureView{}
 	for _, e := range evs {
-		if judge.of(e) == standingHidden || e.EventType == EventUserImage {
+		if judge.of(e) == standingHidden || e.EventType == EventUserImage || e.EventType == EventSessionLeft || !isKnownEventType(e.EventType) {
 			continue
 		}
 		t, terr := time.Parse(time.RFC3339Nano, e.Timestamp)

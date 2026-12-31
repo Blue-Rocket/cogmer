@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -875,5 +877,61 @@ func TestAReplyFromAComputerNamesTheHostOfTheUsersHostedDefault(t *testing.T) {
 	a.use(t)
 	if got, want := a.d.previewLink(reply, now).Host, hostUnknown; got != want {
 		t.Errorf("confirming the reply shows %q, want %q", got, want)
+	}
+}
+
+// A user a colleague let in to a room, with no tap of their own before a session of theirs takes part,
+// is shown where that colleague's machine runs in the room's entry on their room list, in the rooms
+// pane, and on the room's own page, which answers rather than finding nothing (D-506, a colleague is
+// shown where a newcomer's machine runs before admitting them).
+func TestAUserLetInIsShownWhereTheColleaguesMachineRunsBeforeJoining(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.d.actOnLink(mustParseLink(t, invitation), now); err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	if err := b.d.members.RecordOffer(Offer{RoomID: other.RoomID, RoomName: other.RoomName, Host: a.d.id.User, Endpoint: a.addr}); err != nil {
+		t.Fatal(err)
+	}
+	want := b.d.members.colleagueHostLine(a.d.id.User, now)
+	if want == "" {
+		t.Fatal("no host line for the colleague")
+	}
+	found := false
+	for _, r := range b.d.pendingRooms(map[string]bool{}, now) {
+		if r.Name == other.RoomName {
+			found = r.Offered && r.Host == want
+		}
+	}
+	if !found {
+		t.Errorf("the rooms pane does not give the offered room the host line %q", want)
+	}
+	text, err := roomListText(b.d.members, b.d.id, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "let you in. Where their machine runs: "+want+".") {
+		t.Errorf("the room list reads:\n%s", text)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/room/"+other.RoomName, nil)
+	w := httptest.NewRecorder()
+	b.d.LocalRoutes().ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "window.cogmerPending=true") {
+		t.Errorf("the offered room's page answered %d", w.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/room/no-such-room", nil)
+	w = httptest.NewRecorder()
+	b.d.LocalRoutes().ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("a room nobody offered answered %d", w.Code)
 	}
 }

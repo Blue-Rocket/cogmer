@@ -970,11 +970,12 @@ func (d *Daemon) groupReach(ps []uiPeer, joined []string) []uiPeer {
 // sessions is the sum over the machines that can be reached (D-462).
 func bestReach(group []uiPeer) uiPeer {
 	p := pickReach(group)
-	p.Paused, p.Sessions = 0, 0
+	p.Paused, p.Sessions, p.sessionsKnown = 0, 0, p.Online
 	for _, g := range group {
 		if g.Online {
 			p.Paused += g.Paused
 			p.Sessions += g.Sessions
+			p.sessionsKnown = p.sessionsKnown && g.sessionsKnown
 		}
 	}
 	return p

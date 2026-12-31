@@ -134,12 +134,15 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 		t.Errorf("%d sessions were put in the room", n)
 	}
 
+	// Each line that says the colleague was let in says where the inviting user's machine runs (D-506, a
+	// colleague is shown where a newcomer's machine runs before admitting them).
+	hostSays := " Where their machine runs: " + h.d.inviterHostLine(room.RoomID, a.d.id.User, time.Now()) + "."
 	br.open("https://" + chromePageHost + "/")
 	br.waitFor("the room listed as one the inviting user let the colleague in to", `(() => { const l = document.getElementById("roomList");
-		return !!l && l.innerText.includes(`+jsString(inviter+" let you in. Open it to bring Claude in.")+`); })()`)
+		return !!l && l.innerText.includes(`+jsString(inviter+" let you in."+hostSays+" Open it to bring Claude in.")+`); })()`)
 	// The front page with no room picked says the colleague was let in, with how to bring Claude in,
 	// rather than to pick a room from the list.
-	if note, _ := eval[string](br, `document.getElementById("frontNote").textContent`); !strings.HasPrefix(note, inviter+" let you in to "+room.RoomName+". Open it to bring Claude in.") ||
+	if note, _ := eval[string](br, `document.getElementById("frontNote").textContent`); !strings.HasPrefix(note, inviter+" let you in to "+room.RoomName+"."+hostSays+" Open it to bring Claude in.") ||
 		strings.Contains(note, "Pick a room") {
 		t.Errorf("the front page says %q beside a room the colleague was let in to", note)
 	}
@@ -165,7 +168,7 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	}
 	if want := strings.Join([]string{
 		"heading: Bring Claude into this room",
-		"status: " + inviter + " let you in. No session of yours is here yet.",
+		"status: " + inviter + " let you in." + hostSays + " No session of yours is here yet.",
 		"caution",
 		"buttons: Open in Claude Code on the web (primary), Open in Cowork",
 		"setup closed: First time? Add cogmer to Claude first",

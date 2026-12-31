@@ -490,8 +490,10 @@ func TestAColleagueSeesAPauseWhileTheSessionsMachineAnswers(t *testing.T) {
 	if p, _ := shown(); p != 1 {
 		t.Errorf("an answer from another of the user's machines cleared the pause: %d", p)
 	}
-	if r, ok := b.d.reportedSessions(roomID, a2.d.id.PeerID); ok {
-		t.Errorf("a machine with no session in the room was recorded as reporting %+v", r)
+	// Its report of no session is kept as a count of none, so that a page tells it from a report that
+	// lapsed (presenceOf).
+	if r, ok := b.d.reportedSessions(roomID, a2.d.id.PeerID); !ok || r.InRoom != 0 || r.Paused != 0 {
+		t.Errorf("a machine with no session in the room was recorded as reporting %+v (%v), want a count of none", r, ok)
 	}
 	// And one whose own session is paused is held under its own key, never the first machine's.
 	if err := a2.d.members.BindSession("s2", roomID); err != nil {

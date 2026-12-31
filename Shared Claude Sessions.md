@@ -2202,6 +2202,11 @@ Revoking withdraws a colleague's admission to one room, for every guest, and lea
 colleague known to every user who knows them, so that taking somebody out of one room
 costs nobody a verification.
 
+When anyone in a room removes a colleague from it, each session in the room is told once who removed
+whom and when, and the room status lists each colleague removed and not let in again with who removed
+them, so that an assistant asked about a removal answers from what happened and never names somebody
+who did nothing.
+
 A user removed from a room is told so, in plain words, in the room's page, in the room status and in
 each of their sessions in the room: who removed them, up to when what they wrote stays in the room,
 that they can still read the room up to then, and that their new turns no longer reach the room and
@@ -2699,6 +2704,12 @@ are immutable, and a user who leaves does not unsay what they said.
 
 A session that has already left a room, and leaves again, is told that it left that room,
 and not that it was never in one.
+
+A session that leaves is recorded in the room as having left: each colleague's page shows a line
+among the room's turns saying that a session of the user's left, and each colleague's session in the
+room is told once whose session left and when, so that a colleague and their assistant tell a
+colleague who left from one whose session is quiet. The user who left is still let in to the room, and
+a session of theirs may join it again.
 
 A machine whose last session leaves a room keeps the room's turns and is still named on the
 user's room list as one of the user's machines that joined it, so that the user's other machines
@@ -3402,11 +3413,12 @@ The view:
 - shares one connection to the machine among all of the machine's pages open in one browser, shown
   or not, so that any number of them open at once never leave the one in front waiting for an
   answer;
-- says beside a colleague who has taken part, when their machine answers and reports no session of
-  theirs in the room any more, as when they left it, that no session of theirs is in the room now, both
-  beside their last turn and in the list of who is in the room, and the room status a session reads
-  says the same of them, so that neither the page nor an assistant names as taking part a colleague
-  who left.
+- says beside a colleague, when every machine of theirs it reaches has said lately how many of their
+  sessions are in the room, whether a session of theirs is in it, that their session left it and when,
+  that none of theirs has joined it yet, or that none is in it on the machines it reaches, both beside
+  their last turn and in the list of who is in the room, and the room status a session reads says the
+  same of them in the same words, so that neither the page nor an assistant names as taking part a
+  colleague who left, nor as gone one whose machine has not answered for a while.
 
 ## Thanking a colleague
 
@@ -3856,6 +3868,14 @@ unknown" otherwise, one the colleague's passkey says is hosted with no operator'
 it, since colleagues' machines refuse it until the certificate arrives, so that the inviting user
 learns where the colleague's turns will be kept before admitting them, as the hosted sign-up promises
 its users, and is never shown a place nothing confirms.
+
+The same line is shown the other way. Before the tap that accepts an invitation, the invitation's
+page and each page that signs the acceptance show where the inviting user's machine runs. A user a
+colleague let in to a room, who takes no tap of their own before a session of theirs takes part, is
+shown where that colleague's machine runs in the room's entry on their room list, on the room's page
+on their computer, which says they were let in and how a session joins before the room arrives, and in
+what a session of theirs says when it joins the room, so that a user let in learns where the room's
+turns are kept before any session of theirs takes part.
 
 A reply carries the record the replying user's passkey signed of where the machine keeping their copy
 of the room runs, which is their default machine when that machine is hosted, and that machine's

@@ -475,11 +475,12 @@ type sessionReport struct {
 	at time.Time
 }
 
-// sessionsHere is this machine's report of its own sessions in a room, or nil when none is in it.
+// sessionsHere is this machine's report of its own sessions in a room, a count of none included, so
+// that an asking machine tells a machine with no session in the room from one whose report it lacks.
 func (d *Daemon) sessionsHere(roomID string) *sessionsReport {
 	n := d.members.SessionsInRoom(roomID)
 	if n == 0 {
-		return nil
+		return &sessionsReport{}
 	}
 	return &sessionsReport{InRoom: n, Paused: d.members.PausedInRoom(roomID)}
 }
@@ -508,7 +509,7 @@ func (d *Daemon) noteSessions(roomID, machine string, r *sessionsReport) {
 	k := sessionReportKey{roomID, machine}
 	d.peerMu.Lock()
 	old, had := d.sessionReports[k]
-	if r == nil || r.InRoom == 0 {
+	if r == nil {
 		delete(d.sessionReports, k)
 	} else {
 		if d.sessionReports == nil {
@@ -516,7 +517,7 @@ func (d *Daemon) noteSessions(roomID, machine string, r *sessionsReport) {
 		}
 		d.sessionReports[k] = sessionReport{sessionsReport: *r, at: time.Now()}
 	}
-	changed := had != (r != nil && r.InRoom > 0) || (had && r != nil && old.sessionsReport != *r)
+	changed := had != (r != nil) || (had && r != nil && old.sessionsReport != *r)
 	d.peerMu.Unlock()
 	if changed {
 		d.notify()
@@ -549,7 +550,7 @@ func (d *Daemon) withPausedSessions(roomID string, ps []uiPeer) []uiPeer {
 			continue
 		}
 		if r, ok := d.reportedSessions(roomID, k); ok {
-			ps[i].Paused, ps[i].Sessions = r.Paused, r.InRoom
+			ps[i].Paused, ps[i].Sessions, ps[i].sessionsKnown = r.Paused, r.InRoom, true
 		}
 	}
 	return ps

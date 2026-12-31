@@ -8,7 +8,7 @@
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
 import { b64u, unb64u, recordHash, inviteShownDigest, describe, question, askerWords, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
-import { hostedPageOfUser, userOfCredential, signedByUser } from "./hosting.js";
+import { hostedPageOfUser, userOfCredential, signedByUser, runsLine, HOST_UNKNOWN } from "./hosting.js";
 import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
 import { checkAcceptance, readLink, confirmation, senderOf, THIRTY_DAYS } from "./link-confirm.js";
@@ -322,7 +322,10 @@ async function signFirstRun(made, name, templates) {
   const records = [await describe(custody, SITE)];
   if (task) records.push(await describe(Object.assign({}, task, { roomName: kept.roomName || "" }), SITE));
   if (signIn) records.push(await describe(signIn, SITE));
-  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), SITE));
+  // The invitation's card says where the inviting user's machine runs, from the records the invitation
+  // carries, which this page verifies itself, as the invitation's page did (D-506, a colleague is shown
+  // where a newcomer's machine runs before admitting them).
+  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName, host: await invitationHost(keptAccept) }), SITE));
   // The hash is computed before the button is named, so that a press of the button it names signs,
   // and never runs what the button did before.
   const challenge = await recordHash(fr);
@@ -364,6 +367,17 @@ async function signFirstRun(made, name, templates) {
     else pendingAccept.clear();
   }
   return back_;
+}
+
+// invitationHost is the line of where the machine of the user who sent the kept invitation runs, worked
+// out from the invitation's own link, or HOST_UNKNOWN when the link does not read.
+async function invitationHost(kept) {
+  try {
+    const link = readLink(kept.link);
+    return await runsLine(link.sender, link.runs);
+  } catch {
+    return HOST_UNKNOWN;
+  }
 }
 
 // carriedAccept is the acceptance of the invitation the page that sent the user here carried, for
