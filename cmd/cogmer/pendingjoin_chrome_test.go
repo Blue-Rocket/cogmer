@@ -136,7 +136,7 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 
 	// Each line that says the colleague was let in says where the inviting user's machine runs (D-506, a
 	// colleague is shown where a newcomer's machine runs before admitting them).
-	hostSays := " Where their machine runs: " + h.d.inviterHostLine(room.RoomID, a.d.id.User, time.Now()) + "."
+	hostSays := " Their machine: " + h.d.inviterHostLine(room.RoomID, a.d.id.User, time.Now()) + "."
 	br.open("https://" + chromePageHost + "/")
 	br.waitFor("the room listed as one the inviting user let the colleague in to", `(() => { const l = document.getElementById("roomList");
 		return !!l && l.innerText.includes(`+jsString(inviter+" let you in."+hostSays+" Open it to bring Claude in.")+`); })()`)

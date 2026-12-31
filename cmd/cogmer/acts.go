@@ -1115,7 +1115,7 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 		if err != nil {
 			return "", fmt.Errorf("%s was not added to %s: %v", who, room.RoomName, err)
 		}
-		out := fmt.Sprintf("%s may now enter %s. Where their machine runs: %s.", who, room.RoomName, m.colleagueHostLine(req.Peer, time.Now()))
+		out := fmt.Sprintf("%s may now enter %s. Their machine: %s.", who, room.RoomName, m.colleagueHostLine(req.Peer, time.Now()))
 		if !m.IsVerified(req.Peer) {
 			return out + " They are not verified yet, so nothing passes between you until an invitation link and its reply verify them.", nil
 		}

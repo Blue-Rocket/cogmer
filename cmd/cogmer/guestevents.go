@@ -304,8 +304,7 @@ func (s *Store) conflictedThatCount(room string) ([]GuestEvent, error) {
 
 // lastSequences is, for each machine that signed an event of user in the room, the
 // highest of its sequences this store holds, which a revocation names as its cutoff
-// (D-236, a revocation names the last turn that counts, as the revoking machine saw
-// it).
+// (D-236, a revocation names the last turn of each of the revoked user's machines that counts).
 func (s *Store) lastSequences(room, user string) (map[string]int64, error) {
 	rows, err := s.db.Query(`SELECT COALESCE(signer, peer_id), MAX(peer_sequence) FROM events
 		WHERE room_id = ? AND peer_id = ? GROUP BY COALESCE(signer, peer_id)`, room, user)

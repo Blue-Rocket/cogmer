@@ -171,6 +171,7 @@ func newGuestState(founding, invites, revokes []GuestEvent, counted, revoked []b
 
 	// c. The revocations this round counts, which the round before chose by the
 	// rule it chose invitations by (stands).
+	lifted := liftedRefs(in)
 	mine := map[string][]GuestEvent{}
 	for j, e := range revokes {
 		if !revoked[j] {
@@ -180,15 +181,19 @@ func newGuestState(founding, invites, revokes []GuestEvent, counted, revoked []b
 			s.revsOf[e.Subject] = map[string]bool{}
 		}
 		s.revsOf[e.Subject][e.Ref] = true
-		mine[e.Subject] = append(mine[e.Subject], e)
+		// A revocation a counted invitation lifted sets no cutoff, so that a user let back in and
+		// removed again keeps counting what they wrote while back in, which their colleagues read
+		// (D-236, a revocation names the last turn of each of the revoked user's machines that counts).
+		if !lifted[e.Subject][e.Ref] {
+			mine[e.Subject] = append(mine[e.Subject], e)
+		}
 	}
 
 	// d. Each revoked user's machines take the lowest cutoff any counted
-	// revocation gives them, a machine a revocation leaves out getting 0 from
-	// it, so a cutoff only moves earlier (D-236, a revocation names the last
-	// turn of each of the revoked user's machines that counts), as a removal's
-	// does (D-220). A machine whose lowest is 0 is left out, which reads the
-	// same.
+	// revocation no counted invitation lifted gives them, a machine a revocation
+	// leaves out getting 0 from it, so a cutoff only moves earlier (D-236), as a
+	// removal's does (D-220). A machine whose lowest is 0 is left out, which reads
+	// the same.
 	for user, revs := range mine {
 		cut := map[string]int64{}
 		for m := range revs[0].Cutoffs {
@@ -229,11 +234,56 @@ func newGuestState(founding, invites, revokes []GuestEvent, counted, revoked []b
 	return s
 }
 
+// liftedRefs is, for each user, the revocations of them that one of the invitations in lifts, by Ref.
+func liftedRefs(in []GuestEvent) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, e := range in {
+		for _, id := range e.Lifts {
+			if out[e.Subject] == nil {
+				out[e.Subject] = map[string]bool{}
+			}
+			out[e.Subject][id] = true
+		}
+	}
+	return out
+}
+
+// Standing is the counted revocations of user that no counted invitation lifted, which are what
+// keeps the user off the list now, oldest first: a removal undone by a colleague letting the user back
+// in is not among them, so that nothing names it as standing after the let-back-in.
+func (g *GuestList) Standing(user string) []GuestEvent {
+	var invites []GuestEvent
+	for _, c := range g.Changes {
+		if c.Kind == GuestInvite {
+			invites = append(invites, c)
+		}
+	}
+	lifted := liftedRefs(invites)
+	var out []GuestEvent
+	for _, c := range g.Changes {
+		if c.Kind == GuestRevoke && c.Subject == user && !lifted[user][c.Ref] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// LetBackIn is the counted invitations of user that lifted a revocation of them, oldest first.
+func (g *GuestList) LetBackIn(user string) []GuestEvent {
+	var out []GuestEvent
+	for _, c := range g.Changes {
+		if c.Kind == GuestInvite && c.Subject == user && len(c.Lifts) > 0 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // stands reports whether a change its author made from machine with sequence
 // counts in this state: its author was ever invited, and is on the list, or is not
 // revoked, or made it within their own cutoff. So an expelled user can neither let
 // in an accomplice after the cutoff nor expel the guests who remain, while a
-// readmitted user changes the list as any guest does (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-236, a later invitation that lifts the revocation lets turns after the cutoff count again).
+// readmitted user changes the list as any guest does (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-236, a revocation names the last turn of each of the revoked user's machines that counts).
 func (s *guestState) stands(author, machine string, sequence int64) bool {
 	if !s.ever[author] {
 		return false

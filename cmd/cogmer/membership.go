@@ -219,13 +219,11 @@ CREATE TABLE IF NOT EXISTS pending_offers (
 );
 -- A room this machine's user was expelled from, which an admitted guest has since
 -- offered again, so the machine syncs and serves it until the invitation that lifts
--- the revocation arrives (D-241, an invitation that lifts the revocation lets the
--- expelled user's turns reach the room by ordinary synchronization). revocations is
+-- the revocation arrives (D-241, an expelled user is told, through the refusal that carries the revocation). revocations is
 -- the JSON list of the revocations of this machine's user held when the offer came,
 -- so that a revocation made after it ends the resumption.
 -- Each session told it was removed from a room, with the revocations it was told of,
--- so the notice is given once per session for one removal (D-241, an expelled user is
--- told at the next prompt of each of their sessions in the room).
+-- so the notice is given once per session for one removal (D-241, an expelled user is told, through the refusal that carries the revocation).
 CREATE TABLE IF NOT EXISTS expulsion_notices (
   session_id  TEXT NOT NULL,
   room_id     TEXT NOT NULL,

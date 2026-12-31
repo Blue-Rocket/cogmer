@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -273,5 +274,87 @@ func TestAnInvitationApprovedWhileTheColleaguesHostLineChangesCompletes(t *testi
 	a.localSign(t, p, "Y3JlZA", page, &done)
 	if done.Status != "act" {
 		t.Fatalf("the approval answered %+v", done)
+	}
+}
+
+// hostNewcomer makes b's machine one its user's passkey says is hosted, as a new hosted machine's
+// first run does, with no operator's certificate yet, and gives a function that has the operator put
+// the machine's certificates in its state directory, as the account service has the host agent do once
+// the hosted page's claim reaches it.
+func hostNewcomer(t *testing.T, b *machine, pb *softPasskey) (certify func()) {
+	t.Helper()
+	op := newTestOperator(t)
+	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+	b.d.id.Chain.Custody = &c
+	return func() {
+		pub, err := PublicFromPeerID(b.d.id.PeerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(Hosting{Operator: op.cert, Machine: CertifyHosted(op.key.priv, testDomain, b.d.id.User, pub, "k3x9q."+testDomain)})
+		if err := os.MkdirAll(b.d.homeDirectory(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(b.d.homeDirectory(), hostingFile), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A new hosted user who signs up from an invitation accepts it moments after the operator writes their
+// machine's certificates, before the machine's own periodic read of them, and the reply carries them,
+// so that the inviting user reads "Hosted by" the operator before admitting them (D-506, a colleague is
+// shown where a newcomer's machine runs before admitting them).
+func TestAReplyMadeJustAfterTheOperatorCertifiesTheMachineCarriesItsCertificates(t *testing.T) {
+	a, b, _, pb, room := linkPair(t)
+	certify := hostNewcomer(t, b, pb)
+	certify()
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Dana", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if got, want := a.d.previewLink(mustParseLink(t, res.Reply), now).Host, hostedByLine(testDomain); got != want {
+		t.Errorf("confirming the reply shows %q, want %q", got, want)
+	}
+}
+
+// A reply made before the operator's certificates reach a new hosted machine is given again, on the
+// accepted invitation's page, carrying them once they have, so that the reply the user sends shows the
+// inviting user "Hosted by" the operator (D-506, a colleague is shown where a newcomer's machine runs
+// before admitting them).
+func TestAnAcceptedInvitationsReplyCarriesCertificatesThatArriveAfterIt(t *testing.T) {
+	a, b, _, pb, room := linkPair(t)
+	certify := hostNewcomer(t, b, pb)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Dana", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	p := mustParseLink(t, invitation)
+	first, err := b.d.actOnLink(p, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if got := a.d.previewLink(mustParseLink(t, first.Reply), now).Host; got != hostUnknown {
+		t.Fatalf("a reply made before the certificates shows %q, want %q", got, hostUnknown)
+	}
+	certify()
+	b.use(t)
+	again, ok := b.d.acceptedLink(p, now)
+	if !ok {
+		t.Fatal("the accepted invitation's page does not give the reply again")
+	}
+	a.use(t)
+	if got, want := a.d.previewLink(mustParseLink(t, again.Reply), now).Host, hostedByLine(testDomain); got != want {
+		t.Errorf("the reply given again shows %q, want %q", got, want)
 	}
 }

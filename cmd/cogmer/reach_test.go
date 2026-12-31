@@ -218,3 +218,16 @@ func TestAFailureOnlyJustBegunIsNotAnOutage(t *testing.T) {
 		t.Errorf("a failure that has lasted %s still reads as %+v", unreachableAfter+5*time.Second, p)
 	}
 }
+
+// To a user removed from the room, the room status says of each colleague only that no turn passes
+// between them, and never that their turns reach the user or that their machine is reachable, which the
+// removal makes untrue (D-241, an expelled user is told, through the refusal that carries the revocation).
+func TestARemovedUsersRoomStatusClaimsNoTurnReachesThem(t *testing.T) {
+	row := guestRow{Name: "Cyrus", ID: "ed25519:" + strings.Repeat("c", 43), Removed: true,
+		Trust: "let in by you: verified by you, not by you, and their turns reach you"}
+	var out bytes.Buffer
+	renderGuests(&out, "tranquil-ledge", []guestRow{row}, []uiPeer{{PeerID: row.ID, Online: true}}, nil, true)
+	if strings.Contains(out.String(), "reach you") || strings.Contains(out.String(), "reachable") || !strings.Contains(out.String(), removedRowLine) {
+		t.Errorf("a removed user's room status says of a colleague:\n%s", out.String())
+	}
+}

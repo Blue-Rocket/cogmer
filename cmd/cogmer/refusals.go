@@ -82,8 +82,7 @@ func (s *Store) ClearRefusal(signer string, sequence int64) error {
 // reviewRefusals clears every refusal of a room whose event would be stored now, by the
 // room's guest list and by what this machine holds for the event's user, so that an
 // invitation that lifted a revocation, or a machine certified again, brings the
-// events by the next sync (D-236, a later invitation that lifts the revocation lets
-// the user's turns after the cutoff count again). It is run before each pull, and
+// events by the next sync (D-236, a revocation names the last turn of each of the revoked user's machines that counts). It is run before each pull, and
 // costs one query when the room has refused nothing. Called with d.mu held, since it
 // writes the room's database.
 func (d *Daemon) reviewRefusals(store *Store, roomID string) {

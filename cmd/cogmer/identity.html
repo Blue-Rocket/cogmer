@@ -525,7 +525,7 @@ function stepsView(kind, n){
   if(at === 1){
     out.push(`<div class="step"><span class="of">Step 2 of 3</span><h2>Invite a colleague</h2>
       <p>Make a link for them to ${esc(n.room || 'your room')}, and send it to them yourself in a chat or email you already share with them.</p>
-      <label for="inviteName">What do you call the colleague you are inviting? The link is made for that name.</label>
+      <label for="inviteName">What do you call the colleague you are inviting? A colleague you already know is added at once, with no link; for anyone else a link is made for that name.</label>
       <input id="inviteName" maxlength="32" autocomplete="off">
       <div class="row"><button type="button" class="yes" id="makeInvite">Make the link</button></div>
       <p class="err" id="inviteErr"></p>

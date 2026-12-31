@@ -919,7 +919,7 @@ func TestAUserLetInIsShownWhereTheColleaguesMachineRunsBeforeJoining(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "let you in. Where their machine runs: "+want+".") {
+	if !strings.Contains(text, "let you in. Their machine: "+want+".") {
 		t.Errorf("the room list reads:\n%s", text)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/room/"+other.RoomName, nil)

@@ -294,7 +294,9 @@ func TestASessionIsToldOfAColleagueLetInByConfirmingTheirReply(t *testing.T) {
 // A session of the user's in the room is told once, at its next prompt, that the user removed a
 // colleague, as a removal made on the room's page reaches it at no moment of its own, so that its
 // assistant neither names the colleague as in the room nor says it has seen no sign of the removal; a
-// removal undone by letting the colleague in again before the prompt is not told.
+// removal undone by letting the colleague back in before the prompt is told with the let-back-in after
+// it, so that the assistant can say what happened in between (D-520, a session is told at its next
+// prompt who removed a colleague from its room).
 func TestASessionIsToldOnceThatItsUserRemovedAColleague(t *testing.T) {
 	ana, ben, cy := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
@@ -335,12 +337,14 @@ func TestASessionIsToldOnceThatItsUserRemovedAColleague(t *testing.T) {
 		t.Fatal(err)
 	}
 	told := prompt("p1")
-	if !strings.Contains(told, removed(ben)) || !strings.Contains(told, "no longer in the room") || strings.Contains(told, removed(cy)) {
-		t.Fatalf("the first prompt after the user removed a colleague, and removed and let in another, was told:\n%s", told)
+	backIn := "Your user let " + a.d.members.noticeText(cy.id) + " back in to this session's room at "
+	if !strings.Contains(told, removed(ben)) || !strings.Contains(told, a.d.members.noticeText(ben.id)+" is no longer in the room") ||
+		!strings.Contains(told, removed(cy)) || strings.Contains(told, a.d.members.noticeText(cy.id)+" is no longer in the room") || !strings.Contains(told, backIn) {
+		t.Fatalf("the first prompt after the user removed a colleague, and removed and let back in another, was told:\n%s", told)
 	}
 	stop("p1", told)
-	if got := prompt("p2"); strings.Contains(got, removed(ben)) {
-		t.Errorf("a removal the transcript showed was told again:\n%s", got)
+	if got := prompt("p2"); strings.Contains(got, removed(ben)) || strings.Contains(got, backIn) {
+		t.Errorf("a removal or a let-back-in the transcript showed was told again:\n%s", got)
 	}
 	for _, e := range heldEvents(t, a, room.RoomID) {
 		if strings.Contains(e.Content, "cogmer-notice") {
@@ -429,5 +433,50 @@ func TestASessionIsToldWhoRemovedAColleagueAndThatAColleaguesSessionLeft(t *test
 	}
 	if !shown {
 		t.Errorf("the room's page shows no line for the colleague's session leaving")
+	}
+}
+
+// A session of a user a colleague let back in is told once who let them back in and that what they
+// wrote while removed reaches the room, so that its assistant does not say it saw no sign of it (D-520,
+// a session is told at its next prompt who removed a colleague from its room).
+func TestASessionIsToldWhoLetItsUserBackIn(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if err := b.d.members.BindSession("theirs", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id string) string {
+		t.Helper()
+		got, _ := hookPost(t, b.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "theirs", PromptID: id, Prompt: "prompt " + id, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	stop := func(id, context string) {
+		t.Helper()
+		hookPost(t, b.d, "/hook/stop", stopReq{Host: "claude", SessionID: "theirs", PromptID: id,
+			TranscriptPath: transcriptTurn(t, "prompt "+id, context, "answer "+id), LastAssistantMessage: "answer " + id})
+	}
+	stop("p0", prompt("p0"))
+	if err := a.d.RevokeUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	want := b.d.members.noticeText(ana.id) + " let your user back in to this session's room at "
+	told := prompt("p1")
+	if !strings.Contains(told, want) {
+		t.Fatalf("the prompt after a colleague let the user back in was told:\n%s", told)
+	}
+	stop("p1", told)
+	if got := prompt("p2"); strings.Contains(got, want) {
+		t.Errorf("a let-back-in the transcript showed was told again:\n%s", got)
 	}
 }

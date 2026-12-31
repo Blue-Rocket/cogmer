@@ -526,3 +526,27 @@ func TestALongChainOfInvitationsSettlesBeforeTheCap(t *testing.T) {
 		t.Fatal("the last guest of the chain is not on the list")
 	}
 }
+
+// A user let back in and removed again keeps counting what they wrote while back in, up to the second
+// removal's cutoff, since their colleagues read it: the revocation the let-back-in lifted sets no
+// cutoff, and only the standing one names them as removed (D-236, a revocation names the last turn of
+// each of the revoked user's machines that counts).
+func TestARemovalAfterALetBackInCutsOffAtItsOwnCutoff(t *testing.T) {
+	g := newGuestRoom("alice")
+	g.invite("alice", 2, "bob")
+	g.invite("alice", 3, "carol")
+	first := g.revoke("carol", 4, "bob", map[string]int64{"bob/laptop": 5})
+	back := g.invite("alice", 5, "bob", first)
+	second := g.revoke("alice", 6, "bob", map[string]int64{"bob/laptop": 9})
+	l := g.resolve()
+	wantOnList(t, l, map[string]bool{"bob": false})
+	if !l.Counts("bob", "bob/laptop", 8) || l.Counts("bob", "bob/laptop", 10) {
+		t.Errorf("Bob's turns count through %v, want through the second removal's cutoff alone", l.Cutoffs["bob"])
+	}
+	if s := l.Standing("bob"); len(s) != 1 || s[0].EventID != second {
+		t.Errorf("the standing removals of Bob are %+v, want the second alone", s)
+	}
+	if b := l.LetBackIn("bob"); len(b) != 1 || b[0].EventID != back {
+		t.Errorf("Bob was let back in by %+v, want the invitation that lifted the first removal", b)
+	}
+}

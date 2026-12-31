@@ -1007,9 +1007,9 @@ type roomStanding struct {
 	Member    bool
 	Removed   bool
 	RemovedBy string
-	// Held is how many turns the removed user wrote in the room that the removal leaves out, which
-	// reach the room if the invitation lets the user back in.
-	Held int
+	// Held is what the removed user wrote in the room that the removal leaves out, which reaches the
+	// room if the invitation lets the user back in.
+	Held heldTurns
 }
 
 // standingIn is this machine's user's standing in roomID, for an invitation from inviter.
@@ -1027,12 +1027,14 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 		st.Member = st.In && d.members.IsVerified(inviter)
 	}
 	if st.Removed {
-		for _, c := range g.Changes {
-			if c.Kind == GuestRevoke && c.Subject == d.id.User {
-				st.RemovedBy = d.members.calledOrKey(c.Author)
-			}
-		}
 		if store, err := d.storeFor(roomID); err == nil {
+			// The removal named is the latest that stands, one no let-back-in lifted, from the room's
+			// counted changes, which the cached list does not hold.
+			if resolved, _, err := d.resolveRoomGuests(store, roomID); err == nil {
+				for _, c := range resolved.Standing(d.id.User) {
+					st.RemovedBy = d.members.calledOrKey(c.Author)
+				}
+			}
 			st.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])
 		}
 	}
@@ -1042,16 +1044,15 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 // removedNotes is what an invitation to a room its opener was removed from says before they accept it:
 // who removed them, that only the inviter's confirmation puts them back, and, when they wrote turns in the
 // room while removed, that accepting shares those turns, with their number, so that nothing they took to
-// be private reaches the room unannounced (D-241, an expelled user is told, and an invitation lifting the
-// revocation lets the turns captured meanwhile reach the room).
+// be private reaches the room unannounced (D-241, an expelled user is told, through the refusal that carries the revocation).
 func removedNotes(st roomStanding, roomName, from string) []string {
 	by := "A colleague"
 	if st.RemovedBy != "" {
 		by = st.RemovedBy
 	}
 	notes := []string{fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, roomName, from)}
-	if st.Held > 0 {
-		notes = append(notes, fmt.Sprintf("Accepting also shares with %s the %s you wrote there while removed, once %s lets you back in.", roomName, turnsCount(st.Held), from))
+	if st.Held.any() {
+		notes = append(notes, fmt.Sprintf("Accepting also shares with %s the %s you wrote there while removed, once %s lets you back in.", roomName, st.Held.words(), from))
 	}
 	return notes
 }
@@ -1315,7 +1316,7 @@ func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
 	if r, _, err := parseLink(a.Reply); err != nil || r.Machine != p.Machine {
 		return linkResult{}, false
 	}
-	res := linkResult{Kind: linkKindInvitation, RoomName: a.RoomName, Reply: a.Reply, From: d.members.calledOrKey(inviter)}
+	res := linkResult{Kind: linkKindInvitation, RoomName: a.RoomName, Reply: d.currentReply(a), From: d.members.calledOrKey(inviter)}
 	// The user is let in by this invitation only once its inviter has confirmed the reply, which their
 	// machine says by offering the room or by vouching for the user in it. A room the user holds
 	// already, as one who came in through another guest does, says nothing of the reply, so the page
@@ -1329,6 +1330,24 @@ func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
 	}
 	d.describeAcceptance(&res, a.Room, inviter, now)
 	return res, true
+}
+
+// currentReply is the reply a's page gives, carrying where this machine's user's copy of the room runs
+// as this machine knows it now, so that a reply made before a new hosted machine's operator certified it
+// is given again with the certificates once they have reached the machine (D-506, a colleague is shown
+// where a newcomer's machine runs before admitting them). Either reply admits the user, since both name
+// the same invitation and the same key.
+func (d *Daemon) currentReply(a linkAwaiting) string {
+	r, _, err := parseLink(a.Reply)
+	if err != nil {
+		return a.Reply
+	}
+	_, domain, err := splitUserID(a.Inviter)
+	if err != nil {
+		return a.Reply
+	}
+	r.Runs = d.ownRuns()
+	return linkURL(domain, r)
 }
 
 // vouchBy names a vouch of inviter's for this machine's user that counts in the room, other than
@@ -2133,7 +2152,7 @@ func runLinkCommandFrom(link, machine string) {
 		what = "reply"
 	}
 	if host != "" {
-		fmt.Printf("Where their machine runs: %s.\n", host)
+		fmt.Printf("Their machine: %s.\n", host)
 	}
 	if !inCloudContainer() && openInBrowser(page) == nil {
 		fmt.Printf("Opened the %s's page in your browser. Nothing is recorded until you confirm it there with your passkey.\n", what)

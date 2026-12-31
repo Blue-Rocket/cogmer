@@ -72,7 +72,13 @@ func (m *Membership) hostLine(user string, r *linkRuns, now time.Time) (line, ho
 // joins every ordinary room the user is in and keeps its turns (D-443, the user's first machine is
 // their default machine, which joins every ordinary room and keeps its turns until the user designates
 // another), and this machine's own otherwise. It is nil for a machine with no custody record.
+//
+// The operator's hosting file is read first when it changed, rather than at the next periodic read, so
+// that a new hosted machine whose user accepts an invitation moments after the operator certified it
+// carries the certificates in its reply, and the inviting user reads "Hosted by" the operator rather
+// than "Host unknown" before admitting them (D-506).
 func (d *Daemon) ownRuns() *linkRuns {
+	d.reloadHosting(false)
 	id := d.id
 	if !id.HasUser() || id.Chain == nil {
 		return nil
