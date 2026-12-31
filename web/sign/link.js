@@ -381,7 +381,7 @@ async function main() {
     if (session) {
       session.vc.close();
       const rec = session.a.ask && session.a.ask.approved;
-      if (await approvedRecord(rec, link, remembered.user)) room = rec.theirs ? '\u201c' + rec.roomName + '\u201d' : rec.roomName;
+      if (await approvedRecord(rec, link, remembered.user)) room = '\u201c' + rec.roomName + '\u201d';
     }
     note(mismatchText(room), 'warn');
     return;

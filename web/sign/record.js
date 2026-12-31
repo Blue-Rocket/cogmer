@@ -257,11 +257,15 @@ export function signingBytes(r) {
 }
 
 // shownDigest is the digest of what the page shows beside an act's approval, with the machine's salt.
+// A removal that would also cut the user off from colleagues shows that too, and the digest then holds
+// it under a form of its own, so that every other act's digest is as it was.
 function shownDigest(r) {
   const b = new Bytes();
-  b.str(NS + "/act-shown/v20");
+  const cutOff = typeof r.cutOff === "string" ? r.cutOff : "";
+  b.str(NS + (cutOff ? "/act-shown/v21" : "/act-shown/v20"));
   b.str(r.salt); b.str(typeof r.roomName === "string" ? r.roomName : ""); b.str(typeof r.subjectName === "string" ? r.subjectName : "");
   b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0); b.num(r.byWords ? 1 : 0); b.num(r.typed ? 1 : 0);
+  if (cutOff) b.str(cutOff);
   return b64u(sha256(b.done()));
 }
 
@@ -401,6 +405,7 @@ export async function describe(r, site, ret) {
     lines.push(["What", byLink ? "Making a link that invites a colleague" : ACTS[r.act]]);
     if (r.subjectName) lines.push([r.act === "join" ? "Room" : r.act === "name" ? "Name" : "Who", r.subjectName]);
     if (r.roomName) lines.push(["Room", r.roomName]);
+    if (typeof r.cutOff === "string" && r.cutOff) lines.push(["Warning", r.cutOff]);
     tech("You", r.user);
     if (r.room) tech("Room's identifier", r.room);
     if (r.subject && r.subject !== r.subjectName) tech("What it names", r.subject);
@@ -410,7 +415,7 @@ export async function describe(r, site, ret) {
     // quoted when a colleague chose its name, and the same warning an act's approval carries when the
     // user's message did not ask for it or a page's click did (D-482).
     askedLine(lines, r, site, ret);
-    lines.push(["What", "Invite someone to " + (r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName)]);
+    lines.push(["What", "Invite someone to \u201c" + r.roomName + "\u201d"]);
     if (r.label) lines.push(["For", r.label]);
     tech("You", r.user);
     tech("Room's identifier", r.room);
@@ -475,7 +480,9 @@ function clickedButton(r) {
 export function question(r) {
   if (r.scheme !== 23 && r.scheme !== 24) return "";
   const pick = (alarm, calm) => (r.unasked ? alarm : calm);
-  const room = r.scheme === 24 && r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName || "the room";
+  // A room's name is quoted wherever these pages name it, so that a name a colleague chose reads as a
+  // name and every route names a room alike.
+  const room = r.roomName ? "\u201c" + r.roomName + "\u201d" : "the room";
   if (r.scheme === 24) {
     const who = r.label || "someone";
     return pick("Did you really invite " + who + "?", "Invite " + who + " to " + room + "?");

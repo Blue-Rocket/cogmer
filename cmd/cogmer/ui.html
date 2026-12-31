@@ -238,6 +238,14 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
 // An action is a POST that carries the header no other site's page can send (D-087), and a hosted
 // user's page carries it over its session with the machine (D-345). The page that reads a cloud
 // session's room has no actions but pausing and resuming that session.
+// holdWhileShown runs drop when the daemon's own page is hidden and open when it is shown again, so
+// that a tab in the background holds none of the few connections a browser opens to one address,
+// which the streams of a handful of tabs would otherwise use up. A page that reaches its machine
+// another way, which defines VIEW, holds no connection open and is left as it is.
+function holdWhileShown(open,drop){
+  if(VIEW) return;
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) drop(); else open(); });
+}
 function post(path,body){
   if(VIEW&&VIEW.post) return VIEW.post(path,body);
   return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
@@ -692,7 +700,7 @@ function read(path){
       // Acknowledging shares the user's turns with the newcomer, so it is approved with the passkey
       // (D-496): the signing page brings the user back to this machine's identity page.
       b.onclick=()=>post('/room/ack',{roomId:state.room,user:n.user}).then(r=>{
-        if(r&&r.signUrl){ location.assign(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
+        if(r&&r.signUrl){ (window.cogmerGoSign||(u=>location.assign(u)))(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
         p.appendChild(document.createTextNode(' '+((r&&r.error)||'Not acknowledged.')));
       });
       p.appendChild(b);
@@ -1079,8 +1087,13 @@ function read(path){
         :p.online&&!p.sessions?'their machine has the room, and no session of theirs is in it yet':'no turns yet'):'')+'</span>').join(' ');
   }
 
-  let es;
+  // The daemon's own page holds its stream only while the tab is shown, since a browser opens only a
+  // few connections to one address and a request from the tab in front, such as making a link, would
+  // otherwise wait behind the streams of tabs in the background (holdWhileShown).
+  let es, retry;
   function connect(){
+    clearTimeout(retry);
+    if(es||(!VIEW&&document.hidden)) return;
     es=VIEW ? VIEW.stream('/stream?room=' + encodeURIComponent(ROOM)) : new EventSource('/stream?room=' + encodeURIComponent(ROOM));
     es.onopen=()=>{document.getElementById('connDot').className='dot live';
                    document.getElementById('connText').textContent='live';
@@ -1092,9 +1105,9 @@ function read(path){
     es.onerror=()=>{document.getElementById('connDot').className='dot down';
                     document.getElementById('connText').replaceChildren((VIEW&&VIEW.connDown&&VIEW.connDown())||'reconnecting');
                     if(lastState&&!lastState.structure) repaintSharing(lastState);
-                    es.close(); setTimeout(connect,1500);};
+                    es.close(); es=null; retry=setTimeout(connect,1500);};
   }
-  if(ROOM){ connect(); }
+  if(ROOM){ connect(); holdWhileShown(connect,()=>{ clearTimeout(retry); if(es){ es.close(); es=null; } }); }
   else {
     // The front page is this page with no room picked: the rooms pane and nothing else.
     document.getElementById('room').textContent='Rooms';
@@ -1258,7 +1271,7 @@ function read(path){
     const kind=n=>{ const l=node('label'); l.style.display='block'; const r=document.createElement('input'); r.type='radio'; r.name='kind'; r.value=n;
       l.append(r,' '+(n==='room'?'Room':'Enclave'),node('span','say',n==='room'
         ?' \u2014 everyone you let in reads the whole conversation.'
-        :' \u2014 the conversation stays on computers the people in it control, in their cloud sessions and on machines hosted only by operators you allow, and a newcomer reads only what is said after they arrive.'));
+        :' \u2014 the conversation stays on computers the people in it control, in their cloud sessions, and on hosted machines only where you allow their operator below'+(VIEW?', this machine included':'')+'. A newcomer reads only what is said after they arrive.'));
       return [l,r]; };
     const [roomL,roomR]=kind('room'), [encL,encR]=kind('enclave');
     roomR.checked=true;
@@ -1301,11 +1314,16 @@ function read(path){
   }
   if(CAN_ACT){ create.hidden=false; createClosed(); }
 
+  // Held only while the tab is shown, as the room's stream is (holdWhileShown).
+  let es, retry;
   function connect(){
-    const es=VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream');
+    clearTimeout(retry);
+    if(es||(!VIEW&&document.hidden)) return;
+    es=VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream');
     es.onmessage=m=>{ rooms=JSON.parse(m.data)||[]; loaded=true; render(); };
-    es.onerror=()=>{ es.close(); if(!loaded) render(); setTimeout(connect,1500); };
+    es.onerror=()=>{ es.close(); es=null; if(!loaded) render(); retry=setTimeout(connect,1500); };
   }
+  holdWhileShown(connect,()=>{ clearTimeout(retry); if(es){ es.close(); es=null; } });
   document.addEventListener('visibilitychange',render);
   setInterval(render,60000);
   render();

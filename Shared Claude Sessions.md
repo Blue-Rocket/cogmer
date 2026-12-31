@@ -3355,7 +3355,10 @@ The view:
 - exports the room as a Markdown file, with who wrote each turn, from which machine, when, and
   whether that peer is verified, leaving out each turn whose text has not reached this machine and
   saying how many it left out;
-- recovers missed events by itself.
+- recovers missed events by itself;
+- holds no connection to the machine open from a tab in the background, and catches up when the tab
+  is shown again, so that any number of the machine's pages open at once never leave the one in
+  front waiting for an answer.
 
 ## Thanking a colleague
 
@@ -3903,6 +3906,9 @@ asked for it and calmly otherwise; a calm line says how it was asked for; No is 
 signs nothing; and approving is a small answer beneath it, so that the user meets one pattern and the
 safe answer is always the easy one.
 
+The passkey's pages quote a room's name wherever they name it, whoever chose the name, so that every
+route names a room alike and a name a colleague chose reads as a name.
+
 The page that opens an invitation link, and the page that confirms a colleague's reply to one, ask
 their question the same way, so that every question about who reads a room has its safe answer first.
 
@@ -3980,8 +3986,9 @@ two ways back; their sessions are told the same, and that no turn of theirs sinc
 so that the assistant claims no delivery.
 
 Before a user removes a colleague, the room's list of who is in it says, beside that colleague, whom
-the user reaches only through them, and the question about removing them names those colleagues
-too, so that nobody is cut off by a removal the user did not know would do it. A
+the user reaches only through them, and the question about removing them and the signing page
+that approves it name those colleagues too, so that nobody is cut off by a removal the user did not
+know would do it. A
 colleague reached only through a broken chain counts as unreachable in every count of colleagues
 reachable, so that the count agrees with the room's list.
 

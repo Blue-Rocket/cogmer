@@ -672,6 +672,10 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	if st.Removed == nil || !st.Removed.Expelled || len(st.Removed.By) != 1 || st.Removed.By[0] != "ben" || st.Removed.Resuming {
 		t.Errorf("the page marks the room as %+v", st.Removed)
 	}
+	// The removed user's sessions share nothing with the room, so the page offers none a way to pause.
+	if len(st.OwnSessions) != 0 {
+		t.Errorf("the page offers the removed user's sessions a way to pause sharing: %+v", st.OwnSessions)
+	}
 	if st2, _ := pageAndExport(t, a, second); st2.Removed != nil {
 		t.Errorf("the page marks the other room as %+v", st2.Removed)
 	}

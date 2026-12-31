@@ -295,8 +295,7 @@ func (r LinkConfirm) Hash() [32]byte { return recordHash(r.signingBytes()) }
 // the link invites to). The link carries what it signs, and a reply copies it, so that the page that
 // confirms the reply checks the room against what the user's passkey named, whatever machine answers
 // the page. Label, Theirs, Unasked, FromPage, ByWords and Typed are what the signing page shows beside the record:
-// the name the user calls the colleague, whether a colleague chose the room's name, which the page then
-// quotes, and whether the user typed the command, asked in their own words, did not ask, or a click on a
+// the name the user calls the colleague, whether a colleague chose the room's name, and whether the user typed the command, asked in their own words, did not ask, or a click on a
 // page did. They are signed only
 // through Shown, a digest of them with Salt, so that whoever hands the signing page the record cannot
 // change what it shows and keep the hash, and the link carries the digest and none of them.
@@ -822,12 +821,10 @@ func mismatchText(roomShown string) string {
 		"If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page."
 }
 
-// roomShown is a room's name as a page shows it, quoted when a colleague chose it.
-func roomShown(name string, theirs bool) string {
-	if theirs {
-		return "\u201c" + name + "\u201d"
-	}
-	return name
+// roomShown is a room's name as a passkey's page shows it, quoted, so that a name a colleague chose reads
+// as a name and every route names a room alike.
+func roomShown(name string) string {
+	return "\u201c" + name + "\u201d"
 }
 
 // sentence is an error's text as a page shows it: capitalized, ending with a full stop.
@@ -936,13 +933,13 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 		a.Ask = nobodyAdded
 		a.Refused = fmt.Sprintf("You cancelled the invitation to %s that this reply from %s answers. %s’s page can’t tell, so let them know yourself. "+
 			"To add them after all, make a new invitation for them with Invite a colleague by link on the room’s page, and send it to them.",
-			roomShown(inv.RoomName, inv.Theirs), inv.Label, inv.Label)
+			roomShown(inv.RoomName), inv.Label, inv.Label)
 		return a
 	case errors.Is(err, errLinkMismatch):
 		// The page checks the record against the approval the reply carries before it names the room.
 		d.placeRoom(&a, inv.RoomName, now)
 		a.Ask = nobodyAdded
-		a.Refused = mismatchText(roomShown(inv.RoomName, inv.Theirs))
+		a.Refused = mismatchText(roomShown(inv.RoomName))
 		rec := inv.record(d.id.User)
 		a.Approved = &rec
 		return a
@@ -957,7 +954,7 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	for _, r := range inv.Replies {
 		if r.Peer == peer {
 			a.Ask, a.Done = "Nothing to confirm", true
-			a.Refused = fmt.Sprintf("You added %s to %s with this reply %s ago, so there is nothing more to do here.", inv.Label, roomShown(inv.RoomName, inv.Theirs), roughDuration(now.Sub(r.At)))
+			a.Refused = fmt.Sprintf("You added %s to %s with this reply %s ago, so there is nothing more to do here.", inv.Label, roomShown(inv.RoomName), roughDuration(now.Sub(r.At)))
 			return a
 		}
 	}
