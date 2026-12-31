@@ -191,9 +191,10 @@ func newGuestState(founding, invites, revokes []GuestEvent, counted, revoked []b
 
 	// d. Each revoked user's machines take the lowest cutoff any counted
 	// revocation no counted invitation lifted gives them, a machine a revocation
-	// leaves out getting 0 from it, so a cutoff only moves earlier (D-236), as a
-	// removal's does (D-220). A machine whose lowest is 0 is left out, which reads
-	// the same.
+	// leaves out getting 0 from it. A further revocation therefore only moves a
+	// cutoff earlier, as a removal's does (D-220), and a revocation once lifted
+	// sets none, so the lift can move it later (D-236). A machine whose lowest is
+	// 0 is left out, which reads the same.
 	for user, revs := range mine {
 		cut := map[string]int64{}
 		for m := range revs[0].Cutoffs {

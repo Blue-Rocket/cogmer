@@ -118,10 +118,10 @@ opened.
    would build it or why it waits. Report it as a question, with the lines of any item
    that mentions it. A changed decision that relies on a "not built" one, and does not say
    so, is a question too.
-9. **A decision made moot.** An existing active decision that the changed decision leaves
-   with nothing to govern, or that rests on something the changed decision removes. List
-   each as a finding, with the quote from each text, so that the moot decision is
-   withdrawn in the same change and does not wait for a later commit to find it.
+11. **A decision made moot.** An existing active decision that the changed decision leaves
+    with nothing to govern, or that rests on something the changed decision removes. List
+    each as a finding, with the quote from each text, so that the moot decision is
+     withdrawn in the same change and does not wait for a later commit to find it.
 
 Look at only the changed decisions and the "not built" ones they cite or rely on. Do not
 sweep the status of every decision on each run.
