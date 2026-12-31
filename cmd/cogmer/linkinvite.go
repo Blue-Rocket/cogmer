@@ -551,8 +551,8 @@ func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool,
 
 // linkLabelFree refuses a name the user already calls a colleague by, whom they invite with no link.
 // A colleague in the room already is said to be there, since there is nothing to invite them to. For
-// one who is not, a click on a page, which may be a hosted page whose user has no terminal, is told what
-// to ask in a session, and a command is told the command.
+// one who is not, a click on a page is told that no link is needed, since the page invites them with
+// no link (handleRoomInvite), and a command is told the command.
 func (d *Daemon) linkLabelFree(label, roomID string, fromPage bool) error {
 	if err := d.members.NameFree(label, ""); err != nil {
 		var taken *NameTakenError
@@ -564,7 +564,7 @@ func (d *Daemon) linkLabelFree(label, roomID string, fromPage bool) error {
 			return fmt.Errorf("%s is already in %s, so there is nothing to invite them to. To invite someone else, give them another name", label, room)
 		}
 		if errors.As(err, &taken) && fromPage {
-			return fmt.Errorf("you already call a colleague %s, so they need no link: ask Claude in a session in this room to invite %s. To invite someone new, give them another name", label, label)
+			return fmt.Errorf("you already call a colleague %s, so they need no link. To invite someone new, give them another name", label)
 		}
 		if errors.As(err, &taken) {
 			return fmt.Errorf("you already call a colleague %s; to invite them, which needs no link, run %s", label, inEachHost("room-invite "+label))
@@ -1753,6 +1753,51 @@ type linkInviteResponse struct {
 	// makes the link, shown once the signing page brings the user back (D-499, making an invitation link
 	// takes the user's passkey, which signs the room the link invites to).
 	SignURL string `json:"signUrl,omitempty"`
+	// Known is the key of the colleague the user already calls the name a page asked a link for, who is
+	// not in the room, and whom the page invites with no link instead (D-478, an act that changes who
+	// may read a room or whom the user knows completes only on the user's passkey).
+	Known string `json:"known,omitempty"`
+}
+
+// knownOutsideRoom is the key of the colleague the user already calls name, when that colleague is not
+// in the room roomID, or "".
+func (d *Daemon) knownOutsideRoom(roomID, name string) string {
+	var taken *NameTakenError
+	if err := d.members.NameFree(sanitizeName(name), ""); !errors.As(err, &taken) {
+		return ""
+	}
+	if d.userInRoom(roomID, taken.Existing) || !d.members.Knows(taken.Existing) {
+		return ""
+	}
+	return taken.Existing
+}
+
+// knownColleagueAnswer is what a page's request for a link is told when the name is a colleague's whom
+// the user already knows and the room does not hold: the colleague's key, which the page invites by,
+// and words for a page that does not.
+func knownColleagueAnswer(name, key string) linkInviteResponse {
+	return linkInviteResponse{Known: key, Error: fmt.Sprintf("you already call a colleague %s, so they need no link", sanitizeName(name))}
+}
+
+// handleRoomInvite puts the invitation of a colleague the user already knows, whom the room's page
+// names, to the user's passkey, as the command's invitation of a known colleague is (D-478, an act that
+// changes who may read a room or whom the user knows completes only on the user's passkey or a
+// colleague's own act), on a computer's page and on a hosted page alike (D-452, the hosted machine's
+// page offers what the pages of a user's own computer offer).
+func (d *Daemon) handleRoomInvite(w http.ResponseWriter, r *http.Request) {
+	d.roomPageAct(w, r, actInvite, func(room Room, user string) string {
+		switch {
+		case user == d.id.User:
+			return "You are in " + room.RoomName + " already."
+		case !d.members.Knows(user):
+			return "You do not know that colleague, so they are invited by link."
+		case d.userInRoom(room.RoomID, user):
+			return d.knownAs(user) + " is in " + room.RoomName + " already."
+		case refuseColleagueWithoutPasskey(user) != nil:
+			return "That colleague is not a passkey user, and only a passkey user takes part in a room."
+		}
+		return ""
+	})
 }
 
 // handleLinkInvite is a click on a hosted machine's room page that invites a colleague by link. The
@@ -1767,6 +1812,12 @@ func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
+	}
+	if room, err := d.members.FindRoom(req.Room); err == nil {
+		if key := d.knownOutsideRoom(room.RoomID, req.Name); key != "" {
+			writeJSON(w, knownColleagueAnswer(req.Name, key))
+			return
+		}
 	}
 	if why := d.unreachableForLinks(r.Context()); why != "" {
 		writeJSON(w, linkInviteResponse{Error: why})
@@ -1828,6 +1879,12 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		writeJSON(w, linkInviteResponse{Error: "give the colleague you are inviting a name"})
 		return
+	}
+	if req.Session == "" {
+		if key := d.knownOutsideRoom(room.RoomID, name); key != "" {
+			writeJSON(w, knownColleagueAnswer(name, key))
+			return
+		}
 	}
 	asked := actRequest{Act: actInvite, Session: req.Session, RoomID: room.RoomID, Operand: name, Names: req.Names}
 	byWords := false

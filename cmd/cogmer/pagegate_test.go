@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
@@ -397,5 +399,62 @@ func TestAnApprovalSignedSecondsAfterItWasAskedForCompletesTheAct(t *testing.T) 
 	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res["signUrl"]), &done)
 	if done.Status != "act" || m.d.members.Label(rachel) != "Bob" {
 		t.Fatalf("a passkey answering after a second did not complete the act: %+v", done)
+	}
+}
+
+// A name the room's page is asked to make a link for that the user already calls a colleague by, who is
+// not in the room, makes no link: the page is given the colleague's key, and inviting them from the page
+// admits nobody until the user's passkey approves it, on a computer's page as on a hosted page, so that a
+// user whose only machine is hosted can let in a colleague they already know (D-478, an act that changes
+// who may read a room or whom the user knows completes only on the user's passkey or a colleague's own
+// act; D-452, the hosted machine's page offers what the pages of a user's own computer offer).
+func TestInvitingAKnownColleagueFromTheRoomsPageWaitsForThePasskey(t *testing.T) {
+	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	if err := a.d.members.Allow(ben.id, "Ben"); err != nil {
+		t.Fatal(err)
+	}
+	am := &machine{d: a.d}
+	admitted := func() bool {
+		g := a.d.guestList(room.RoomID)
+		return g != nil && g.Admitted[ben.id]
+	}
+	var link linkInviteResponse
+	am.local(t, "/link/invite", linkInviteRequest{Room: room.RoomID, Name: "Ben"}, &link)
+	if link.Known != ben.id || link.SignURL != "" {
+		t.Fatalf("a link asked for a known colleague's name was answered %+v", link)
+	}
+	for _, who := range []string{ana.id, newPasskeyTestUser(t, "cal").id} {
+		var refused passkeyPage
+		am.local(t, "/room/invite", map[string]string{"roomId": room.RoomID, "user": who}, &refused)
+		if refused.Error == "" || refused.Status == "sign" {
+			t.Fatalf("inviting someone who is not a known colleague was answered %+v", refused)
+		}
+	}
+	var page passkeyPage
+	am.local(t, "/room/invite", map[string]string{"roomId": room.RoomID, "user": ben.id}, &page)
+	if page.Status != "sign" || page.SignURL == "" || admitted() {
+		t.Fatalf("the click admitted the colleague, or did not go to the passkey: %+v", page)
+	}
+	noCards(t, am)
+	raw, _ := json.Marshal(page.Record)
+	var rec ActApproval
+	if json.Unmarshal(raw, &rec) != nil || !rec.FromPage || rec.Act != actInvite || rec.Subject != ben.id {
+		t.Fatalf("the signing page would be asked to approve %s", raw)
+	}
+	var done actResult
+	am.local(t, "/identity/passkey/signed", signedBy(t, ana.passkey.key, "Y3JlZA", page), &done)
+	if done.Status != "act" || !admitted() {
+		t.Fatalf("the passkey's approval did not admit the colleague: %+v", done)
+	}
+	var again passkeyPage
+	am.local(t, "/room/invite", map[string]string{"roomId": room.RoomID, "user": ben.id}, &again)
+	if !strings.Contains(again.Error, "already") {
+		t.Errorf("inviting a colleague in the room again was answered %+v", again)
+	}
+	// The hosted page reaches the same route over its session.
+	if _, pattern := a.d.hostedMux().(*http.ServeMux).Handler(httptest.NewRequest(http.MethodPost, "/room/invite", nil)); pattern != "/room/invite" {
+		t.Errorf("the hosted page's routes give /room/invite to %q", pattern)
 	}
 }

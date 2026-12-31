@@ -307,3 +307,34 @@ func copyFile(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+// A paused session whose binding is written again, as a join of the room it is in writes it, and whose
+// daemon opens the membership database again, as a restart does, is still paused, and its next turn is
+// not sent.
+func TestAPauseOutlastsJoiningTheSameRoomAgainAndReopeningTheDatabase(t *testing.T) {
+	r := newPauseRig(t)
+	room, err := r.d.members.PauseSession("mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if !r.d.members.SessionPaused("mine") {
+		t.Fatal("joining the same room again took the session out of its pause")
+	}
+	r.d.members.Close()
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	r.d.members = m
+	if !r.d.members.SessionPaused("mine") {
+		t.Fatal("opening the database again took the session out of its pause")
+	}
+	r.prompt("p1", "PRIVATE AFTER REJOINING")
+	if r.sent("PRIVATE AFTER REJOINING") {
+		t.Error("a paused session's turn was sent after it joined its room again")
+	}
+}

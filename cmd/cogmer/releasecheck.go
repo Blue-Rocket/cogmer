@@ -103,6 +103,19 @@ type newestRelease struct {
 	mu      sync.Mutex
 	version string
 	dist    distribution
+	minimum string
+}
+
+func (n *newestRelease) setMinimum(v string) {
+	n.mu.Lock()
+	n.minimum = v
+	n.mu.Unlock()
+}
+
+func (n *newestRelease) getMinimum() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.minimum
 }
 
 func (n *newestRelease) set(v string) {
@@ -156,6 +169,9 @@ func (d *Daemon) fetchNewestRelease(ctx context.Context, client *http.Client, ur
 	}
 	d.newest.set(v)
 	d.newest.setDistribution(dist)
+	min := parseMinimumPlugin(body)
+	d.newest.setMinimum(min)
+	d.settlePluginMinimum(true, min)
 	return nil
 }
 
@@ -166,6 +182,7 @@ func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Dur
 	for {
 		if err := d.fetchNewestRelease(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("release: reading the newest release's version: %v", err)
+			d.settlePluginMinimum(false, "")
 		}
 		select {
 		case <-ctx.Done():
@@ -191,14 +208,24 @@ type releaseState struct {
 	Reinstall  string       `json:"reinstall,omitempty"`
 	Copies     []pluginCopy `json:"copies,omitempty"`
 	CodexHooks string       `json:"codexHooks,omitempty"`
+	// Minimum is the oldest plugin the program or the domain serves, and TooOld says that this
+	// program's own version is older than it, as in a cloud session whose plugin the domain no longer
+	// serves (D-504).
+	Minimum string `json:"minimum,omitempty"`
+	TooOld  bool   `json:"tooOld,omitempty"`
 }
 
 func (d *Daemon) releaseState() releaseState {
 	st := releaseState{Version: version, Newest: d.newest.get()}
 	st.Outdated = st.Newest != "" && pluginOlderThan(st.Version, st.Newest)
+	st.Minimum = newerVersion(oldestPluginServed, d.newest.getMinimum())
+	st.TooOld = st.Minimum != "" && pluginOlderThan(st.Version, st.Minimum)
 	if st.Newest != "" && !d.isTask() {
 		update, reinstall := updatePrompt(os.Getenv(distributionVar)), installLine(os.Getenv(distributionVar))
 		st.Copies = outdatedCopies(d.homeDirectory(), st.Newest, update, reinstall)
+		for i := range st.Copies {
+			st.Copies[i].TooOld = st.Minimum != "" && pluginOlderThan(st.Copies[i].Version, st.Minimum)
+		}
 		if st.Outdated || len(st.Copies) > 0 {
 			st.Update, st.Reinstall = update, reinstall
 		}

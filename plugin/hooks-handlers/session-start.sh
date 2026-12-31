@@ -121,6 +121,30 @@ if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = ne
   fi
 fi
 
+# A plugin older than the oldest one its program or its domain serves shares nothing, since its hooks
+# fail open, so a session of it that is in a room says so when it starts, with how to update, while the
+# plugin is that old. A session in no room, and a session whose plugin is served, is told nothing (D-504,
+# a program or a domain names the oldest plugin it serves, and a session whose plugin is older says so
+# when it starts). The check reads plugin-minimum as it is when the session starts and never waits for
+# the daemon to write it, so a file missing or out of date shows the line at a later session start or
+# on the pages. Only when this plugin is older does it read the payload the host gave, which names the
+# session, as every other hook reads its payload, and run the program for the line, within the second
+# bounded_line allows a line a mark asks for. A line that ran past its second leaves the notices below
+# to a later hook.
+notice_late=0
+start_payload=""
+if [ -z "$ct_notice" ] && plugin_too_old; then
+  start_payload="$(cat)"
+fi
+if [ -n "$start_payload" ] && session_in_room "$start_payload" "$host" && notice_bin="$(cogmer_binary)"; then
+  plugin_root="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
+  old_line="$(CLAUDE_PLUGIN_ROOT="$plugin_root" COGMER_HOST="$host" bounded_line "$notice_bin" notice --plugin)" || notice_late=1
+  if [ -n "$old_line" ]; then
+    ct_context="$ct_context $(json_safe "$old_line") Nothing is captured or shared in any room until it updates; this is the reason."
+    ct_notice="$old_line"
+  fi
+fi
+
 # A machine `cogmer rekey` gave a new key after a restore is refused by every colleague until its
 # user's passkey signs where it runs (D-419, a machine given a new key after a restore waits for its
 # user's passkey to sign where it runs), and the re-key leaves a mark that says so. While the mark is
@@ -131,8 +155,7 @@ fi
 # says nothing once the passkey has signed, so a mark left behind costs one run. A notice that ran
 # past its second leaves the install's notice below to a later hook, usually the session's first prompt, so that the session start
 # waits for one second at most.
-notice_late=0
-if [ -z "$ct_notice" ] && [ "$host" = claude ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
+if [ -z "$ct_notice" ] && [ "$notice_late" = 0 ] && [ "$host" = claude ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
   ct_notice="$(bounded_line "$notice_bin" notice --restored)" || notice_late=1
 fi
 

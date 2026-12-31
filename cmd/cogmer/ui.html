@@ -835,6 +835,9 @@ function read(path){
           // shows the link here, where they asked for it.
           if(r.signUrl&&VIEW&&VIEW.inviteReturn){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:VIEW.inviteReturn({room:inviteRoom,roomName:roomTitle,name:name.value.trim()})})); return; }
           if(r.signUrl&&!VIEW){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+location.pathname})); return; }
+          // A colleague the user already knows needs no link, and is invited on the user's passkey as Remove
+          // removes one, going straight to the signing page.
+          if(r.known){ inviteKnown(r.known); return; }
           inviteError=r.error||'No link was made.'; renderInvite();
         });
       });
@@ -861,6 +864,15 @@ function read(path){
       parts.push(p);
     });
     inviteEl.replaceChildren(...parts);
+  }
+  // inviteKnown invites a colleague the user already knows to the room the page shows, which completes on
+  // the user's passkey (D-478, an act that changes who may read a room or whom the user knows completes only
+  // on the user's passkey or a colleague's own act).
+  function inviteKnown(user){
+    post('/room/invite',{roomId:inviteRoom,user}).then(r=>{
+      if(r&&r.signUrl){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:location.origin+(VIEW?'/identity':location.pathname)})); return; }
+      inviteError=(r&&r.error)||'the request failed.'; renderInvite();
+    });
   }
   function showInvite(state){
     inviteEl.hidden=!CAN_ACT||!!state.removed;
@@ -1349,8 +1361,12 @@ function read(path){
     if(st.codexHooks) div.append(p(st.codexHooks));
     // Each host's copy of the plugin that is older than the newest release gets its own line and
     // its one way to update.
+    // A copy older than the oldest plugin the program or the domain serves shares nothing until it
+    // updates, and its line says so (D-504).
     for(const c of (st.copies||[])){
-      div.append(p('cogmer in '+c.host+' is '+c.version+', and '+st.newest+' is out.'));
+      div.append(p(c.tooOld
+        ?'cogmer in '+c.host+' is '+c.version+', which is too old to share anything until it updates. '+st.newest+' is out.'
+        :'cogmer in '+c.host+' is '+c.version+', and '+st.newest+' is out.'));
       const s=c.step;
       if(!s) continue;
       div.append(p(s.say));

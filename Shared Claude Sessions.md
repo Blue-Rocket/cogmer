@@ -2306,6 +2306,10 @@ An invitation for a name the user already calls a colleague in the room by makes
 says that the colleague is already in the room, so that the user is told what is true rather
 than how to invite someone who needs no invitation.
 
+An invitation made on the room's page for a name the user already calls a colleague outside the
+room by makes no link, and lets that colleague in once the user's passkey approves it, so that a
+user whose only machine is hosted can let in a colleague they already know.
+
 A user still in a room but cut off from it, who opens an invitation to that room, is told so
 on the invitation's page, and after accepting is told that sessions of theirs in the room carry
 on there with nothing to join, so that the page never reads as a first invitation.
@@ -4324,6 +4328,12 @@ each with its version and its one way. A copy that updates from the download Cla
 button made is updated by a button that fills in the update in a new Code tab session. What
 Codex asks after an update, to trust cogmer's hooks again, is said with the way to update a copy in
 Codex. The notices say what to do, and nothing of how cogmer is installed.
+
+A session in a room whose plugin is older than the oldest plugin its program or its domain still
+serves shows its user one line when it starts, saying that the plugin shares nothing until it updates and how to
+update it, and the user's pages mark that copy as too old, so that a user whose plugin a release has
+left behind is told at once rather than losing collaboration with nothing on the screen. A session
+in no room, or whose plugin is served, is told nothing of it.
 
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the

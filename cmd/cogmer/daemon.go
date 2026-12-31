@@ -345,6 +345,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/room/guests", guardLocal(d.handleLocalGuestChange))
 	mux.HandleFunc("/room/ack", guardLocal(d.handleRoomAck))
 	mux.HandleFunc("/room/revoke", guardLocal(d.handleRoomRevoke))
+	mux.HandleFunc("/room/invite", guardLocal(d.handleRoomInvite))
 	// Acts that wait for the user on their page, until the passkey approves or the user dismisses
 	// them (D-478; D-482).
 	d.actRoutes(mux)
