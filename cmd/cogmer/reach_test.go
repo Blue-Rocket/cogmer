@@ -231,3 +231,35 @@ func TestARemovedUsersRoomStatusClaimsNoTurnReachesThem(t *testing.T) {
 		t.Errorf("a removed user's room status says of a colleague:\n%s", out.String())
 	}
 }
+
+// A colleague let in whose machine has not joined the room is counted as let in with no session yet,
+// and never as a colleague who cannot be reached, while one whose machine has joined counts as before.
+func TestAColleagueLetInWhoseMachineHasNotJoinedIsNotCountedUnreachable(t *testing.T) {
+	st := uiState{Guests: []uiGuest{
+		{PeerID: "me", Self: true, State: "guest", Verified: true},
+		{PeerID: "hana", State: "guest", Verified: true},
+		{PeerID: "ivo", State: "guest", Verified: true, Joined: true},
+	}, Peers: []uiPeer{{PeerID: "ivo", Online: true}}}
+	s := summarize(Room{RoomName: "sunset-tundra"}, st)
+	if s.NotJoined != 1 || s.Colleagues != 1 || s.Reachable != 1 {
+		t.Errorf("the room counts %d let in with no session, and %d of %d colleagues reachable; want 1, and 1 of 1", s.NotJoined, s.Reachable, s.Colleagues)
+	}
+}
+
+// The room status gives each colleague's host line, labelled, so that an assistant asked where a
+// colleague's machine runs says what the room's page says (D-506, a colleague is shown where a
+// newcomer's machine runs before admitting them).
+func TestTheRoomStatusGivesEachColleaguesHostLine(t *testing.T) {
+	rows := []guestRow{
+		{Name: "you", ID: "ed25519:" + strings.Repeat("a", 43), Self: true},
+		{Name: "Kira", ID: "ed25519:" + strings.Repeat("b", 43), Host: hostedByLine("cogmer.dev")},
+		{Name: "Jun", ID: "ed25519:" + strings.Repeat("c", 43), Host: hostSelf},
+	}
+	var out bytes.Buffer
+	renderGuests(&out, "squall-overlook", rows, nil, nil, true)
+	for _, want := range []string{"Host: Hosted by cogmer.dev", "Host: " + hostSelf} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the room status lacks %q:\n%s", want, out.String())
+		}
+	}
+}

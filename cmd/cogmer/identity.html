@@ -597,7 +597,7 @@ function pendingDone(kind, deadline){
 // before accepting; D-506, a colleague is shown where a newcomer's machine runs before admitting them).
 function hostedCard(p){
   if(!p.host) return '';
-  return `<p id="host" class="host" style="margin:8px 0 0">${esc(p.host)}</p>`;
+  return `<p id="host" class="host" style="margin:8px 0 0">Host: ${esc(p.host)}</p>`;
 }
 function pendingCard(){
   const p = state && state.pending;

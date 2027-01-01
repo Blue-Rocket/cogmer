@@ -233,6 +233,34 @@ func TestOpeningARoomsViewWakesItsAddresses(t *testing.T) {
 	}
 }
 
+// A session joining a room wakes the room's addresses, so that a turn a colleague wrote just before
+// the join, whose nudge went only to the machines that held the room then, reaches the new session's
+// first message rather than waiting out a quiet room's slow poll (handleRoomJoined).
+func TestASessionJoiningARoomWakesItsAddresses(t *testing.T) {
+	a := newOfflinePeer(t, "room-pace", "pace")
+	srv := httptest.NewServer(a.d.LocalRoutes())
+	defer srv.Close()
+	resp, err := localPost(srv.Client(), srv.URL+"/room/joined", []byte(`{"room":"room-pace"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the join's wake answered %s", resp.Status)
+	}
+	a.d.pace.mu.Lock()
+	woken := a.d.pace.woken["room-pace"]
+	a.d.pace.mu.Unlock()
+	if !woken.After(time.Now().Add(-time.Minute)) {
+		t.Error("a session joining the room did not wake its addresses")
+	}
+	if resp, err := localPost(srv.Client(), srv.URL+"/room/joined", []byte(`{"room":"room-other"}`)); err != nil {
+		t.Fatal(err)
+	} else if resp.Body.Close(); resp.StatusCode == http.StatusOK {
+		t.Error("a wake for a room this machine does not hold was taken")
+	}
+}
+
 // A colleague whose machine answered its last poll is online while it is polled slowly
 // in a quiet room, and one whose polls fail after it answered, or that has not answered
 // for longer than the longest wait between polls, is not (D-305; D-194, a colleague this

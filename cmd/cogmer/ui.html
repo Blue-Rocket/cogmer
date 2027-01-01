@@ -437,7 +437,7 @@ function read(path){
     const p=document.createElement('p');
     const b=document.createElement('b'); b.textContent='You were removed from this room';
     p.append(b,' by '+(s.by||[]).join(' and ')+((s.letBackInBy||[]).length?', after '+s.letBackInBy.join(' and ')+' let you back in from an earlier removal':'')+'. '+(s.stays||'')+' You can still read the room up to then here. Your new turns no longer reach the room, and its new turns no longer reach you. '
-      +'What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room.'
+      +'What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room, and each session of yours still in the room shares again, with no need to join.'
       +(s.resuming?' A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.'
         +(heldWords(s.held)?' The '+heldWords(s.held)+' you wrote here while removed then reach the room.':''):''));
     removed.replaceChildren(p);
@@ -1352,9 +1352,14 @@ function read(path){
       else a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);
-      if(r.sessions) bits.push(['in',r.sessions===1?'a session of yours is in it':r.sessions+' sessions of yours are in it']);
+      // A removed user's sessions in the room share nothing until a colleague lets them back in, and then
+      // share again with no join (D-241, an expelled user is told, through the refusal that carries the
+      // revocation), so the list says both rather than that they are in it.
+      if(r.sessions) bits.push(r.removed?['warn',r.sessions===1?'a session of yours waits in it, sharing again once you\u2019re let back in':r.sessions+' sessions of yours wait in it, sharing again once you\u2019re let back in']
+        :['in',r.sessions===1?'a session of yours is in it':r.sessions+' sessions of yours are in it']);
       if(r.paused) bits.push(['warn',r.paused===r.sessions?(r.paused===1?'paused':'all paused'):r.paused+' paused']);
       if(r.colleagues) bits.push(['',r.reachable+' of '+r.colleagues+(r.colleagues===1?' colleague':' colleagues')+' reachable']);
+      if(r.notJoined) bits.push(['',r.notJoined===1?'1 colleague let in, no session yet':r.notJoined+' colleagues let in, no session yet']);
       if(r.waiting) bits.push(['warn',r.sessions?r.waiting+' for your assistant at your next message':r.waiting+' waiting for a session of yours here']);
       if(r.showOnly) bits.push(['','show only']);
       if(on) bits.push(['','also on '+on]);

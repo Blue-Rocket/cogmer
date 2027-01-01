@@ -425,6 +425,10 @@ func bindInvokingSession(m *Membership, r Room) {
 		log.Fatalf("%v", err)
 	}
 	fmt.Printf("this session is now in %s. From the next message on, its turns are shared with the room.\n", r.RoomName)
+	// The daemon polls the room's colleagues at once, so that the session's first message is given a
+	// turn written just before the join. A daemon that is not running has nothing to poll, so a
+	// failure changes nothing here.
+	_ = postLocalWithin("/room/joined", map[string]string{"room": r.RoomID}, &struct{}{}, time.Second)
 	if h, err := currentHost(); err == nil && h != nil {
 		h.Preflight(r.RoomName)
 	}
@@ -1948,6 +1952,9 @@ func runGuests() {
 		for _, p := range g {
 			row := guestRow{Name: names[p], ID: p, Self: p == id.Peer(), Founder: founders[p]}
 			row.Trust, row.Name = guestTrust(m, trust, p, row.Name, vouchName)
+			if !row.Self {
+				row.Host = m.colleagueHostLine(p, time.Now())
+			}
 			rows = append(rows, row)
 		}
 		// A user removed from the room is no longer on its list, and is told so here,
@@ -1974,11 +1981,13 @@ func runGuests() {
 		// the status names the page's way first (D-235, a room's one guest list, changed by any guest).
 		if !removed {
 			fmt.Print("\n" + commandText("To remove a colleague from the room for everyone, use the Remove button beside them on the room's page, or\n"+
-				"send /cogmer:room-remove <name> in a session in the room. To let back in someone reached through a\n"+
-				"colleague who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
+				"send /cogmer:room-remove <name> in a session in the room. To let a removed colleague you know back in,\n"+
+				"press Invite a colleague by link on the room's page and type their name: one passkey tap adds them at once,\n"+
+				"with no link, as /cogmer:room-invite <name> does. Someone you do not know, such as someone reached through\n"+
+				"a colleague who was removed, gets an invitation link from the same field, which their reply completes.\n"))
 		}
 		if removed {
-			fmt.Println("\nThis session's turns stay on this machine while you are removed from the room.")
+			fmt.Println("\nThis session's turns stay on this machine while you are removed from the room. This session stays in it, and shares again once a colleague lets you back in, with no need to join.")
 		} else {
 			fmt.Print("\n" + sharingStatus(m, sessionID()))
 		}
@@ -2235,6 +2244,10 @@ type guestRow struct {
 	// Removed says the user was removed from the room, so that nothing is said of the guest's turns
 	// reaching the user or of reaching their machine, since no turn passes either way.
 	Removed bool
+	// Host is where a colleague's machine runs, in the one line the pages show of it (D-506, a
+	// colleague is shown where a newcomer's machine runs before admitting them), so that an assistant
+	// asked says what the room's page says.
+	Host string
 }
 
 // removedRowLine is what the room status says of each colleague to a user removed from the room.
@@ -2324,6 +2337,9 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 		}
 		if g.Trust != "" {
 			fmt.Fprintf(w, "    %s\n", g.Trust)
+		}
+		if g.Host != "" {
+			fmt.Fprintf(w, "    Host: %s\n", g.Host)
 		}
 		line := reachLine(byID[g.ID], daemonUp)
 		if line == "reachable" && strings.Contains(g.Trust, noLongerPass) {

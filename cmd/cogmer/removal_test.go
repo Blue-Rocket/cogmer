@@ -719,6 +719,14 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	if notes := strings.Join(removedNotes(roomStanding{Removed: true}, first.RoomName, "ben"), " "); strings.Contains(notes, "shares") {
 		t.Errorf("an invitation back to a user who wrote nothing while removed says: %s", notes)
 	}
+	// The sessions still in the room share again once the user is let back in, with no join, and the
+	// invitation back says so rather than leaving the user to bring a session in (D-241).
+	if in := len(a.d.members.SessionIDsInRoom(first.RoomID)); in == 0 || stand.Sessions != in {
+		t.Errorf("the standing counts %d sessions still in the room, where %d are", stand.Sessions, in)
+	}
+	if notes := strings.Join(removedNotes(roomStanding{Removed: true, Sessions: 1}, first.RoomName, "ben"), " "); !strings.Contains(notes, "Your session still in "+first.RoomName+" shares with it again once ben lets you back in, with no need to join.") {
+		t.Errorf("an invitation back to a user whose session stayed in the room says: %s", notes)
+	}
 	if err := a.d.members.RecordResumption(first.RoomID, "x", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"sync"
 	"time"
 )
@@ -87,6 +90,26 @@ func (d *Daemon) roomOpened(roomID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.wakeLocked(roomID, time.Now())
+}
+
+// handleRoomJoined wakes the addresses a room is asked of, because a session here just joined it. A
+// colleague's machine nudges only the machines it knows hold the room, so a turn written just before
+// the join reaches this machine at its next poll of that colleague, which a quiet room's pacing can put
+// after the new session's first message; polling at once gives that message the turn.
+func (d *Daemon) handleRoomJoined(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Room string `json:"room"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if _, ok := d.members.RoomByID(req.Room); !ok {
+		http.Error(w, "no such room here", http.StatusNotFound)
+		return
+	}
+	d.roomOpened(req.Room)
+	writeJSON(w, struct{}{})
 }
 
 func (p *pollPace) wakeLocked(roomID string, now time.Time) {

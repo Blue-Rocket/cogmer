@@ -2174,6 +2174,15 @@ gave, by the name the guest who verified them gave them when the user accepts th
 chain, or by the name they claim, or by the derived name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
+A room's status gives beside each colleague the line the room's page shows of where their machine runs,
+labeled as the host, so that an assistant asked where a colleague's machine runs answers what the page
+says.
+
+A room's entry on the list of rooms counts a colleague let in whose machine has not joined the room,
+and who has written nothing in it, as let in with no session yet, and never as a colleague who cannot
+be reached, so that a let-in that worked never reads as a fault while the colleague has yet to bring a
+session in.
+
 A room's status lists the user's own machines that have joined the room one by one, by
 name, with whether this machine can reach each, so that a user can tell which of their
 own machines is out of step with the room.
@@ -2237,6 +2246,15 @@ their machine unless a colleague lets them back in, and then reaches the room. A
 would let them back in says, before they accept it, that accepting shares what they wrote while
 removed, counted as the room's page shows it, in messages and answers, so that nothing a removed user
 took to be private reaches the room without their knowing.
+
+A removed user's sessions that stay in the room share with it again, with no join, once a colleague
+lets the user back in. Everything that tells a removed user about the removal, an invitation back or
+being let back in says so, naming the sessions still in the room, and none of it asks them to bring in
+a session that is already there; where no session of theirs is still in the room, it says how one
+joins. The colleague who lets them back in by link is told the same of those sessions before how any
+other session joins. The list of rooms says a removed user's session is in the room only with that it
+shares again once they are let back in. So a user let back in knows which of their sessions share, and never takes
+a session that is sharing for one that is not.
 
 Forgetting a colleague is the forgetting user's act alone. It discards the colleague on
 every one of that user's machines, and the colleague's turns stop reaching that user,
@@ -3893,6 +3911,9 @@ unknown" otherwise, one the colleague's passkey says is hosted with no operator'
 it, since colleagues' machines refuse it until the certificate arrives, so that the inviting user
 learns where the colleague's turns will be kept before admitting them, as the hosted sign-up promises
 its users, and is never shown a place nothing confirms.
+
+Wherever that line stands on its own, on a page or in what a session is told, it is labeled as the
+host, so that a user reads it as where the machine runs and not as a heading.
 
 The same line is shown the other way. Before the tap that accepts an invitation, the invitation's
 page and each page that signs the acceptance show where the inviting user's machine runs. A user a
