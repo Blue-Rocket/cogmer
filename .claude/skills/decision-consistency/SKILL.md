@@ -12,7 +12,9 @@ background: false
 No test reads two decisions against each other: the tests check that each entry is
 well formed and that what it cites exists. This check reads the decisions a push
 changes beside the active decisions they touch, and reports where they disagree. It
-reports and never edits a decision. The person decides what to change.
+reports and never edits a decision. The agent that acts on the report settles each
+finding and records why, except a change to `docs/values.md` or the reversal of a
+decision that records the person's words, which it leaves to the person.
 
 Run it once for each candidate, when its branches are merged into `staging`, over every
 decision the candidate changes, and not for each branch or after each edit to a decision.
@@ -99,8 +101,8 @@ opened.
    open item that says such a decision becomes active once the step is taken is a finding.
    A decision that says "active" and that nothing in the code, the tests or `docs/open.md`
    bears on is a question and not a finding, since a decision can govern a choice that no
-   code names. Whether a decision is built in full is the person's to judge: say what the
-   code covers and what the decision says, and stop there.
+   code names. Whether a decision is built in full is for the agent acting on the report to judge:
+   say what the code covers and what the decision says, and stop there.
 8. **An old-form entry edited and left in the old form.** A changed decision that is not
    a tombstone has no
    **Why a decision.**, and the change edits more than its citations' numbers and few
@@ -147,7 +149,7 @@ The search leaves out open work, which cites what it concerns and is deleted, an
 that use decision numbers as sample cases. These are candidates, not findings. Name each with
 its title from the index, and for each say in one sentence whether it reads as still clearing
 W-43, judging by the title and opening the entry only where the title leaves it open. Never rewrite or retire one: a change that
-has to edit an entry judges it (W-46), and the person decides whether to make such a change.
+has to edit an entry judges it (W-46), and the agent acting on the report decides whether to make such a change.
 
 Report a finding only when you can quote both texts. Report a reading that is
 arguable as a question. Do not report wording or style; the writing-review skill

@@ -60,10 +60,13 @@ and how to run it.
   edited after its check is checked again at the push, and one left unchanged never is. A
   short summary of
   its findings goes to the person. Fix the clear findings and push once a check of the
-  final text leaves nothing open. Settle an arguable finding that the decisions, the
-  values or the person's standing instructions answer, and say so as a choice of your own;
-  leave to the person a change to the values, the reversal of a decision that records
-  their words, and a question about what the user experiences or how the system is built.
+  final text leaves nothing open. Settle every other finding yourself, including one about
+  what the user experiences or how the system is built, record why in the decision, and
+  say so as a choice of your own; never put your own choice under "The maintainer's
+  words". Leave to the person a change to `docs/values.md`, the reversal of a decision
+  that records their words, and anything that cannot be undone, costs new money or weakens
+  a security or privacy protection: write down the question, the options and your
+  recommendation, and go on with work that does not depend on it.
 - **Corrections are clean replacements.** Leave no superseded text, and do not narrate
   what the old text said.
 - **Give every `§`, `D-NNN` and `B-NN` a few words**, such as "D-054 (verification
@@ -209,6 +212,17 @@ rewrites, and push `staging`. Run `scripts/stage.sh` on that commit, and install
 `Blue-Rocket/cogmer-staging` as `README.md` says for the distribution repository. Once
 the maintainer's test of the candidate passes, fast-forward `main` to `staging`, push
 `main`, and run `scripts/publish.sh` on that commit.
+
+- **Release to staging as often as it is useful, without asking.** Merging into `staging`,
+  bumping the version, running `release.sh`, pushing `staging`, running `stage.sh`, moving
+  the hosting repository's `staging` branch and servers to match, installing the candidate
+  and starting the next usability run need nobody's approval, since only the maintainer
+  uses staging and it publishes to a repository of its own. The gates still hold: the
+  short suite gates a commit, the whole suite and the decision check gate a push to
+  `staging`, `--no-verify` is never used, and no test is weakened or skipped to pass.
+- **Production is the person's alone.** Pushing `main` in either repository, running
+  `publish.sh` for the production repository and changing production servers wait for the
+  person to say so.
 
 - **`main` is what production runs, and `staging` is what staging runs.** The hosting
   repository has a `staging` and a `main` of its own, which move with this repository's:
