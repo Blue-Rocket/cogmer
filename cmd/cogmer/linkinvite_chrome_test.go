@@ -480,13 +480,13 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 		t.Errorf("the name field is labelled %q (%v)", labelled, err)
 	}
 	inviter.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
-	inviter.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
+	inviter.click("Invite", `//div[@id="invite"]//button[normalize-space()="Invite"]`)
 	// The click takes the user to the signing page, where one tap of the passkey approves inviting
 	// someone to the room, said to come from a page's click, and the signing page brings the user back to
 	// the room, which shows the link (D-499, making an invitation link takes the user's passkey, which
 	// signs the room the link invites to).
 	inviter.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to ') && document.body.innerText.includes('`+h.room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
-	if warned, _ := eval[bool](inviter, `document.body.innerText.includes("Asked from your hosted machine's page. If you didn't just click Make the link, choose No")`); !warned {
+	if warned, _ := eval[bool](inviter, `document.body.innerText.includes("Asked from your hosted machine's page. If you didn't just click Invite, choose No")`); !warned {
 		t.Error("the signing page does not say a page's click asked for the link")
 	}
 	if first, _ := eval[string](inviter, `document.querySelector("#stop:not([hidden]) + #go") ? document.getElementById("stop").textContent : ""`); first != "No" {

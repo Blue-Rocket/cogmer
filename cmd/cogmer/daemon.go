@@ -564,12 +564,16 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// What this session typed last stands only for the turn this prompt begins (D-479).
 	d.forgetTyped(req.SessionID)
 	// A prompt that is a command is answered before anything else. It is not a turn of the
-	// room, it needs no room, and it offers nothing (D-209); the host has run it already.
+	// room, it needs no room, and it offers no colleague's turn (D-209); the host has run it
+	// already. It carries only the notices of changes to the room's membership still pending for
+	// the session, since the assistant answers about the command from who it last read is in the
+	// room (D-520, a session is told at its next prompt who removed a colleague from its room or
+	// let one back in, and which colleague's session left it).
 	if cmd, isCommand := parseTypedCommand(req.Prompt, host.CommandPrefix()); isCommand {
 		d.commandPrompts.note(req.SessionID, req.PromptID)
 		d.noteTyped(req.SessionID, req.PromptID, req.Prompt, cmd)
 		log.Printf("COMMAND session=%.8s %s", req.SessionID, cmd.name)
-		writeJSON(w, map[string]any{"context": ""})
+		writeJSON(w, map[string]any{"context": d.commandPromptNotices(req.SessionID, req.PromptID)})
 		return
 	}
 	// Read before the lock is taken, since a file is read and hashed.
@@ -762,6 +766,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	ranCommand := takeCommandRan(d.homeDirectory(), req.SessionID)
 	d.forgetTyped(req.SessionID)
 	if d.commandPrompts.has(req.SessionID, req.PromptID) {
+		d.confirmCommandNotices(req, host)
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}

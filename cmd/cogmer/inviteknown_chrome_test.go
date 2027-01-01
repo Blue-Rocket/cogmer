@@ -35,7 +35,7 @@ func TestChromeTheRoomPagesInviteOfAKnownColleagueGoesStraightToThePasskey(t *te
 	if _, err := eval[bool](b, `(document.getElementById('inviteName').value = 'Ben', true)`); err != nil {
 		t.Fatal(err)
 	}
-	b.click("Make the link", `//button[normalize-space()="Make the link"]`)
+	b.click("Invite", `//div[@id="invite"]//button[normalize-space()="Invite"]`)
 	b.waitFor("the signing page's address", `!!window.__signUrl`)
 	signURL, _ := eval[string](b, `window.__signUrl`)
 	u, err := url.Parse(signURL)

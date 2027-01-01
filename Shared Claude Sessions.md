@@ -2227,9 +2227,16 @@ in is told the same in each of their sessions. The room status and the room's pa
 removals no later let-back-in undid, with who made them. So an assistant asked about a removal or a
 let-back-in answers from what happened and never names somebody who did nothing.
 
+A session is told of those changes, and of a colleague's session leaving the room, at its next
+message, a message that runs a cogmer command included, and in the order they were made, so that an
+assistant answering about a command the user just ran, such as an invitation, never states who is in
+the room from what it knew before. A message that runs a command is told only what is pending for the
+session, once, and is given no colleague's turn.
+
 A user removed from a room is told so, in plain words, in the room's page, in the room status and in
 each of their sessions in the room: who removed them, who let them back in before, if anyone did, up
-to when what they wrote stays in the room, that they can still read the room up to then, and that
+to which turn of theirs what they wrote stays in the room, named by that turn's time, or that they
+wrote nothing there, that they can still read the room up to then, and that
 their new turns no longer reach the room and its new turns no longer reach them, so that a room they
 were taken out of never looks like a room that went quiet. Their room status says nothing of a
 colleague's turns reaching them, of reaching a colleague's machine or of their session sharing its
@@ -2367,7 +2374,8 @@ than how to invite someone who needs no invitation.
 An invitation made on the room's page for a name the user already calls a colleague outside the
 room by makes no link, and lets that colleague in once the user's passkey approves it, so that a
 user whose only machine is hosted can let in a colleague they already know. The field where the user
-types the name says so before they type, so that nobody expects a link that is never made.
+types the name says so before they type, and its button says Invite and is pressed by Enter in the
+field, so that nobody expects a link that is never made.
 
 A user still in a room but cut off from it, who opens an invitation to that room, is told so
 on the invitation's page, and after accepting is told that sessions of theirs in the room carry
@@ -3310,7 +3318,9 @@ may serve.
 The pane on the daemon's page and on a hosted user's page offers to create a room, ordinary
 or an enclave, and for an enclave shows a box to tick for each operator the enclave can
 allow, none ticked, so that a user who reads their rooms in a browser, a hosted user among
-them, creates one without a session or a typed name.
+them, creates one without a session or a typed name. A hosted machine refused an enclave that does
+not allow its operator is told so in plain words, with the box to tick to allow it, so that the user
+sees the fix just above the refusal.
 
 A room's page with no session of the user's in the room gives, under the room's name, a card headed
 as a next step that asks the user to bring Claude in, so that a room the user's machine keeps with no

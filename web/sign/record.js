@@ -455,7 +455,7 @@ export async function describe(r, site, ret) {
 // request on a message of the user's that asked in their own words, or a command the user typed, which a
 // program on the computer could also claim.
 function askedLine(lines, r, site, ret) {
-  if (r.fromPage) lines.push(["", "Asked from " + pageWords(ret, site) + ". If you didn't just click " + clickedButton(r) + ", choose No."]);
+  if (r.fromPage) lines.push(["", "Asked from " + pageWords(ret, site) + ". If you didn't just click " + clickedButton(r, pageWords(ret, site)) + ", choose No."]);
   else if (r.unasked) lines.push(["Warning", "You never typed this, and no message of yours asked for it. Your assistant asked for it."]);
   else if (r.byWords) lines.push(["Asked", "You did not type this. Your assistant asked for it after a message of yours that asks for it."]);
   else if (r.typed) lines.push(["", "Asked by a command you typed. If you didn't just type it, choose No."]);
@@ -473,10 +473,11 @@ function pageWords(ret, site) {
 }
 
 // clickedButton is the button on the user's page whose click asks for the act r approves, as the page
-// labels it.
-function clickedButton(r) {
-  if (r.scheme === 24) return "Make the link";
-  return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Make the link" }[r.act] || "the button";
+// labels it: an invitation is asked for by the room page's Invite, which adds a colleague the user knows
+// and makes a link for anyone else, or by Make the link on the user's own cogmer page, named by where.
+function clickedButton(r, where) {
+  if (r.scheme === 24) return where === "your cogmer page" ? "Make the link" : "Invite";
+  return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Invite" }[r.act] || "the button";
 }
 
 // question is the heading of the page for an act or an invitation the passkey approves, which puts it

@@ -791,25 +791,14 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	for _, b := range resolved.LetBackIn(d.id.User) {
 		out.LetBackInBy = appendOnce(out.LetBackInBy, shown(b.Author))
 	}
-	// The cutoff names each machine's last turn that counts by its sequence, which is no word a
-	// person reads, so the summary says when the latest of those turns was written.
-	var last time.Time
-	for k, seq := range g.Cutoffs[d.id.User] {
-		if seq <= 0 {
-			continue
-		}
-		var ts string
-		if err := store.db.QueryRow(`SELECT timestamp FROM events WHERE room_id = ? AND COALESCE(signer, peer_id) = ? AND peer_sequence = ?`,
-			roomID, k, seq).Scan(&ts); err != nil {
-			continue
-		}
-		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil && t.After(last) {
-			last = t
-		}
-	}
-	switch {
+	// The cutoff names each machine's last event that counts by its sequence, which is no word a
+	// person reads, so the summary says when the latest of the user's turns that count was written,
+	// which is a turn the user can find in the room.
+	switch last := lastCountingTurn(store, roomID, d.id.User, g.Cutoffs[d.id.User]); {
 	case !last.IsZero():
-		out.Stays = "What you wrote up to " + turnTime(last, time.Now()) + " stays in the room."
+		out.Stays = "What you wrote up to your turn at " + turnTime(last, time.Now()) + " stays in the room."
+	case !hasTurnIn(store, roomID, d.id.User):
+		out.Stays = "You wrote nothing in the room before you were removed."
 	default:
 		out.Stays = "None of what you wrote counts in the room."
 	}
@@ -817,6 +806,36 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	out.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])
 	out.key = strings.Join(ids, ",")
 	return out, true
+}
+
+// lastCountingTurn is when the latest of user's messages and answers in roomID that a revocation's
+// cutoffs leave counting was written: on each machine the cutoffs name, the turn with the highest
+// sequence at or below the machine's cutoff. A cutoff can name an event of another kind, such as a
+// change to the room's list, so the time of the event it names is no turn of the user's. It is zero
+// when no turn counts.
+func lastCountingTurn(store *Store, roomID, user string, cutoffs map[string]int64) time.Time {
+	var last time.Time
+	for k, seq := range cutoffs {
+		if seq <= 0 {
+			continue
+		}
+		var ts string
+		if err := store.db.QueryRow(`SELECT timestamp FROM events WHERE room_id = ? AND peer_id = ? AND COALESCE(signer, peer_id) = ?
+			AND peer_sequence <= ? AND event_type IN (?, ?) ORDER BY peer_sequence DESC LIMIT 1`,
+			roomID, user, k, seq, EventUserPrompt, EventAssistantMessage).Scan(&ts); err != nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil && t.After(last) {
+			last = t
+		}
+	}
+	return last
+}
+
+// hasTurnIn reports whether user wrote any message or answer in roomID that this machine holds.
+func hasTurnIn(store *Store, roomID, user string) bool {
+	_, ok := store.FirstTurnOf(roomID, user)
+	return ok
 }
 
 // heldTurns is what a user wrote in a room while removed from it, as the room's page shows it: the
@@ -1134,9 +1153,14 @@ func (d *Daemon) roomJoinedOwn(roomID string) []string {
 	return out
 }
 
-// EndpointMachines maps each recorded address to the machine it was recorded for.
+// EndpointMachines maps each recorded address to the machine it was recorded for. An address recorded
+// both for a machine's own key and as a user's bootstrap address, which an invitation link or a room's
+// offer records under the user's key, maps to the machine, as MachineAt prefers it: what a machine
+// reports of its sessions is kept under its own key, and a colleague mapped to their user's key would
+// lose the line saying a session of theirs is in the room.
 func (m *Membership) EndpointMachines() map[string]string {
-	rows, err := m.db.Query(`SELECT endpoint, machine_key FROM machines WHERE endpoint IS NOT NULL AND endpoint <> ''`)
+	rows, err := m.db.Query(`SELECT endpoint, machine_key FROM machines WHERE endpoint IS NOT NULL AND endpoint <> ''
+		ORDER BY (machine_key <> user), endpoint_at`)
 	if err != nil {
 		return nil
 	}

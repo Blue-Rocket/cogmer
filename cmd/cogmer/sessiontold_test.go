@@ -480,3 +480,64 @@ func TestASessionIsToldWhoLetItsUserBackIn(t *testing.T) {
 		t.Errorf("a let-back-in the transcript showed was told again:\n%s", got)
 	}
 }
+
+// A prompt that is a cogmer command carries the notices of changes to the room's membership still
+// pending for the session, in the order the changes were made, and nothing told there is told again at
+// the next prompt once the command's transcript shows it (D-520, a session is told at its next prompt
+// who removed a colleague from its room or let one back in, and which colleague's session left it;
+// D-209, a command in a session is no turn of the room).
+func TestACommandsPromptCarriesThePendingMembershipNoticesInTheOrderTheyWereMade(t *testing.T) {
+	ana, cy := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	if _, err := a.d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, cy.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, cy.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id, text string) string {
+		t.Helper()
+		got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: id, Prompt: text, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	stop := func(id, text, context string) {
+		t.Helper()
+		hookPost(t, a.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: id,
+			TranscriptPath: transcriptTurn(t, text, context, "answer "+id), LastAssistantMessage: "answer " + id})
+	}
+	stop("p0", "prompt p0", prompt("p0", "prompt p0"))
+
+	for _, step := range []func() error{
+		func() error { return a.d.RevokeUser(room.RoomID, cy.id) },
+		func() error { return a.d.InviteUser(room.RoomID, cy.id) },
+		func() error { return a.d.RevokeUser(room.RoomID, cy.id) },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	name := a.d.members.noticeText(cy.id)
+	removed := "Your user removed " + name + " from this session's room at "
+	backIn := "Your user let " + name + " back in to this session's room at "
+
+	const command = "/cogmer:room-people"
+	told := prompt("p1", command)
+	first, last, back := strings.Index(told, removed), strings.LastIndex(told, removed), strings.Index(told, backIn)
+	if first < 0 || back < 0 || first == last || !(first < back && back < last) {
+		t.Fatalf("a command's prompt after a removal, a let-back-in and a second removal was told:\n%s", told)
+	}
+	stop("p1", command, told)
+	if got := prompt("p2", "prompt p2"); strings.Contains(got, removed) || strings.Contains(got, backIn) {
+		t.Errorf("a change told at the command's prompt, which its transcript showed, was told again:\n%s", got)
+	}
+	for _, e := range heldEvents(t, a, room.RoomID) {
+		if e.Content == command || strings.Contains(e.Content, "cogmer-notice") {
+			t.Errorf("the room holds the command or cogmer's words in a %s: %q", e.EventType, e.Content)
+		}
+	}
+}

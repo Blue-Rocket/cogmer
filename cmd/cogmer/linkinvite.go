@@ -1032,10 +1032,12 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 	if st.Removed {
 		if store, err := d.storeFor(roomID); err == nil {
 			// The removal named is the latest that stands, one no let-back-in lifted, from the room's
-			// counted changes, which the cached list does not hold.
+			// counted changes, which the cached list does not hold. The remover is named as the room's
+			// page names them to this user, by the name the user gave them, else the name they are
+			// known by in the room, and never by a key when a name exists.
 			if resolved, _, err := d.resolveRoomGuests(store, roomID); err == nil {
 				for _, c := range resolved.Standing(d.id.User) {
-					st.RemovedBy = d.members.calledOrKey(c.Author)
+					st.RemovedBy = d.members.ShownAs(c.Author)
 				}
 			}
 			st.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])

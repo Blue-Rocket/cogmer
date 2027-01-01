@@ -8,6 +8,13 @@ the plugin root is two directories above this skill directory. Resolve that path
 from this skill's installed location. Commands identify this session from
 `CODEX_THREAD_ID`; never supply or guess a session identifier.
 
+Run each cogmer command as a shell command of its own, one command to a call. Never put two in one
+script, never join them with `&&` or `;`, and never run one from code or a script of yours, since
+cogmer runs a command only when Codex's record shows that shell call running it. When the user asks
+for several in one message, run them one after another, each in its own call. A refusal of one
+command says nothing about any other: report which command was refused, in the words its output
+gives, and never report a command you did not run as failed or as not done.
+
 cogmer's commands reach its program on this computer over the network, which the sandbox does not
 allow, so every cogmer command needs that access first. Never ask for write access to cogmer's state
 folder: cogmer's program makes every change itself.
@@ -131,5 +138,7 @@ room. `--show-only` is fixed for a room on this machine: the room appears in its
 browser view and none of its conversation reaches this machine's agent sessions.
 Colleagues receive the user's turns unless their own room is show-only too.
 
+cogmer's output puts a colleague's name in quotation marks, such as `"Lena"`, so that it reads as a
+name. Write the name without the marks in your answer, such as Lena's machine, never `"Lena"'s machine`.
 Refer to a colleague by their name, or as "they", never as "he" or "she", since cogmer knows nothing
 of anyone's gender. Credit a line to the colleague whose turn it is, and to nobody else.

@@ -97,3 +97,33 @@ func TestPresenceSaysNothingFromALapsedReport(t *testing.T) {
 		t.Errorf("for a colleague not reached the line says %q", got)
 	}
 }
+
+// A colleague the user verified directly, whose machine's address is also recorded as their user's
+// bootstrap address by the invitation link or the room's offer, is still said to have a session in the
+// room when their machine reports one: the room's status reads the machine's report under the
+// machine's own key whichever way the address was first learned (D-133, presence is not membership).
+func TestTheRoomStatusSaysADirectlyVerifiedColleaguesSessionIsInTheRoom(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	targets := c.tara.d.roomTargets(c.room.RoomID)
+	if len(targets) == 0 {
+		t.Fatal("Tara's machine has no address for the room")
+	}
+	addr := targets[0]
+	if got := c.tara.d.members.EndpointMachines()[addr]; got != c.ben.d.id.PeerID {
+		t.Fatalf("the room's address is recorded for %q, want Ben's machine", got)
+	}
+	// What confirming an invitation link's reply records: the same address under Ben's user.
+	if err := c.tara.d.members.SetPeerEndpoint(c.benU.id, addr); err != nil {
+		t.Fatal(err)
+	}
+	c.tara.d.markPeerSeen(addr)
+	c.tara.d.noteSessions(c.room.RoomID, c.ben.d.id.PeerID, &sessionsReport{InRoom: 1})
+	var out bytes.Buffer
+	renderGuests(&out, c.room.RoomName, []guestRow{{Name: "Ben", ID: c.benU.id, Trust: "verified by you"}},
+		c.tara.d.roomPeerStatus(c.room.RoomID), nil, true)
+	if !strings.Contains(out.String(), "reachable, and a session of theirs is in the room") {
+		t.Errorf("with Ben's session in the room, Tara's status reads:\n%s", out.String())
+	}
+}

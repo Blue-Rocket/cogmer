@@ -181,11 +181,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "act approval, acknowledging a newcomer", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}),
 				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}).Hash()),
 				Shows: []string{"Sharing your turns in an enclave", "Who: Nia", "Room: haze-creek"}, Hides: []string{"Warning"}},
-			// A colleague the user knows is invited from the room page's Make the link, the only button that
-			// asks for it, so the line that names the click names that button.
+			// A colleague the user knows is invited from the room page's Invite, the only button that asks
+			// for it, so the line that names the click names that button.
 			{Name: "act approval, inviting a known colleague from a page", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek", FromPage: true}),
 				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek", FromPage: true}).Hash()),
-				Shows: []string{"If you didn't just click Make the link, choose No"}, Hides: []string{"click Invite,"}},
+				Shows: []string{"If you didn't just click Invite, choose No"}, Hides: []string{"click Make the link,"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"Your cloud session takes part in this room as you", "Room's identifier: room-a", "Session's key: " + m.id}},
 			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
@@ -204,7 +204,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "invitation link to a room a colleague named", Record: invite(true, false, false), Hash: hx(invite(true, false, false).Hash()),
 				Shows: []string{"What: Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
 			{Name: "invitation link from a page", Record: invite(false, false, true), Hash: hx(invite(false, false, true).Hash()),
-				Shows: []string{"Asked from your page. If you didn't just click Make the link, choose No", "Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
+				Shows: []string{"Asked from your page. If you didn't just click Invite, choose No", "Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
 			{Name: "invitation link asked for in words", Record: asked(true, false), Hash: hx(asked(true, false).Hash()),
 				Shows: []string{"Asked: You did not type this. Your assistant asked for it"}, Hides: []string{"Warning"}},
 			{Name: "invitation link typed as a command", Record: asked(false, true), Hash: hx(asked(false, true).Hash()),

@@ -199,7 +199,17 @@ func enclaveRefusalOf(id *Identity, cloud bool, custodians []string) string {
 	}
 	if err := admitsToEnclave(link, custodians); err != nil {
 		if link.Custody != nil && link.Custody.Where == CustodyHosted {
-			return fmt.Sprintf("This machine runs on %s, and this enclave keeps its turns only on computers the people in it control or hosted by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Text(link.User), custodianText(custodians))
+			allows := "allows no hosted machine, so it keeps its turns only on computers the people in it control and in their cloud sessions"
+			if len(custodians) > 0 {
+				allows = "allows only the machines hosted by the operator of " + strings.Join(custodians, " or ") +
+					", besides computers the people in it control and their cloud sessions"
+			}
+			own := ""
+			if _, domain, err := splitUserID(id.User); err == nil && !slices.Contains(custodians, domain) {
+				own = " An enclave that allows the operator of " + domain + " can be held here."
+			}
+			return fmt.Sprintf("This machine runs on %s, and this enclave %s.%s Otherwise take part from a cloud session or from a machine on a computer you control.",
+				link.Custody.Text(link.User), allows, own)
 		}
 		return "This machine has not said where it runs, and an enclave keeps its turns only on computers the people in it control. Say where it runs on its identity page first."
 	}

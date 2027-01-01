@@ -655,7 +655,8 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	}
 	// The removal is said in plain words: which of the user's turns stay, by when they were written,
 	// and never by a machine's sequence.
-	if !strings.Contains(got, "stays in the room.") && !strings.Contains(got, "None of what you wrote counts in the room.") || strings.Contains(got, "after its turn") {
+	if !strings.Contains(got, "stays in the room.") && !strings.Contains(got, "None of what you wrote counts in the room.") &&
+		!strings.Contains(got, "You wrote nothing in the room before you were removed.") || strings.Contains(got, "after its turn") {
 		t.Errorf("the notice does not say in plain words which turns stay: %s", got)
 	}
 	if again := promptOn(t, a, "in-first", "p2", "STILL HERE TWO"); strings.Contains(again, "removed from this room") {
@@ -1015,5 +1016,42 @@ func TestAMachineRemovesItselfFromItsOwnPageAndErasesItsKeyOnceTheNoticeIsDelive
 	}
 	if held := keysAt(b.d.home); held["identity.key"] || held["identity.json"] {
 		t.Errorf("after erasing, the state directory still holds %v", held)
+	}
+}
+
+// What a removed user is told stays in the room is named by the time of their last turn that counts,
+// which they can find in the room, even when the removal's cutoff names a later event of another kind
+// on their machine, such as a change to the room's list (D-236, a revocation names the last turn that
+// counts; D-241).
+func TestTheTurnsThatStayAreNamedByTheRemovedUsersLastTurnThatCounts(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	if _, err := a.d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastCountingTurn(a.store, room.RoomID, a.d.id.Peer(), map[string]int64{a.d.id.PeerID: 1 << 40}); !got.IsZero() {
+		t.Fatalf("with no turn written, the last turn that counts is %v", got)
+	}
+	a.say(t, room.RoomID, "s", EventUserPrompt, "the last turn")
+	time.Sleep(5 * time.Millisecond)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	var turnAt string
+	var cutoff int64
+	if err := a.store.db.QueryRow(`SELECT timestamp FROM events WHERE room_id = ? AND content = 'the last turn'`, room.RoomID).Scan(&turnAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.db.QueryRow(`SELECT MAX(peer_sequence) FROM events WHERE room_id = ? AND COALESCE(signer, peer_id) = ?`, room.RoomID, a.d.id.PeerID).Scan(&cutoff); err != nil {
+		t.Fatal(err)
+	}
+	var kind string
+	if err := a.store.db.QueryRow(`SELECT event_type FROM events WHERE room_id = ? AND COALESCE(signer, peer_id) = ? AND peer_sequence = ?`, room.RoomID, a.d.id.PeerID, cutoff).Scan(&kind); err != nil || kind == EventUserPrompt {
+		t.Fatalf("the cutoff names a %q event (%v), want a change to the room's list", kind, err)
+	}
+	want, _ := time.Parse(time.RFC3339Nano, turnAt)
+	if got := lastCountingTurn(a.store, room.RoomID, a.d.id.Peer(), map[string]int64{a.d.id.PeerID: cutoff}); !got.Equal(want) {
+		t.Errorf("with the cutoff at the later change to the room's list, the last turn that counts is %v, want the turn's %v", got, want)
 	}
 }

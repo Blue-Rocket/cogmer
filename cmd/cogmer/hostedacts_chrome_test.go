@@ -108,7 +108,7 @@ func TestChromeEachRoomActOnAHostedPageCompletesThroughTheSigningPage(t *testing
 	// The room's page redraws the card as the machine's state arrives, so the click is made until the
 	// field it opens is there.
 	b.waitFor("the name field", `!!document.getElementById('inviteName') || (document.evaluate(`+jsString(invite)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue.click(), false)`)
-	if _, err := eval[bool](b, `(document.getElementById('inviteName').value = 'Ben', [...document.querySelectorAll('#invite button')].find(x => x.textContent === 'Make the link').click(), true)`); err != nil {
+	if _, err := eval[bool](b, `(document.getElementById('inviteName').value = 'Ben', [...document.querySelectorAll('#invite button')].find(x => x.textContent === 'Invite').click(), true)`); err != nil {
 		t.Fatal(err)
 	}
 	yes("invite Ben")

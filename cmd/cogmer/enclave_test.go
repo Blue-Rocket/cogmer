@@ -135,8 +135,14 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	if n := pull(t, b, a); n != 0 {
 		t.Errorf("a hosted machine took %d events of the enclave", n)
 	}
-	if b.d.enclaveRefusal(nil) == "" {
+	// The refusal says in plain words what the enclave allows and which operator it would have to
+	// allow for this machine to hold it, which the page's box for that operator does.
+	_, domain, _ := splitUserID(ben.id)
+	if why := b.d.enclaveRefusal(nil); why == "" {
 		t.Error("a hosted machine says it may hold an enclave")
+	} else if !strings.Contains(why, "allows no hosted machine") || !strings.Contains(why, "operator of "+domain+" can be held here") ||
+		strings.Contains(why, "nobody else") {
+		t.Errorf("a hosted machine is refused the enclave in the words: %s", why)
 	}
 	if _, err := b.d.FoundRoom(false, true); err == nil {
 		t.Error("a hosted machine founded an enclave")

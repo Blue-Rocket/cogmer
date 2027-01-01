@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
+	"sort"
 	"sync"
 	"time"
 )
@@ -95,7 +97,13 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 	for _, e := range pending {
 		offered[e.ID()] = true
 	}
-	var out string
+	// Each line is kept with when its change was made, and the lines are told in that order, whichever
+	// kind of change each is, so that a removal made after a let-back-in is never read as before it.
+	type toldLine struct {
+		at   time.Time
+		text string
+	}
+	var lines []toldLine
 	var tell []Event
 	toldOf := map[string]bool{}
 	for _, e := range invites {
@@ -138,11 +146,11 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			if hasTurn {
 				took = fmt.Sprintf("A session of %s's has taken part in the room.", name)
 			}
-			out += fmt.Sprintf("Your user let %s in to this session's room at %s, so %s is in the room and needs no invitation. %s\n",
-				name, at.Local().Format("15:04"), name, took)
+			lines = append(lines, toldLine{at, fmt.Sprintf("Your user let %s in to this session's room at %s, so %s is in the room and needs no invitation. %s\n",
+				name, at.Local().Format("15:04"), name, took)})
 			tell = append(tell, e)
 		case hasTurn && offered[first]:
-			out += fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)
+			lines = append(lines, toldLine{at, fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)})
 		}
 	}
 	// Only a change the room's list counts is told, so that a removal or a let-back-in nobody with
@@ -195,7 +203,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			line += fmt.Sprintf(" %s is no longer in the room: their new turns no longer reach it, and its new turns no longer reach them. "+
 				"What they already read stays with them.", name)
 		}
-		out += line + "\n"
+		lines = append(lines, toldLine{at, line + "\n"})
 		tell = append(tell, e)
 	}
 	// Each let-back-in, an invitation that lifts a removal, is told once, with who made it, the user's
@@ -221,12 +229,12 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		by := nameOf(e.PeerID)
 		when := at.Local().Format("15:04")
 		if g.Subject == self {
-			out += fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room, and this session shares with the room again with no need to join.\n",
-				d.members.noticeText(e.PeerID), when)
+			lines = append(lines, toldLine{at, fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room, and this session shares with the room again with no need to join.\n",
+				d.members.noticeText(e.PeerID), when)})
 		} else {
 			name := d.members.noticeText(g.Subject)
-			out += fmt.Sprintf("%s let %s back in to this session's room at %s, after a removal, so what %s wrote in it while removed reaches the room.\n",
-				by, name, when, name)
+			lines = append(lines, toldLine{at, fmt.Sprintf("%s let %s back in to this session's room at %s, after a removal, so what %s wrote in it while removed reaches the room.\n",
+				by, name, when, name)})
 		}
 		tell = append(tell, e)
 	}
@@ -249,13 +257,18 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			continue
 		}
 		name := d.members.noticeText(e.PeerID)
-		out += fmt.Sprintf("A session of %s's left this session's room at %s, by the leave command. %s is still let in to the room: "+
+		lines = append(lines, toldLine{at, fmt.Sprintf("A session of %s's left this session's room at %s, by the leave command. %s is still let in to the room: "+
 			"the turns of any other session of theirs in it still reach this session, and a session of theirs may join it again.\n",
-			name, at.Local().Format("15:04"), name)
+			name, at.Local().Format("15:04"), name)})
 		tell = append(tell, e)
 	}
-	if out == "" {
+	if len(lines) == 0 {
 		return "", nil
+	}
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].at.Before(lines[j].at) })
+	out := ""
+	for _, l := range lines {
+		out += l.text
 	}
 	return "<cogmer-notice>\n" + out + "</cogmer-notice>\n", tell
 }
@@ -309,4 +322,59 @@ func (s *Store) DeliveredTo(sessionID, eventID string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// commandPromptNotices is what a prompt that is a cogmer command is given: the notices of changes to
+// the room's membership pending for the session, the user's own removal among them, and nothing of
+// colleagues' turns (D-209, a command in a session is no turn of the room). The changes told are
+// recorded as offered at the prompt, as an ordinary prompt's are, so that each is told once, when the
+// command's stop finds the notices in the transcript, and again at the next prompt only when it does
+// not (D-520, a session is told at its next prompt who removed a colleague from its room or let one
+// back in, and which colleague's session left it).
+func (d *Daemon) commandPromptNotices(session, promptID string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	room, ok := d.members.RoomForSession(session)
+	if !ok {
+		return ""
+	}
+	notice := d.expulsionNotice(room, session)
+	if room.ShowOnly {
+		return notice
+	}
+	store, err := d.storeFor(room.RoomID)
+	if err != nil {
+		return notice
+	}
+	told, events := d.admissionNotice(store, room, session, nil)
+	text := notice + told
+	if len(events) > 0 {
+		if err := store.RecordPending(promptID, session, events, text); err != nil {
+			log.Printf("COMMAND session=%.8s: recording the notices offered failed: %v", session, err)
+			return notice
+		}
+	}
+	return text
+}
+
+// confirmCommandNotices records, at the stop of a turn whose prompt was a cogmer command, which of
+// the notices offered at that prompt the session's transcript shows, as the stop of an ordinary turn
+// does, and stores nothing of the turn itself (D-209).
+func (d *Daemon) confirmCommandNotices(req stopReq, host Host) {
+	room, ok := d.members.RoomForSession(req.SessionID)
+	if !ok {
+		return
+	}
+	store, err := d.storeFor(room.RoomID)
+	if err != nil {
+		return
+	}
+	if n, _ := store.PendingFor(req.SessionID, req.PromptID); n == 0 {
+		return
+	}
+	t := stopTranscriptFor(store, req.SessionID, req.TranscriptPath)
+	defer t.Close()
+	if d.confirmDelivery(store, req, host, t) {
+		keepTranscriptCursor(store, req.SessionID, t)
+	}
 }

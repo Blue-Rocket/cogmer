@@ -188,9 +188,9 @@ func TestChromeAnInvitationAskedForOnTheRoomPageShowsItsLinkThere(t *testing.T) 
 	br.waitFor("the room's invitation by link", `!!document.evaluate(`+jsString(invite)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`)
 	br.click("Invite a colleague by link", invite)
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
-	br.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
+	br.click("Invite", `//div[@id="invite"]//button[normalize-space()="Invite"]`)
 	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to \u201c`+room.RoomName+`\u201d')`)
-	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your room page. If you didn't just click Make the link, choose No")`); !warned {
+	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your room page. If you didn't just click Invite, choose No")`); !warned {
 		t.Error("the signing page does not name the room page and its button")
 	}
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)
@@ -297,7 +297,7 @@ func TestChromeASlowInvitationSaysSoAndAnOldErrorGoes(t *testing.T) {
 	invite := `//div[@id="invite"]//button[normalize-space()="Invite a colleague by link"]`
 	br.waitFor("the room's invitation by link", `!!document.evaluate(`+jsString(invite)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`)
 	br.click("Invite a colleague by link", invite)
-	makeLink := `//div[@id="invite"]//button[normalize-space()="Make the link"]`
+	makeLink := `//div[@id="invite"]//button[normalize-space()="Invite"]`
 	br.click("Make the link with no name", makeLink)
 	br.waitFor("the page saying no link was made", `!!document.querySelector('#invite .err')`)
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))

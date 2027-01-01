@@ -87,7 +87,11 @@ func (d *Daemon) handleCodexRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !codexCallRunning(req.Thread, req.Args[0]) {
-		http.Error(w, "the Codex session named is not running this command", http.StatusForbidden)
+		// Said so that the model reads it as about this one command and how it was run, and neither as
+		// a fault of the session nor as a refusal of any other command it ran beside it.
+		http.Error(w, "Codex's record of this session shows no shell command of its own running "+req.Args[0]+
+			", as when several commands run from one script, so this "+req.Args[0]+" was not run and nothing changed. "+
+			"It says nothing about any other command. Run it again as a shell command on its own.", http.StatusForbidden)
 		return
 	}
 	select {

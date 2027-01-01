@@ -1150,3 +1150,25 @@ func TestRemovingAColleagueNamesWhomItCutsTheUserOffFrom(t *testing.T) {
 		}
 	}
 }
+
+// An invitation back into a room names who removed its opener by the name the room's page names them
+// by, the name a colleague who vouched for them gave them included, and never by their key when a name
+// exists (D-471, a guest accepted through a chain is shown by the name the guest who verified them gave
+// them; D-241, an expelled user is told, through the refusal that carries the revocation).
+func TestAnInvitationBackNamesTheRemoverByTheNameTheRoomShowsThemBy(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	if err := c.tara.d.RevokeUser(c.room.RoomID, c.devU.id); err != nil {
+		t.Fatal(err)
+	}
+	c.syncLinks(t)
+	st := c.dev.d.standingIn(c.room.RoomID, c.cleoU.id)
+	if !st.Removed {
+		t.Fatal("Dev's machine does not hold Dev's removal")
+	}
+	notes := strings.Join(removedNotes(st, c.room.RoomName, "Cleo"), " ")
+	if strings.Contains(notes, c.taraU.id) || !strings.HasPrefix(notes, c.dev.d.members.ShownAs(c.taraU.id)+" removed you from ") {
+		t.Errorf("the invitation back names the remover as:\n%s", notes)
+	}
+}

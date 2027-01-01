@@ -900,7 +900,9 @@ function read(path){
       // The field's label is the question it answers, so that a screen reader names the field by it.
       const p=node('label','What do you call the colleague you are inviting? A colleague you already know is added at once, with no link; for anyone else a link is made for that name.'); p.htmlFor='inviteName'; p.style.display='block'; p.style.margin='0 0 8px';
       const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
-      const go=button('Make the link',()=>{
+      // The button says Invite, since a colleague the user already knows is added with no link, and
+      // Enter in the field presses it, as in any form with one field.
+      const go=button('Invite',()=>{
         go.disabled=true; inviteError='';
         // An error from an earlier attempt is about that attempt, so it goes as this one starts.
         for(const e of inviteEl.querySelectorAll('.err')) e.remove();
@@ -926,6 +928,7 @@ function read(path){
           inviteError=r.error||'No link was made.'; renderInvite();
         });
       });
+      name.onkeydown=e=>{ if(e.key==='Enter'&&!go.disabled){ e.preventDefault(); go.click(); } };
       parts.push(p,name,go,button('Cancel',()=>{inviteOpen=false; inviteError=''; renderInvite();}));
       if(inviteError) parts.push(node('p','No link was made: '+inviteError,'err'));
     }else{
@@ -1422,7 +1425,13 @@ function read(path){
       const custodians=enclave?boxes.filter(c=>c.checked).map(c=>c.value):[];
       post('/room/guests',{op:'found',enclave,custodians}).then(r=>{
         go.disabled=false;
-        if(r.error||!r.room){ err.textContent=r.error||'No room was created.'; err.hidden=false; return; }
+        if(r.error||!r.room){
+          // A refusal that names an operator whose box is left unticked says to tick it, since the box
+          // that lets this machine hold the enclave is just above.
+          const miss=enclave&&r.error?boxes.filter(c=>!c.checked&&r.error.includes('operator of '+c.value+' can be held here')):[];
+          err.textContent=(r.error||'No room was created.')+(miss.length?' Tick '+miss[0].value+' above to allow it.':'');
+          err.hidden=false; return;
+        }
         const name=r.room.roomName;
         location.href=VIEW ? VIEW.roomHref(name) : '/room/'+encodeURIComponent(name);
       });
