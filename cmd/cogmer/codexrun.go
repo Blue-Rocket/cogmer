@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -205,8 +206,11 @@ func runCodexRun(args []string) {
 	req := codexRunRequest{Thread: strings.TrimSpace(os.Getenv("CODEX_THREAD_ID")), Args: args, PluginRoot: root}
 	body, _ := json.Marshal(req)
 	resp, err := localPost(localClient(codexRunTimeout+10*time.Second), "http://"+addr()+"/codex/command", body)
+	// A refused connection reached this computer's network and found no daemon, so only a failure of
+	// another kind, such as a sandbox's refusal to open the connection, is worded as a cut network, and
+	// only when Codex marks the chat's network as cut (B38).
 	if err != nil {
-		if os.Getenv("CODEX_SANDBOX_NETWORK_DISABLED") == "1" {
+		if os.Getenv("CODEX_SANDBOX_NETWORK_DISABLED") == "1" && !errors.Is(err, syscall.ECONNREFUSED) {
 			fmt.Println(codexNoNetworkLine)
 			return
 		}

@@ -104,7 +104,9 @@ func TestTheCodexSkillAsksForTheNetworkAloneAndNeverForTheStateDirectory(t *test
 // asks Codex each time for the access cogmer needs beyond the sandbox). Where the network is open and
 // the daemon does not answer, the line says the daemon is not running instead.
 func TestACodexCommandInASandboxWithTheNetworkCutSaysSoAndNamesEveryWayOut(t *testing.T) {
-	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	// A sandbox refuses to open the connection, where a stopped daemon refuses it at the port; an
+	// address no connection can be opened to stands in for the sandbox.
+	t.Setenv("COGMER_ADDR", "127.0.0.1:99999")
 	t.Setenv("CODEX_THREAD_ID", "019b2c4e-7a1f-7d02-9c3e-1f2a3b4c5d6e")
 	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
 	out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) }))
@@ -121,6 +123,12 @@ func TestACodexCommandInASandboxWithTheNetworkCutSaysSoAndNamesEveryWayOut(t *te
 		t.Errorf("the line gives allowing the request as the only way: %q", out)
 	}
 
+	// A connection refused at the port found the network open and no daemon, whatever Codex's mark
+	// says, as after the user allowed the network alone and no daemon was running.
+	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	if out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) })); !strings.Contains(out, "is not running on this computer") {
+		t.Errorf("a command whose connection the port refused got %q", out)
+	}
 	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "")
 	if out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) })); !strings.Contains(out, "is not running on this computer") {
 		t.Errorf("a command with the network and no daemon got %q", out)
