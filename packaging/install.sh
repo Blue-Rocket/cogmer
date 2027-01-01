@@ -12,10 +12,9 @@
 # hook checks it against the hashes the plugin carries (D-392), so this script fetches and checks
 # no program of its own. It changes
 # no shell profile, registers no service, and never trusts Codex's hooks for you: Codex leaves
-# that to you, in its /hooks command or the app's Settings, then Hooks. The one setting it changes
-# is Codex's own, through Codex's own command: the feature that lets Codex ask you for the access a
-# cogmer command needs beyond its sandbox (D-457, a Codex command asks Codex each time for the
-# access cogmer needs beyond the sandbox), which Codex leaves off until it calls it finished.
+# that to you, in its /hooks command or the app's Settings, then Hooks. It changes no host's
+# settings, and leaves Codex's feature for asking to your choice, since Codex warns about it in every
+# session (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox).
 #
 # Every host command reads /dev/null, since `curl ... | sh` gives sh the script itself as its
 # input, and a command that read it would swallow the rest of the script.
@@ -170,37 +169,6 @@ if has codex; then
   codex plugin add "$plugin" < /dev/null ||
     fail "Codex could not install $plugin. It said why above."
 fi
-
-# codex_asking turns on, with the Codex it is given, the feature that lets a command ask the user
-# for access to a named folder and the network. Without it, the Codex command line's default approvals refuse every
-# way a cogmer command can ask, and cogmer cannot run (D-457). It says nothing when Codex reports the
-# feature on, or no longer lists it, as it would once the feature is finished and always on, and
-# says what to run when this Codex has no command to turn it on.
-codex_asking() {
-  state=$("$1" features list < /dev/null 2> /dev/null) || {
-    echo
-    echo "This Codex has no command to turn on the feature that lets it ask you for the access"
-    echo "cogmer needs. Update Codex, then run: codex features enable request_permissions_tool"
-    return 0
-  }
-  # The list is read with the shell's own words, since a computer may lack any other tool: the
-  # feature's name comes first on its line and its state last.
-  on=
-  while read -r name rest; do
-    [ "$name" = request_permissions_tool ] && on=${rest##* }
-  done << LIST
-$state
-LIST
-  [ -n "$on" ] || return 0
-  [ "$on" = true ] && return 0
-  echo
-  echo "Turning on Codex's request_permissions_tool feature, so Codex can ask you for the access"
-  echo "cogmer needs: the network, to reach its program on this computer. Codex calls the feature"
-  echo "under development and may say so when it starts."
-  "$1" features enable request_permissions_tool < /dev/null > /dev/null ||
-    echo "Codex could not turn it on. Run: codex features enable request_permissions_tool"
-}
-[ -z "$codex_bin" ] || codex_asking "$codex_bin"
 
 # The session's start unpacks cogmer's program and starts its daemon, and /cogmer:start opens
 # the page where your passkey makes your identity, which then names /cogmer:room-create, the first
