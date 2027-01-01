@@ -638,8 +638,8 @@ func TestTheMessageCheckTakesOnlyTheCommandsOwnTurnOfItsOwnSession(t *testing.T)
 	// room in a message of their own; the call is in the attacker's record, not the victim's.
 	writeTranscript(t, config, "victim", userPrompt("v1", "typed", "join launch-plan"))
 	writeTranscript(t, config, "attacker", userPrompt("a1", "typed", "what's new?"), pendingCall("join"))
-	if out := checkAsked(m, actJoin, "launch-plan"); out.OK {
-		t.Fatalf("a command named a session whose record holds no call of it: %+v", out)
+	if out := checkAsked(m, actJoin, "launch-plan"); out.OK || !out.NoMessage {
+		t.Fatalf("a command named a session whose record holds no call of it, or the refusal did not say no message was found: %+v", out)
 	}
 	// A message from a turn that ended, with a later call that no new prompt began.
 	writeTranscript(t, config, "victim", userPrompt("v1", "typed", "join launch-plan"), endOfTurn(), pendingCall("join"))
@@ -664,6 +664,11 @@ func TestTheMessageCheckTakesOnlyTheCommandsOwnTurnOfItsOwnSession(t *testing.T)
 	writeTranscript(t, config, "victim", userPrompt("v3", "queued", "join launch-plan"), pendingCall("join"))
 	if out := checkAsked(m, actJoin, "launch-plan"); !out.OK {
 		t.Fatalf("the command's own turn was refused: %+v", out)
+	}
+	// A message found that asks for something else is a refusal, not a message that was not found.
+	writeTranscript(t, config, "victim", userPrompt("v4", "typed", "what's new?"), pendingCall("join"))
+	if out := checkAsked(m, actJoin, "launch-plan"); out.OK || out.NoMessage {
+		t.Fatalf("a message that did not ask was reported as none found: %+v", out)
 	}
 }
 
@@ -1026,5 +1031,16 @@ func TestARefusedActSaysWhyTheMessageDidNotAskForIt(t *testing.T) {
 		if got := whyNotAsked(msg, actLeave); !strings.Contains(got, c.want) {
 			t.Errorf("%q was refused with %q, want it to say %q", c.text, got, c.want)
 		}
+	}
+}
+
+// A colleague let back in after a removal is not told to join: their sessions still in the room share
+// again by themselves, so the page says that (usability run 26).
+func TestThePageSaysALetBackInColleaguesSessionsShareAgainWithoutAJoin(t *testing.T) {
+	if got := toldOnEntry("blue-fox", true); strings.Contains(got, "by joining") || !strings.Contains(got, "no need to join") {
+		t.Errorf("a let-back-in reads %q", got)
+	}
+	if got := toldOnEntry("blue-fox", false); !strings.Contains(got, "by joining blue-fox") {
+		t.Errorf("a first entry reads %q", got)
 	}
 }

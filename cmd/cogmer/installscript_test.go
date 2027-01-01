@@ -58,6 +58,14 @@ func newInstallRun(t *testing.T, hosts ...string) installRun {
 			t.Fatal(err)
 		}
 	}
+	// The script keeps a user's no with mkdir and chmod, and forgets it with rm.
+	for _, tool := range []string{"mkdir", "chmod", "rm"} {
+		if p, err := exec.LookPath(tool); err == nil {
+			if err := os.Symlink(p, filepath.Join(r.stubs, tool)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for _, h := range hosts {
 		stub := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST="+h+"\n", 1)
 		if err := writeExecutable(filepath.Join(r.stubs, h), []byte(stub), 0o755); err != nil {
@@ -453,7 +461,7 @@ func TestTheInstallScriptNamesTheDistributionRepositoryAndItsDomainsStartPage(t 
 func appCodexRun(t *testing.T, withClaude bool, archive []byte) installRun {
 	t.Helper()
 	r := newInstallRun(t)
-	for _, tool := range []string{"rm", "mkdir", "mv", "tar", "cat", "gzip"} {
+	for _, tool := range []string{"mv", "tar", "cat", "gzip"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("no %s", tool)
@@ -742,8 +750,40 @@ for approval"`, "ask them whether to turn it on", featureEnable} {
 			if done := strings.Contains(out, "Turned on Codex's feature for asking"); done != c.done {
 				t.Errorf("the line saying the feature was turned on was printed %v, want %v:\n%s", done, c.done, out)
 			}
+			if c.name == "no" {
+				// The user's no is kept, and is the only thing the script writes.
+				if b, err := os.ReadFile(filepath.Join(r.home, ".cogmer", "codex-feature-answer")); err != nil || string(b) != "no\n" {
+					t.Fatalf("the user's no was not kept: %q %v", b, err)
+				}
+				if fi, err := os.Stat(filepath.Join(r.home, ".cogmer")); err != nil || fi.Mode().Perm() != 0o700 {
+					t.Errorf("the folder the no is kept in is not private to the account: %v", err)
+				}
+				_ = os.RemoveAll(filepath.Join(r.home, ".cogmer"))
+			}
 			r.leftNothing(t)
 		})
+	}
+
+	// A no given before is not asked again, and the script says how to turn the feature on; a later yes
+	// still turns it on and forgets the no (record a choice a user makes as data).
+	r0 := newInstallRun(t, "claude", "codex")
+	if _, _, err := r0.runWith(t, "--codex-feature=no"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(r0.log, "calls"))
+	out0, _, err := r0.runWith(t)
+	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(install, "\n") ||
+		strings.Contains(out0, "Nobody was at a terminal") || !strings.Contains(out0, "You answered no") || !strings.Contains(out0, "--codex-feature=yes") ||
+		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning at the start of every session") {
+		t.Errorf("a rerun after a no ran %v and said:\n%s", got, out0)
+	}
+	_ = os.Remove(filepath.Join(r0.log, "calls"))
+	out0, _, err = r0.runWith(t, "--codex-feature=yes")
+	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(withEnable, "\n") || !strings.Contains(out0, "Turned on") {
+		t.Errorf("a yes after a no ran %v and said:\n%s", got, out0)
+	}
+	if _, err := os.Stat(filepath.Join(r0.home, ".cogmer", "codex-feature-answer")); !os.IsNotExist(err) {
+		t.Errorf("a yes after a no left the no kept: %v", err)
 	}
 
 	// Without Codex there is nothing to ask, whatever the answer.
@@ -795,5 +835,25 @@ func TestTheInstallScriptAtATerminalAsksBeforeTurningOnCodexsFeature(t *testing.
 		if strings.Contains(text, "Nobody was at a terminal") {
 			t.Errorf("answer %q: the script said nobody was there to answer:\n%s", c.answer, text)
 		}
+		// After a no, the script says how to turn the feature on later, and keeps the no.
+		_, kept := os.Stat(filepath.Join(r.home, ".cogmer", "codex-feature-answer"))
+		if !c.on && (!strings.Contains(text, "To turn it on later") || kept != nil) {
+			t.Errorf("answer %q: after a no the script kept it %v and said:\n%s", c.answer, kept == nil, text)
+		}
+		if c.on && kept == nil {
+			t.Errorf("answer %q: a yes was kept as a no", c.answer)
+		}
+	}
+
+	// Its output piped on, as in `curl ... | sh | tee log`, with its errors still at the terminal, it
+	// still asks.
+	r := newInstallRun(t, "claude", "codex")
+	cmd := exec.Command(scriptCmd, "-qec", "PATH="+r.stubs+" /bin/sh -c '/bin/cat "+abs+" | /bin/sh | /bin/cat'", "/dev/null")
+	cmd.Dir = r.cwd
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "SHELL=/bin/sh", "HOME=" + r.home, "TMPDIR=" + r.tmp, "STUB_LOG=" + r.log}
+	cmd.Stdin = strings.NewReader("y\n")
+	out, err := cmd.CombinedOutput()
+	if got, _ := r.calls(t); err != nil || !strings.Contains(strings.Join(got, "\n"), featureEnable) {
+		t.Errorf("with its output piped on, the script did not ask: %v\n%s", err, out)
 	}
 }

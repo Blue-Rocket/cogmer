@@ -58,6 +58,12 @@ func gateWords(m *Membership, req actRequest, names ...string) askedHow {
 	}
 	fmt.Printf("Not done: %s.\n", out.Why)
 	switch {
+	case req.Act == actLink && out.NoMessage:
+		// The user's message may well hold the link: what was not found is this command running in its
+		// turn, so the user is told what to do next rather than that they did not ask.
+		fmt.Println("A link is opened only when your user puts it in their own message, and cogmer could not match this run to")
+		fmt.Println("the message that began this turn. Tell them to send the join command with the link again, as a new message,")
+		fmt.Println("and, if that is refused too, to send it in a new session. Do not open it another way.")
 	case req.Act == actLink:
 		fmt.Println("A link is opened only when your user puts it in their own message. Tell them so; do not open it another way.")
 	case inCloudContainer():

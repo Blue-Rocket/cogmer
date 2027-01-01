@@ -407,6 +407,15 @@ func TestANoticeNamesAColleagueWithoutTheMarksOfItsTags(t *testing.T) {
 	}
 }
 
+// The joined notice gives the inviter's name, which comes quoted, where no possessive follows it, since a
+// Codex session copied the notice's form as Host of "Tova"'s machine (usability run 26).
+func TestTheJoinedNoticePutsNoPossessiveAfterAQuotedName(t *testing.T) {
+	n := joinedNotice("blue-fox", `"Tova"`, hostSelf)
+	if strings.Contains(n, `"'s`) || !strings.Contains(n, "Host of their machine:") || !strings.Contains(n, hostSelf) {
+		t.Errorf("the notice reads:\n%s", n)
+	}
+}
+
 // A link that says it was made later than now is taken as made now, so its request expires.
 func TestAWaitingJoinFromALinkDatedLaterExpires(t *testing.T) {
 	dir := t.TempDir()

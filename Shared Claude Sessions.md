@@ -2262,7 +2262,8 @@ lets the user back in. Everything that tells a removed user about the removal, a
 being let back in says so, naming the sessions still in the room, and none of it asks them to bring in
 a session that is already there; where no session of theirs is still in the room, it says how one
 joins. The colleague who lets them back in by link is told the same of those sessions before how any
-other session joins. The list of rooms says a removed user's session is in the room only with that it
+other session joins, and one who lets them back in from the room's page is told that those sessions
+share again with no join. The list of rooms says a removed user's session is in the room only with that it
 shares again once they are let back in. So a user let back in knows which of their sessions share, and never takes
 a session that is sharing for one that is not.
 
@@ -4546,13 +4547,19 @@ it leaves off by default, and its default mode refuses the request to run outsid
 without showing it, so a new Codex user's commands have no way to ask. Codex notes at the start of
 every session that a feature under development is on while that feature is on, so cogmer turns it on
 only on its user's yes. The install asks before it installs anything, with that warning in the
-question. A run with nobody at a terminal takes an answer given in advance, and without one leaves
+question, and says that a setting of Codex's own hides the warning, for every feature under
+development, so that the cost the user weighs is the true one. It asks whenever somebody is at the
+terminal, even with its output piped on. A no is kept, so that running the install again, as a user
+of the Codex an app carries does to update, does not ask again, and the install says after a no how to
+turn the feature on later; an answer of yes given in advance still turns it on. A run with nobody at a
+terminal takes an answer given in advance, and without one leaves
 the feature off and names the command that turns it on. A user for whom the feature is
 the only way in thus decides whether the noise is worth it, and no session is made noisier by cogmer
 without its user's choice. A command that Codex runs in its sandbox without the network anyway does
 nothing, and says in one line every way to give it the network: allowing the request, or, where the
 chat refused it or never showed it, switching the chat to a mode that lets a command leave the
-sandbox, or turning on the feature, with its cost, so that a user is never left with an error that says nothing they can act on. A command that
+sandbox and sending the command again, which then runs in the same chat, or turning on the feature,
+with its cost, so that a user is never left with an error that says nothing they can act on. A command that
 Codex runs outside the sandbox once the user allows it runs, so that a user who has just allowed a
 request is never told to allow it. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
 sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs

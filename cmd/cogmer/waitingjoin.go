@@ -361,10 +361,10 @@ func (d *Daemon) joinWaiting(id *Identity, w waitingJoin, o Offer, offered bool)
 func joinedNotice(room, from, host string) string {
 	from = noticeName(from)
 	return "<cogmer-notice>\nThis session joined the room " + room + ": " + from + " let the user in, and the user asked for this session" +
-		" to join when they sent the join command with " + from + "'s invitation. Host of " + from + "'s machine: " + host + "." +
+		" to join when they sent the join command with the invitation " + from + " made. Host of the machine of " + from + ": " + host + "." +
 		" This message of the user's, your answer to it" +
 		" and the turns from then on are shared with the room. Tell the user in one line" +
-		" that this session is in " + room + " now, and the host of " + from + "'s machine, as \"Host of " + from + "'s machine:\" followed by those words," +
+		" that this session is in " + room + " now and who let them in, then \"Host of their machine:\" followed by the host's words," +
 		" and that this message, your answer and what follows are shared with the room.\n</cogmer-notice>\n"
 }
 

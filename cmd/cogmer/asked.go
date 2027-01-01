@@ -649,6 +649,9 @@ type askOutcome struct {
 	Message string
 	// Why is the refusal, in words for the model and the user.
 	Why string
+	// NoMessage is true when no message of the user's was found in the command's own turn, so that
+	// whether the user asked is unknown rather than refused.
+	NoMessage bool
 }
 
 // checkAsked is the message check for act in the calling session: the user's latest message must
@@ -667,7 +670,7 @@ func checkAsked(m *Membership, act string, names ...string) askOutcome {
 		msg, err = typedMessage(sid, act, names)
 	}
 	if err != nil {
-		return askOutcome{Why: "cogmer found no message of your user's in this command's own turn of this session to check this against"}
+		return askOutcome{NoMessage: true, Why: "cogmer found no message of your user's in this command's own turn of this session to check this against"}
 	}
 	out := askOutcome{Message: msg.Text, Typed: msg.Command != "" && askedFor(msg, act, names...)}
 	if !askedFor(msg, act, names...) {

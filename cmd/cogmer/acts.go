@@ -1082,6 +1082,16 @@ type actResult struct {
 	Back string `json:"back,omitempty"`
 }
 
+// toldOnEntry is what the page says a colleague let in to room was told: that they accept by joining,
+// or, when they were let back in after a removal, that their sessions still in the room share again
+// with no join, as their own page and sessions say.
+func toldOnEntry(room string, lifted bool) string {
+	if lifted {
+		return " Told them: each session of theirs still in " + room + " shares with it again, with no need to join."
+	}
+	return " Told them: they accept it by joining " + room + "."
+}
+
 // carryOut does an act that needs the passkey, once the passkey approved it, and says what was
 // done, in words for the user's page.
 func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApproval) (string, error) {
@@ -1107,8 +1117,17 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 			return "", errors.New("That colleague is not a passkey user, and only a passkey user takes part in a room, so nothing was changed.")
 		}
 		var err error
+		// lifted is a let-back-in after a removal, whose sessions still in the room share again with
+		// no join.
+		lifted := false
 		if m.EventListed(room.RoomID) {
-			_, err = approved()
+			var ev *Event
+			ev, err = approved()
+			if ev != nil {
+				if g, ok := guestEventFrom(*ev); ok && len(g.Lifts) > 0 {
+					lifted = true
+				}
+			}
 		} else {
 			err = m.Invite(room.RoomID, req.Peer)
 		}
@@ -1122,7 +1141,7 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 		if err := d.offerRoom(req.Peer, room); err != nil {
 			return out + " None of their machines could be reached just now, so they have not been told yet; this machine keeps telling them while it is on, until one of their machines hears it.", nil
 		}
-		return out + " Told them: they accept it by joining " + room.RoomName + ".", nil
+		return out + toldOnEntry(room.RoomName, lifted), nil
 	case actRevoke:
 		room, ok := m.RoomByID(req.RoomID)
 		if !ok {

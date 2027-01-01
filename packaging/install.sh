@@ -16,7 +16,8 @@
 # change is Codex's feature for asking, with Codex's own command, and only on your yes: with Codex
 # here it asks you first, stating the warning Codex then shows in every session, or takes your answer
 # as --codex-feature=yes or --codex-feature=no (D-457, a Codex command asks Codex each time for the
-# access cogmer needs beyond the sandbox).
+# access cogmer needs beyond the sandbox). Your no is the one thing it writes of its own, in cogmer's
+# state folder, so that running it again does not ask again.
 #
 # Every host command reads /dev/null, since `curl ... | sh` gives sh the script itself as its
 # input, and a command that read it would swallow the rest of the script.
@@ -176,11 +177,27 @@ feature_state() {
   done
 }
 
-# can_ask says whether somebody is at a terminal to answer: the script's output goes to one, and the
-# terminal can be read, which `curl ... | sh` leaves possible, since only the script's input is the pipe.
-# An agent's shell has no terminal, so a run an agent makes never waits on a question.
+# can_ask says whether somebody is at a terminal to answer: the script's output or its errors go to
+# one, and the terminal can be read, which `curl ... | sh` leaves possible, since only the script's
+# input is the pipe. Its errors count as well as its output, so that `curl ... | sh | tee log` still
+# asks. An agent's shell captures both, so a run an agent makes never waits on a question, even where
+# the agent itself runs in a terminal.
 can_ask() {
-  [ -t 1 ] && (exec < /dev/tty) 2> /dev/null
+  { [ -t 1 ] || [ -t 2 ]; } && (exec < /dev/tty) 2> /dev/null
+}
+
+# A user's no is kept in cogmer's state folder, so that running this script again, as a user of the
+# Codex an app carries does to update cogmer, does not ask again. --codex-feature=yes still turns the
+# feature on, and forgets the no.
+answer_dir="${COGMER_HOME:-${HOME:?}/.cogmer}"
+answer_file="$answer_dir/codex-feature-answer"
+record_no() {
+  (umask 077 && mkdir -p "$answer_dir" && chmod 700 "$answer_dir" && printf 'no\n' > "$answer_file") 2> /dev/null || true
+}
+said_no() {
+  kept=
+  [ -f "$answer_file" ] && read -r kept < "$answer_file" 2> /dev/null
+  [ "$kept" = no ]
 }
 
 # Codex offers a command the way to ask for the network alone only with its feature for asking on,
@@ -191,11 +208,20 @@ feature_note="Codex is on this computer. Its feature for asking lets a cogmer co
 access alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, \"Ask
 for approval\", gives a cogmer command no way to ask, and cogmer runs only in a chat you switch to
 \"Approve for me\" or \"Full Access\". While the feature is on, Codex calls it under development and
-shows a warning about it at the start of every Codex session, with or without cogmer."
+shows a warning about it at the start of every Codex session, with or without cogmer, until you set
+suppress_unstable_features_warning = true in Codex's config.toml, which hides that warning for every
+feature under development."
+turn_on_later="To turn it on later, run $codex_bin features enable request_permissions_tool and start a new
+Codex session, or run this script again with --codex-feature=yes."
 turn_on_feature=
-if [ -n "$codex_bin" ] && [ "$codex_feature" != no ] && [ "$(feature_state)" = false ]; then
+if [ -n "$codex_bin" ] && [ "$codex_feature" = no ]; then
+  record_no
+elif [ -n "$codex_bin" ] && [ "$(feature_state)" = false ]; then
   if [ "$codex_feature" = yes ]; then
     turn_on_feature=1
+  elif said_no; then
+    printf '%s\n%s\n\n' "You answered no before to Codex's feature for asking, which lets a cogmer command ask you for
+network access alone and makes Codex show a warning at the start of every session, so it stays off." "$turn_on_later"
   elif can_ask; then
     printf '%s\n\n' "$feature_note"
     printf '%s' "Turn on Codex's feature for asking, and see that warning in every Codex session? [y/N] "
@@ -203,6 +229,10 @@ if [ -n "$codex_bin" ] && [ "$codex_feature" != no ] && [ "$(feature_state)" = f
     read -r answer < /dev/tty || answer=
     case "$answer" in
       [yY] | [yY][eE][sS]) turn_on_feature=1 ;;
+      *)
+        record_no
+        printf '\n%s\n%s\n' "Left off, and this script will not ask again." "$turn_on_later"
+        ;;
     esac
     echo
   else
@@ -232,9 +262,11 @@ fi
 # The feature is turned on only once cogmer is installed in Codex, so a failed install leaves Codex's
 # settings as they were. A failure to turn it on is said and ends nothing, since cogmer runs without it.
 if [ -n "$turn_on_feature" ]; then
+  rm -f "$answer_file"
   if "$codex_bin" features enable request_permissions_tool < /dev/null > /dev/null 2>&1; then
     echo "Turned on Codex's feature for asking. Codex shows a warning about it at the start of every"
-    echo "session, and $codex_bin features disable request_permissions_tool turns it off."
+    echo "session, which suppress_unstable_features_warning = true in Codex's config.toml hides, and"
+    echo "$codex_bin features disable request_permissions_tool turns the feature off."
   else
     echo "Codex could not turn on its feature for asking, so it is off. It said nothing more here, and"
     echo "$codex_bin features enable request_permissions_tool tries again."

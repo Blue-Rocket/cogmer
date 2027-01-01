@@ -59,14 +59,33 @@ func TestCodexTakesTheMessageOfACommandRunFromAValueItsTurnStored(t *testing.T) 
 		t.Fatalf("a command run from a value its turn stored was refused: %+v %v %v", msg, done, err)
 	}
 
-	// The value was stored in an earlier turn.
-	if _, done, err := codexTurnMessage([][]byte{
+	// The value was stored in an earlier turn, and the running call's own turn asked for something else:
+	// its message is the one read, and it does not ask for the join.
+	if msg, done, err := codexTurnMessage([][]byte{
 		codexTurnStart(t, "t1"), codexMessageLine(t, "t1", "$cogmer room-join https://sign.example.test/i#abc"),
 		codexToolCall(t, "t1", "c1", store), codexToolOutput(t, "c1"),
 		codexTurnStart(t, "t2"), codexMessageLine(t, "t2", "what's new?"),
 		codexToolCall(t, "t2", "c3", run),
+	}, subs); done && err == nil && (msg.ID != "codex:m-t2" || askedFor(msg, actJoin, "https://sign.example.test/i#abc")) {
+		t.Errorf("a command run from a value an earlier turn stored took the earlier turn's message: %+v", msg)
+	}
+	// The running call's turn holds no message of the user's at all.
+	if _, done, err := codexTurnMessage([][]byte{
+		codexTurnStart(t, "t1"), codexMessageLine(t, "t1", "$cogmer room-join https://sign.example.test/i#abc"),
+		codexToolCall(t, "t1", "c1", store), codexToolOutput(t, "c1"),
+		codexTurnStart(t, "t2"),
+		codexToolCall(t, "t2", "c3", run),
 	}, subs); done && err == nil {
-		t.Error("a command run from a value an earlier turn stored was taken as its turn's")
+		t.Error("a command run in a turn no message of the user's began was given an earlier turn's message")
+	}
+	// The running call is not of the latest turn.
+	if _, done, err := codexTurnMessage([][]byte{
+		codexTurnStart(t, "t1"), codexMessageLine(t, "t1", "$cogmer room-join https://sign.example.test/i#abc"),
+		codexToolCall(t, "t1", "c1", store), codexToolOutput(t, "c1"),
+		codexToolCall(t, "t1", "c3", run),
+		codexTurnStart(t, "t2"), codexMessageLine(t, "t2", "$cogmer room-join https://sign.example.test/i#abc"),
+	}, subs); done && err == nil {
+		t.Error("a call left running in an earlier turn was taken with the latest turn's message")
 	}
 	// The value holds no command of cogmer's, though the script that stored it names one elsewhere.
 	if _, done, err := codexTurnMessage([][]byte{
@@ -92,5 +111,43 @@ func TestCodexTakesTheMessageOfACommandRunFromAValueItsTurnStored(t *testing.T) 
 		codexToolCall(t, "t1", "c3", run),
 	}, subs); done && err == nil {
 		t.Error("a call running a value that names no command of cogmer's was taken as this command")
+	}
+}
+
+// After a first join failed in the sandbox, a user who switched the chat to "Approve for me" sent the
+// join again, and Codex ran the command line its first turn had kept, with load() and the escalation
+// added; cogmer refused it for want of the user's message, though the message held the link (usability
+// run 26, with two users). The value was kept from a variable, let cmd=`...` and store('cmd',cmd), in
+// the earlier turn. The running call is the latest turn's, so that turn's own message is the one the
+// check reads, and it asks for the join (D-479, an act that starts or widens the user's own sharing, or
+// changes a name they give, completes only when their own message in its turn names it).
+func TestCodexTakesTheRetryTurnsMessageForAValueAnEarlierTurnStored(t *testing.T) {
+	const link = "https://sign.example.test/i#abc"
+	subs := actSubcommands[actLink]
+	for name, first := range map[string]string{
+		"from a variable": "let cmd=`bash /plugin/codex-cli.sh join --stdin <<'COGMER_vQbX'\n" + link + "\nCOGMER_vQbX`\nstore('cmd',cmd)\n" +
+			"text(await tools.exec_command({cmd,sandbox_permissions:\"require_escalated\"}))\n",
+		"as a literal": "store(\"cmd\",`bash ${load('dir').split('/codex-skills')[0]}/codex-cli.sh join --stdin <<'COGMER_bTq'\n" + link + "\nCOGMER_bTq`)\n" +
+			"text(await tools.exec_command({cmd:load(\"cmd\"),sandbox_permissions:\"require_escalated\"}))\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := [][]byte{
+				codexTurnStart(t, "t1"), codexMessageLine(t, "t1", "$cogmer room-join "+link),
+				codexToolCall(t, "t1", "c1", first), codexToolOutput(t, "c1"),
+				codexToolCall(t, "t1", "c2", "text(await tools.exec_command({cmd:load('cmd').replaceAll('vQbX','kPgJ')}))\n"), codexToolOutput(t, "c2"),
+				codexTurnStart(t, "t2"), codexMessageLine(t, "t2", "$cogmer room-join "+link),
+				codexToolCall(t, "t2", "c3", "text(await tools.exec_command({cmd:load('cmd').replaceAll('vQbX','MzRp'),sandbox_permissions:'require_escalated'}))\n"),
+			}
+			msg, done, err := codexTurnMessage(lines, subs)
+			if err != nil || !done || msg.ID != "codex:m-t2" || !askedFor(msg, actLink, link) {
+				t.Fatalf("the retry in a later turn was refused: %+v %v %v", msg, done, err)
+			}
+			// A store of something else in between takes the value out, as in one turn.
+			cut := append(append([][]byte{}, lines[:6]...), codexToolCall(t, "t1", "c9", "store('cmd','ls')\n"), codexToolOutput(t, "c9"))
+			cut = append(cut, lines[6:]...)
+			if _, done, err := codexTurnMessage(cut, subs); done && err == nil {
+				t.Error("a value a later store replaced was taken as this command")
+			}
+		})
 	}
 }
