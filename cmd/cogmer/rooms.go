@@ -35,6 +35,9 @@ type roomSummary struct {
 	// this machine can reach now.
 	Colleagues int `json:"colleagues"`
 	Reachable  int `json:"reachable"`
+	// NotJoined is how many colleagues were let in to the room while no machine of theirs has joined it
+	// and no turn of theirs is in it, which Colleagues leaves out.
+	NotJoined int `json:"notJoined,omitempty"`
 	// Removed says the room's list expels this user (D-241).
 	Removed bool `json:"removed,omitempty"`
 	// Machines is the user's machines that keep the room's turns, this one marked: those the user's
@@ -242,6 +245,16 @@ func summarize(r Room, st uiState) roomSummary {
 	for _, g := range st.Guests {
 		if !g.Self && g.State == "guest" && (g.Verified || g.Vouched != "") {
 			colleagues[g.PeerID] = true
+		}
+	}
+	// A colleague let in whose machine has not joined the room and who has written nothing in it is
+	// counted apart, as let in with no session yet, since nothing of theirs is there to reach, and
+	// counting them as unreachable reads as a fault until a session of theirs joins.
+	for _, g := range st.Guests {
+		if colleagues[g.PeerID] && !g.Joined && !g.TookPart {
+			delete(colleagues, g.PeerID)
+			delete(reachable, g.PeerID)
+			s.NotJoined++
 		}
 	}
 	s.Colleagues += len(colleagues)

@@ -25,8 +25,8 @@ A name the output puts in quotation marks is quoted so that you read it as a nam
 write it to the user plainly, without the marks.
 
 Report what the output says, in one or two lines, and when it says where the colleague's machine runs,
-give that line in the output's words, such as "Hosted by" and a domain, "Self-hosted" or "Host
-unknown". Then give the output's two lines
+give that line as the output labels it, such as "Host of Kira's machine: Hosted by" and a domain,
+"Self-hosted" or "Host unknown". Then give the output's two lines
 about pausing and leaving as they are: `/cogmer:room-pause` keeps this session's turns to itself
 while colleagues' turns still arrive, and `/cogmer:room-leave` stops both.
 

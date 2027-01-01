@@ -1010,6 +1010,9 @@ type roomStanding struct {
 	// Held is what the removed user wrote in the room that the removal leaves out, which reaches the
 	// room if the invitation lets the user back in.
 	Held heldTurns
+	// Sessions is how many sessions on this machine are still in the room the user was removed from,
+	// each of which shares again with no join if the invitation lets the user back in (D-241).
+	Sessions int
 }
 
 // standingIn is this machine's user's standing in roomID, for an invitation from inviter.
@@ -1037,6 +1040,7 @@ func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
 			}
 			st.Held = heldSinceRemoval(store, roomID, d.id.User, g.Cutoffs[d.id.User])
 		}
+		st.Sessions = len(d.members.SessionIDsInRoom(roomID))
 	}
 	return st
 }
@@ -1053,6 +1057,14 @@ func removedNotes(st roomStanding, roomName, from string) []string {
 	notes := []string{fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, roomName, from)}
 	if st.Held.any() {
 		notes = append(notes, fmt.Sprintf("Accepting also shares with %s the %s you wrote there while removed, once %s lets you back in.", roomName, st.Held.words(), from))
+	}
+	// A session of the user's still in the room shares again once they are let back in, with no join,
+	// so the page never sends them to bring in a session that is already there (D-241).
+	switch {
+	case st.Sessions == 1:
+		notes = append(notes, fmt.Sprintf("Your session still in %s shares with it again once %s lets you back in, with no need to join.", roomName, from))
+	case st.Sessions > 1:
+		notes = append(notes, fmt.Sprintf("Your %d sessions still in %s share with it again once %s lets you back in, with no need to join.", st.Sessions, roomName, from))
 	}
 	return notes
 }
@@ -1211,8 +1223,16 @@ type linkResult struct {
 	SessionRoom string `json:"sessionRoom,omitempty"`
 	// StillIn says, for a confirmed invitation, that the room's guest list still admits the user, as it
 	// does one cut off from the room, so that sessions of theirs there carry on, with nothing to join.
-	StillIn bool   `json:"stillIn,omitempty"`
-	Error   string `json:"error,omitempty"`
+	StillIn bool `json:"stillIn,omitempty"`
+	// Resumes is, for a confirmed invitation, how many sessions on this machine are in the room, as the
+	// sessions of a user removed from it still are, each of which shares with the room again, with no
+	// join, once the inviting user lets the user back in (D-241, an expelled user is told, through the
+	// refusal that carries the revocation).
+	Resumes int `json:"resumes,omitempty"`
+	// Back says, for a confirmed reply, that letting the colleague in lifts a removal of theirs, so
+	// that the page says their sessions still in the room share again by themselves (D-241).
+	Back  bool   `json:"back,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // actOnConfirmed records what the user's confirmation of p means, conf being the confirmation their
@@ -1379,6 +1399,7 @@ func (d *Daemon) describeAcceptance(res *linkResult, roomID, inviter string, now
 	}
 	res.Session, res.SessionRoom = d.waitingSessionState(roomID, inviter, now)
 	res.StillIn, _ = d.guestList(roomID).admits(id.User)
+	res.Resumes = len(d.members.SessionIDsInRoom(roomID))
 	res.Keeps = d.members.defaultMachine(id.User) == id.PeerID && !d.members.IsEnclave(roomID)
 	// A hosted machine is one whose custody record, which its user's passkey signed as it made the
 	// identity, says it is hosted, so that the page says how to bring Claude in on a hosted machine
@@ -1503,7 +1524,8 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 	d.inBackground(func() { d.deliverPending(peer) })
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
-	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: hostedBy != "", RoomPage: d.roomPageOf(inv.RoomName)}
+	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: hostedBy != "", RoomPage: d.roomPageOf(inv.RoomName),
+		Back: admission != nil && len(admission.Lifts) > 0}
 	if !d.isTask() && hostingStamp(d.homeDirectory()) != "" && d.id.HasUser() {
 		res.RoomOnHosted = hostedRoomPage(d.members, d.id.User, inv.RoomName, now)
 	}

@@ -64,7 +64,8 @@ function showHost(line) {
   const h = document.createElement('p');
   h.id = 'host';
   h.className = 'host';
-  h.textContent = line;
+  // The line is labelled as the signing page labels it, since by itself it reads as a heading.
+  h.textContent = 'Host: ' + line;
   const old = document.getElementById('host');
   if (old) old.remove();
   $('notes').prepend(h);
@@ -140,6 +141,18 @@ function sessionWords(res, who) {
     default:
       return '';
   }
+}
+
+// resumeWords is what the page says of the sessions on the user's computer that stayed in the room while
+// the user was removed from it, which share with it again, with no join, once the inviting user lets the
+// user back in (D-241, an expelled user is told, through the refusal that carries the revocation), or ""
+// when none did. in says the inviting user has let the user back in.
+function resumeWords(res, who, isIn) {
+  const n = res.resumes || 0;
+  if (!n) return '';
+  const room = res.roomName;
+  const yours = n === 1 ? 'Your session still in ' + room + ' shares' : 'Your ' + n + ' sessions still in ' + room + ' share';
+  return (isIn ? yours + ' with it again now' : yours + ' with it again once ' + who + ' lets you back in') + ', with no need to join. No other session of yours joins by itself: to bring in another, send /cogmer:room-join ' + room + ' in it, or $cogmer room-join ' + room + ' in Codex.';
 }
 
 // bringClaude is what the user who accepted an invitation does once the inviting user lets them in,
@@ -224,7 +237,8 @@ function pluginStep(waiting) {
 function showIn(res) {
   $('ask').textContent = (res.from || 'Your colleague') + ' let you in to ' + res.roomName;
   const session = sessionWords(res, res.from || 'your colleague');
-  note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + (session || 'Next, bring Claude in. ' + bringClaude(res)), '');
+  const resume = session ? '' : resumeWords(res, res.from || 'your colleague', true);
+  note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + (session || resume || 'Next, bring Claude in. ' + bringClaude(res)), '');
   pageLink(res, 'notes');
   const step = res.hosted ? pluginStep(false) : null;
   if (step) $('notes').appendChild(step);
@@ -314,7 +328,7 @@ function showReply(res, link) {
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
     // A user still in the room, cut off from it, has nothing to join: sessions of theirs there carry on.
-    const session = res.stillIn ? 'You are still in ' + res.roomName + ', so nothing joins and nothing needs to: sessions of yours in ' + res.roomName + ' carry on there.' : sessionWords(res, who);
+    const session = res.stillIn ? 'You are still in ' + res.roomName + ', so nothing joins and nothing needs to: sessions of yours in ' + res.roomName + ' carry on there.' : sessionWords(res, who) || resumeWords(res, who, false);
     $('laterHead').textContent = 'Later, once ' + who + ' lets you in' + (session ? '' : ': bring Claude in');
     $('laterText').textContent = (res.stillIn ? '' : res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + (session || bringClaude(res))
       + (link ? ' This page says so once ' + who + ' lets you in. If ' + who + ' cancels the invitation instead, nothing more happens here, and ' + who + ' can send you a new one.' : '');
@@ -330,7 +344,10 @@ function showReply(res, link) {
     // will send the room's join command in a session later, so the page names both. A reply whose line
     // showed a hosted machine puts the hosted machine's page first (D-465, a reply link says when the replier's machine
     // is hosted, and the inviting user is told before admitting them).
-    note('The room reaches their machines now. ' + joinsWhen(res.added, res.roomName, res.hosted), '');
+    // A colleague let back in after a removal has sessions that stayed in the room, which share again
+    // by themselves (D-241, an expelled user is told, through the refusal that carries the revocation).
+    const back = res.back ? 'Any session of ' + res.added + '\u2019s that stayed in ' + res.roomName + ' while they were removed shares with it again by itself. Any other ' : '';
+    note('The room reaches their machines now. ' + (back ? back + joinsWhen(res.added, res.roomName, res.hosted).replace(/^A session/, 'session') : joinsWhen(res.added, res.roomName, res.hosted)), '');
     // The computer that made the invitation names its room's page, at its loopback address, which is
     // on this browser's computer, since this browser signed for that machine on its own page there.
     roomButton(res);

@@ -41,7 +41,8 @@ write it to the user plainly, without the marks.
 
 Summarize in a few lines: which room this session is in, who may enter it, and whether this
 session is sharing its turns or is paused, as the output's last line says.
-Say who made the room, as the output's "(made the room)" mark gives it. Say for each colleague what the
+Say who made the room, as the output's "(made the room)" mark gives it. When the user asks where a
+colleague's machine runs, give the output's "Host:" line for them as it is. Say for each colleague what the
 output says of them: verified by the user; accepted through a colleague, by the name and the "let in
 by", "who let in" or "vouched for by" words the output gives, which is how to answer the user asking
 who that person is; reached through a colleague who was removed, whose new turns no longer pass either
@@ -63,6 +64,11 @@ asked about included, so the page is the way that tells nobody. `/cogmer:room-re
 person's name does the same from a session in the room. Removing takes them out for everyone, keeps
 what they already received with them, and cuts off anyone reached only through them until someone
 invites that person by link.
+
+If the user asks how to let a removed colleague back in, say what the output says: for a colleague
+the user knows, Invite a colleague by link on the room's page with the name they call them adds them
+at once with one passkey tap, and no link or reply, as `/cogmer:room-invite` with the name does. Only
+someone the user does not know gets a link, which the user confirms from their reply.
 
 If the output says THIS MACHINE CANNOT BE REACHED, say that before anything else, and
 how long: colleagues pull each other's turns, so a machine nobody can reach hands its

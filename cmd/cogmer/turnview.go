@@ -288,8 +288,9 @@ func (s *sessionStanding) sentence() string {
 func (s *sessionStanding) guestsSentence() string {
 	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each colleague in the list of who is in the room, on the room's page does it for everyone, and %sroom-remove with their name does it from a session in the room; "+
 		"suggest the page, since what your user asks here is shared with the room, the person asked about included. "+
-		"Someone cut off because a colleague they were reached through was removed comes back through an invitation link made with Invite a colleague by link on the room's page, complete once the inviting user confirms their reply. ",
-		s.prefix)
+		"A removed colleague whom your user knows comes back at once: your user presses Invite a colleague by link on the room's page and types the name they call them, and one passkey tap adds them at once, with no link and no reply to wait for; %sroom-invite with their name does the same from a session. "+
+		"Someone your user does not know, such as someone cut off because a colleague they were reached through was removed, comes back through the invitation link the same field makes for a name your user has no colleague by, complete once your user confirms their reply. ",
+		s.prefix, s.prefix)
 }
 
 func (f receivingFacts) IsVerified(peer string) bool { return peer == f.self || f.m.IsVerified(peer) }
@@ -876,8 +877,11 @@ func heldSinceRemoval(store *Store, roomID, user string, cutoffs map[string]int6
 
 // stayOnMachine says that what the user writes in the room from now on stays on this machine, unless
 // a colleague lets them back in, when it reaches the room, so that a removed user never takes what
-// they write after the removal to be private for good (D-241).
-const stayOnMachine = "What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room."
+// they write after the removal to be private for good, and that each session of theirs still in the
+// room then shares again with no join, so that a user let back in never takes a session already there
+// for one that is not sharing (D-241, an expelled user is told, through the refusal that carries the
+// revocation). ui.html's showRemoved says the same.
+const stayOnMachine = "What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room, and each session of yours still in the room shares again, with no need to join."
 
 // resumingLine says that a colleague offered the room again, and how many of the user's turns reach
 // the room with the invitation that lets them back in.

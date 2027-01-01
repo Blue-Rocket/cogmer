@@ -100,7 +100,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	// Where the inviting user's machine runs is the first line above the passkey's button, which the page
 	// verified from the invitation's records itself (D-469, an invitation link says when the inviting
 	// user's machine is hosted, and the colleague is told before accepting).
-	inviterLine := map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
+	inviterLine := "Host: " + map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
 	if shown, _ := eval[string](colleague, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
 		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != inviterLine {
 		t.Errorf("the invitation's page shows %q first above the passkey's button, want %q", shown, inviterLine)
@@ -131,7 +131,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	// Where Ben's machine runs is the first line above the passkey's button, verified by the inviting
 	// machine from the reply's records (D-506, a colleague is shown where a newcomer's machine runs
 	// before admitting them).
-	hostLine := map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
+	hostLine := "Host: " + map[bool]string{true: hostUnknown, false: hostSelf}[hosted]
 	if shown, _ := eval[string](inviter, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
 		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != hostLine {
 		t.Errorf("the reply's page shows %q first above the passkey's button, want %q", shown, hostLine)

@@ -41,7 +41,7 @@ func TestChromeInvitingAKnownColleagueShowsWhereTheirMachineRuns(t *testing.T) {
 	r.post("/act/ask", actRequest{Act: actInvite, RoomID: r.room.RoomID, Peer: rachel.id(t), Session: sid, Names: []string{"Rachel"}})
 	b.waitFor("the card saying where Rachel's machine runs, above its answers",
 		`(() => { const h = document.getElementById('actcard-host'), s = document.querySelector('.actcard .safe');
-			return !!h && h.textContent === 'Self-hosted' && !!(h.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+			return !!h && h.textContent === 'Host: Self-hosted' && !!(h.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
 	b.click("the small Add", `//button[@class="go" and normalize-space()="Add"]`)
 	b.waitFor("the signing page saying where Rachel's machine runs before the passkey",
 		`location.hostname.startsWith('sign.') && document.body.innerText.includes('Letting a colleague in to a room') && document.body.innerText.includes('Host: Self-hosted')`)
@@ -85,7 +85,7 @@ func TestChromeAReplyWithoutItsRecordsShowsHostUnknown(t *testing.T) {
 	}
 	br.waitFor("the inviting machine asking whether to add Ben", `document.body.innerText.includes("You made this invitation for Ben")`)
 	if shown, _ := eval[string](br, `(() => { const n = document.getElementById("host"), c = document.getElementById("confirm");
-		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != hostUnknown {
+		return n && n === document.querySelector("#notes p") && (n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? n.textContent : ""; })()`); shown != "Host: "+hostUnknown {
 		t.Errorf("the reply's page shows %q first above the passkey's button, want %q", shown, hostUnknown)
 	}
 }
@@ -111,6 +111,6 @@ func TestChromeAnInvitationsPageShowsTheLineItsRecordsVerifyBeforeAnyMachine(t *
 		br := openChrome(t, site)
 		br.open(c.link)
 		br.waitFor("the invitation's page showing where the inviting user's machine runs",
-			`(() => { const n = document.getElementById("host"); return !!n && n === document.querySelector("#notes p") && n.textContent === `+jsString(c.want)+`; })()`)
+			`(() => { const n = document.getElementById("host"); return !!n && n === document.querySelector("#notes p") && n.textContent === `+jsString("Host: "+c.want)+`; })()`)
 	}
 }

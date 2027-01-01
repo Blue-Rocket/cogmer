@@ -361,10 +361,10 @@ func (d *Daemon) joinWaiting(id *Identity, w waitingJoin, o Offer, offered bool)
 func joinedNotice(room, from, host string) string {
 	from = noticeName(from)
 	return "<cogmer-notice>\nThis session joined the room " + room + ": " + from + " let the user in, and the user asked for this session" +
-		" to join when they sent the join command with " + from + "'s invitation. Where " + from + "'s machine runs: " + host + "." +
+		" to join when they sent the join command with " + from + "'s invitation. Host of " + from + "'s machine: " + host + "." +
 		" This message of the user's, your answer to it" +
 		" and the turns from then on are shared with the room. Tell the user in one line" +
-		" that this session is in " + room + " now, where " + from + "'s machine runs, in those words," +
+		" that this session is in " + room + " now, and the host of " + from + "'s machine, as \"Host of " + from + "'s machine:\" followed by those words," +
 		" and that this message, your answer and what follows are shared with the room.\n</cogmer-notice>\n"
 }
 
@@ -505,7 +505,7 @@ func runJoinByLink(link string) {
 	// The page asks this machine first, so that the invitation is accepted where this session waits.
 	runLinkCommandFrom(link, machine)
 	fmt.Println()
-	fmt.Printf("Where %s's machine runs: %s.\n", from, hostLine)
+	fmt.Printf("Host of %s's machine: %s.\n", from, hostLine)
 	switch {
 	case waiting:
 		fmt.Print(commandText(waitingWords(from, p.RoomName)))

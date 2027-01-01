@@ -221,7 +221,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		by := nameOf(e.PeerID)
 		when := at.Local().Format("15:04")
 		if g.Subject == self {
-			out += fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room.\n",
+			out += fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room, and this session shares with the room again with no need to join.\n",
 				d.members.noticeText(e.PeerID), when)
 		} else {
 			name := d.members.noticeText(g.Subject)
