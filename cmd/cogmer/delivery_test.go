@@ -391,7 +391,7 @@ func TestTheBlockIsKeptUnderWhatTheHostInjectsWholeWhateverTheTurnsHold(t *testi
 	}
 	// the count the note gives is the number left out
 	out := FormatTeamContext(mk(185, 2000, "x"), fixedFacts{verified: true})
-	re := regexp.MustCompile(`(\d+) earlier room events were omitted`)
+	re := regexp.MustCompile(`(\d+) earlier room events were left out`)
 	m := re.FindStringSubmatch(out)
 	if m == nil {
 		t.Fatal("no count of omitted turns")

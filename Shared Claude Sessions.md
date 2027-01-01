@@ -777,9 +777,12 @@ in, such as "Ben, let in by Tara" or "Tara, who let in Cleo", naming that collea
 knows them, and is not marked unverified, so that the user knows who the person is and through
 whom, and a marker is never shown on turns that a check did pass. Every place that names the guest
 uses that name, so that one person has one name in a room: their turns, the line saying who let
-them in, the list of who is in the room, the room's status, the colleague list and a question about
-removing them. Where the name looks like any other name the user could read for somebody, the
-user's own name included, the guest is shown with the end of their key.
+them in, the list of who is in the room, the room's status, the colleague list, a question about
+removing them and what a session is told of a change to the room. Where the name looks like any other
+name the user could read for somebody, the user's own name included, the guest is shown with the end
+of their key. A guest whom a colleague the user trusts let in is shown as let in by that colleague even
+when another such colleague also verified them, in another room or later, so that how they came in
+does not change when they join another room.
 
 ## Three names, and what each is for
 
@@ -2263,6 +2266,9 @@ other session joins. The list of rooms says a removed user's session is in the r
 shares again once they are let back in. So a user let back in knows which of their sessions share, and never takes
 a session that is sharing for one that is not.
 
+A user let back in sees on the room's page who let them back in and when, however the colleague did
+it, until a later removal, so that the page never shows a room sharing again with no word of why.
+
 Forgetting a colleague is the forgetting user's act alone. It discards the colleague on
 every one of that user's machines, and the colleague's turns stop reaching that user,
 because a colleague the user does not know is unverified to them, unless colleagues the user
@@ -3723,6 +3729,10 @@ the newest turns are at its end.
 When a limit is exceeded, the newest portion that fits is injected, with a note
 saying that earlier conversation in the room exists and was left out.
 
+A turn a limit left out has not reached the session, so it is offered again at a later prompt
+whose block has room for it, and the note says so and how the user can read it at once, so that
+a busy stretch in the room costs the session no colleague's turn.
+
 Injected context is never summarized by a model.
 
 ---
@@ -4060,6 +4070,9 @@ When cogmer refuses an act because the user's message did not ask for it, the as
 plainly that cogmer did not do it for that reason and that nothing changed, and mentions the user's
 page only as where they are asked if they really meant it, never as a way to approve someone's
 request, so that the easy answer stays the safe one.
+
+A message that asks for an act in words while it asks a question or says not to is refused with that
+reason, never with a claim that it did not ask, so that the user asks again in a message of its own.
 
 Where a host keeps the assistant's commands in a sandbox, as Codex does, a cogmer command asks the
 host only to let it reach cogmer's program, never to write cogmer's own files, and cogmer's program

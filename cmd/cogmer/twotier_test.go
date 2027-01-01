@@ -1005,3 +1005,26 @@ func TestAHeldBackAnswerReachesAColleaguesAssistantAsCogmersMark(t *testing.T) {
 		t.Errorf("the framing does not say what the mark means:\n%s", block)
 	}
 }
+
+// A refusal says the true reason a message did not ask for an act: a command after other words runs
+// only from a message that begins with it, and a phrase in a message holding a question is not taken.
+// A message that did ask is never told it did not.
+func TestARefusedActSaysWhyTheMessageDidNotAskForIt(t *testing.T) {
+	for _, c := range []struct {
+		text, want string
+	}{
+		{"What did Sami offer while they were removed, and who is still in the room? Then leave the room: $cogmer room-leave", "runs only from a message that begins with it"},
+		{"Who is here? Then /cogmer:room-leave", "/cogmer:room-leave after other words"},
+		{"Should we leave the room?", "asks a question or holds a negation"},
+		{"What is the weather?", "did not ask for this"},
+	} {
+		msg := userMessage{Text: c.text}
+		msg.Command, _ = commandInText(c.text, "$cogmer ")
+		if askedFor(msg, actLeave, "snowfall-mesa") {
+			t.Fatalf("%q was taken as asking to leave", c.text)
+		}
+		if got := whyNotAsked(msg, actLeave); !strings.Contains(got, c.want) {
+			t.Errorf("%q was refused with %q, want it to say %q", c.text, got, c.want)
+		}
+	}
+}

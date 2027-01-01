@@ -1718,7 +1718,7 @@ func joinNamed(name string, showOnlyFlag bool, original []string, gate bool) {
 		var founding *EnclaveFounding
 		// A name on its own may be an offer already delivered over the channel (D-105), which carries
 		// the room, its identifier, the inviting machine's address and the inviting user.
-		if o, ok := m.FindOffer(name); ok {
+		if o, ok := offerToJoin(m, name); ok {
 			name, roomID, endpoint, host, full = o.RoomName, o.RoomID, o.Endpoint, o.Host, true
 			founding = o.Enclave
 			defer func() { _ = m.DropOffer(o.RoomID) }()
@@ -2050,8 +2050,25 @@ func offerHostLine(m *Membership, o Offer, now time.Time) string {
 	return m.colleagueHostLine(o.Host, now)
 }
 
-// roomInviterOf is the colleague whose latest invitation of the user the room's events hold, or "" when
-// they hold none from a colleague.
+// offerToJoin is the offer a join by name takes its room from. An offer of a room this machine
+// already holds for its turns is dropped and not taken, since its sender may not be the colleague who
+// let the user in: a colleague's machine offers each room it shares with the user once the two
+// verify each other (D-105, an invitation is delivered to a paired guest as an offer over the paired
+// channel), and the room's own events say who let the user in.
+func offerToJoin(m *Membership, name string) (Offer, bool) {
+	o, ok := m.FindOffer(name)
+	if !ok {
+		return Offer{}, false
+	}
+	if _, held := m.RoomByID(o.RoomID); held {
+		_ = m.DropOffer(o.RoomID)
+		return Offer{}, false
+	}
+	return o, true
+}
+
+// roomInviterOf is the colleague whose latest counted invitation of the user the room's events hold,
+// or "" when they hold none from a colleague.
 func roomInviterOf(m *Membership, id *Identity, r Room) string {
 	if !m.EventListed(r.RoomID) {
 		return ""
@@ -2062,14 +2079,16 @@ func roomInviterOf(m *Membership, id *Identity, r Room) string {
 	if err != nil {
 		return ""
 	}
-	evs, err := store.GuestEventsOfKind(r.RoomID, GuestInvite)
+	// Only an invitation the room's list counts let the user in, and the latest one is the colleague
+	// who let them in last, after a removal as at the start.
+	list, _, err := d.resolveRoomGuests(store, r.RoomID)
 	if err != nil {
 		return ""
 	}
 	self, by := id.Peer(), ""
-	for _, e := range evs {
-		if g, ok := guestEventFrom(e); ok && g.Subject == self && e.PeerID != self {
-			by = e.PeerID
+	for _, c := range list.Changes {
+		if c.Kind == GuestInvite && c.Subject == self && c.Author != self {
+			by = c.Author
 		}
 	}
 	return by

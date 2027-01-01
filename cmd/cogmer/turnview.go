@@ -808,6 +808,39 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	return out, true
 }
 
+// letBackInView is who let the user back in to a room after a removal, as the room's page names them,
+// and when.
+type letBackInView struct {
+	By string `json:"by"`
+	At string `json:"at"`
+}
+
+// letBackInto is the latest counted let-back-in of this machine's user to roomID, when it is the latest
+// counted change of the user's standing there, so that a removal made after it is never read as undone.
+func (d *Daemon) letBackInto(store *Store, roomID string) *letBackInView {
+	if !d.id.HasUser() || !d.members.EventListed(roomID) {
+		return nil
+	}
+	resolved, _, err := d.resolveRoomGuests(store, roomID)
+	if err != nil {
+		return nil
+	}
+	var last *GuestEvent
+	for i, c := range resolved.Changes {
+		if c.Subject == d.id.User && (c.Kind == GuestInvite || c.Kind == GuestRevoke) {
+			last = &resolved.Changes[i]
+		}
+	}
+	if last == nil || last.Kind != GuestInvite || len(last.Lifts) == 0 {
+		return nil
+	}
+	v := &letBackInView{By: d.members.ShownAs(last.Author)}
+	if at, err := time.Parse(time.RFC3339Nano, last.At); err == nil {
+		v.At = turnTime(at, time.Now())
+	}
+	return v
+}
+
 // lastCountingTurn is when the latest of user's messages and answers in roomID that a revocation's
 // cutoffs leave counting was written: on each machine the cutoffs name, the turn with the highest
 // sequence at or below the machine's cutoff. A cutoff can name an event of another kind, such as a

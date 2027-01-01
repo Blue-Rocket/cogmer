@@ -208,3 +208,43 @@ func TestAnOfferWithNoChainIsRefused(t *testing.T) {
 		t.Error("an offer with no chain was kept")
 	}
 }
+
+// A colleague's machine offers each room it shares with the user once the two verify each other, which
+// can be long after somebody else let the user in. An offer of a room the user's machine already holds
+// is not recorded, and one recorded before is not taken by a join by name, which would otherwise name
+// the offer's sender as the colleague who invited the user.
+func TestAnOfferOfARoomAlreadyHeldIsNotTakenForTheInvitation(t *testing.T) {
+	host, _ := testDaemon(t)
+	guest, _ := testDaemon(t)
+	hostAddr := servePeerTLS(t, host)
+	guestAddr := servePeerTLS(t, guest)
+	introduceDaemons(t, host, guest, hostAddr, guestAddr)
+
+	room, err := createTestRoom(host.members, host.id.Peer(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.members.Invite(room.RoomID, guest.id.Peer()); err != nil {
+		t.Fatal(err)
+	}
+	if err := guest.members.promoteRoom(guest.id.PeerID, room.RoomID, room.RoomName, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.deliverOffer(guest.id.Peer(), room); err != nil {
+		t.Fatalf("delivery failed: %v", err)
+	}
+	if _, ok := guest.members.FindOffer(room.RoomName); ok {
+		t.Error("an offer of a room the guest's machine already holds was recorded")
+	}
+
+	// One recorded before is dropped, not taken.
+	if err := guest.members.RecordOffer(Offer{RoomID: room.RoomID, RoomName: room.RoomName, Host: host.id.Peer()}); err != nil {
+		t.Fatal(err)
+	}
+	if o, ok := offerToJoin(guest.members, room.RoomName); ok {
+		t.Errorf("a join by name took an offer of a room already held, from %s", o.Host)
+	}
+	if _, ok := guest.members.FindOffer(room.RoomName); ok {
+		t.Error("the offer of a room already held was left waiting")
+	}
+}

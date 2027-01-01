@@ -541,3 +541,76 @@ func TestACommandsPromptCarriesThePendingMembershipNoticesInTheOrderTheyWereMade
 		}
 	}
 }
+
+// A join by name names the colleague whose counted invitation let the user in to that room, the latest
+// one after a removal, and nobody when no colleague's invitation let them in.
+func TestAJoinByNameNamesTheColleagueWhoLetTheUserInToThatRoom(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	introduceUsers(t, a, b, room.RoomID)
+	if got := roomInviterOf(b.d.members, b.d.id, room); got != "" {
+		t.Errorf("before any invitation the inviter is %q", got)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if got := roomInviterOf(b.d.members, b.d.id, room); got != ana.id {
+		t.Errorf("the inviter is %q, want the colleague who let the user in", got)
+	}
+	if err := a.d.RevokeUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if got := roomInviterOf(b.d.members, b.d.id, room); got != ana.id {
+		t.Errorf("after a let-back-in the inviter is %q", got)
+	}
+}
+
+// A user let back in to a room from a colleague's page is told on their own room's page who let them
+// back in, and the line goes once a later removal stands.
+func TestTheRoomPageSaysWhoLetTheUserBackIn(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	state := func() uiState {
+		t.Helper()
+		st, err := b.d.snapshot(room)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st := state(); st.LetBackIn != nil {
+		t.Fatalf("a user never removed is told they were let back in: %+v", st.LetBackIn)
+	}
+	if err := a.d.RevokeUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	st := state()
+	if st.Removed != nil || st.LetBackIn == nil || st.LetBackIn.By != b.d.members.ShownAs(ana.id) || st.LetBackIn.At == "" {
+		t.Fatalf("after a let-back-in the page shows removed %+v, let back in %+v", st.Removed, st.LetBackIn)
+	}
+	if err := a.d.RevokeUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if st := state(); st.LetBackIn != nil || st.Removed == nil {
+		t.Errorf("after a later removal the page shows removed %+v, let back in %+v", st.Removed, st.LetBackIn)
+	}
+}

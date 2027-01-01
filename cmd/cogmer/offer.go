@@ -229,15 +229,20 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"status": "resumed"})
 		return
 	}
-	if err := d.members.RecordOffer(Offer{
-		RoomID: req.RoomID, RoomName: req.RoomName, Host: req.PeerID, Endpoint: req.Endpoint, Enclave: req.Enclave,
-	}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	// An offered room enters the user's room list as offered, so a session on any of
-	// the user's machines can join it by name (D-105).
+	// A room this machine already holds for its turns is not offered, since a later join by its name
+	// would take the offer's sender for the colleague who let the user in. A colleague's machine offers
+	// each room it shares with the user once the two verify each other, which can be long after the
+	// user was let in by somebody else (D-105, an invitation is delivered to a paired guest as an offer
+	// over the paired channel).
 	if _, joined := d.members.RoomByID(req.RoomID); !joined {
+		if err := d.members.RecordOffer(Offer{
+			RoomID: req.RoomID, RoomName: req.RoomName, Host: req.PeerID, Endpoint: req.Endpoint, Enclave: req.Enclave,
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// An offered room enters the user's room list as offered, so a session on any of
+		// the user's machines can join it by name (D-105).
 		if err := d.members.RecordRoomOnList(d.id, req.RoomID, req.RoomName, func(v *roomEntry) {
 			if len(v.Machines) == 0 {
 				v.OfferedBy, v.Endpoint, v.Enclave = req.PeerID, req.Endpoint, req.Enclave
