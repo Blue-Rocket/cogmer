@@ -54,11 +54,13 @@ that request is unavailable or refused, because a command reaches cogmer's progr
 over the network, which the sandbox does not allow. A command never asks to write `~/.cogmer`:
 cogmer's program carries out a command from the sandbox itself. Allow the request when Codex asks;
 depending on the chat's permissions, Codex may approve it itself. The Codex command line offers the request for
-access only with its `request_permissions_tool` feature on, which Codex leaves off. If Codex refuses
-every request a command makes, you can run `codex features enable request_permissions_tool` and
-start a new session. The feature lets a command ask for the network alone, with the sandbox kept,
-and it has a cost: Codex calls it under development and shows a warning about it at the start of
-every session. cogmer never turns it on for you. A command
+access only with its `request_permissions_tool` feature on, which Codex leaves off, and its default
+mode, "Ask for approval", refuses the request to run outside the sandbox without showing it to you.
+The feature lets a command ask for the network alone, with the sandbox kept, and it has a cost:
+Codex calls it under development and shows a warning about it at the start of every session. The
+install script asks whether to turn it on, and turns it on only on your yes. Without it, switch a
+chat to "Approve for me" or "Full Access" with `/permissions` to run cogmer's commands there, or run
+`codex features enable request_permissions_tool` and start a new session. A command
 Codex runs inside the sandbox without the network does nothing and says so. `$cogmer self-stop` and
 `$cogmer self-restart` run only outside the sandbox. Open each Codex chat in a project's folder,
 never your home folder, since a chat lets its model write everything under its folder.
