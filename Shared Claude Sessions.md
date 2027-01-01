@@ -4544,10 +4544,11 @@ refuses it. When Codex refuses both requests, the command runs once as it is, so
 gives its commands the network already, as one with full access whose approval policy refuses every
 request does, runs it rather than stopping. Codex's command line offers the request for access only with a feature of its own turned on, which
 it leaves off by default, and its default mode refuses the request to run outside the sandbox
-without showing it, so a new Codex user's commands have no way to ask. Codex notes at the start of
-every session that a feature under development is on while that feature is on, so cogmer turns it on
-only on its user's yes. The install asks before it installs anything, with that warning in the
-question, and says that a setting of Codex's own hides the warning, for every feature under
+without showing it, so a new Codex user's commands have no way to ask. Codex marks the start of
+every session with a small warning that a feature under development is on while that feature is on,
+whose full text it shows on request, so cogmer turns it on
+only on its user's yes. The install asks before it installs anything, with that warning marker, as
+Codex shows it, in the question, and says that a setting of Codex's own hides the warning, for every feature under
 development, so that the cost the user weighs is the true one. It asks whenever somebody is at the
 terminal, even with its output piped on. A no is kept, so that running the install again, as a user
 of the Codex an app carries does to update, does not ask again, and the install says after a no how to

@@ -689,7 +689,7 @@ func (r installRun) runWith(t *testing.T, args ...string) (stdout, stderr string
 const featureEnable = "codex features enable request_permissions_tool"
 
 // featureWarning is how the script states the feature's cost, which it says before any answer.
-const featureWarning = "shows a warning about it at the start of every Codex session"
+const featureWarning = "shows a small warning marker, \"1 warning\", at the start of every Codex session"
 
 // The script turns on Codex's feature for asking only on the user's yes, given as
 // --codex-feature=yes by whoever asked them, and only once cogmer is installed in Codex. Given no,
@@ -774,7 +774,7 @@ for approval"`, "ask them whether to turn it on", featureEnable} {
 	out0, _, err := r0.runWith(t)
 	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(install, "\n") ||
 		strings.Contains(out0, "Nobody was at a terminal") || !strings.Contains(out0, "You answered no") || !strings.Contains(out0, "--codex-feature=yes") ||
-		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning at the start of every session") {
+		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning marker at the start of every session") {
 		t.Errorf("a rerun after a no ran %v and said:\n%s", got, out0)
 	}
 	_ = os.Remove(filepath.Join(r0.log, "calls"))
@@ -821,7 +821,7 @@ func TestTheInstallScriptAtATerminalAsksBeforeTurningOnCodexsFeature(t *testing.
 			t.Fatalf("answer %q: the script failed: %v\n%s", c.answer, err, out)
 		}
 		text := strings.ReplaceAll(string(out), "\r", "")
-		q := strings.Index(text, "Turn on Codex's feature for asking, and see that warning in every Codex session? [y/N]")
+		q := strings.Index(text, "Turn on Codex's feature for asking, with that warning marker in every Codex session? [y/N]")
 		if q < 0 || !strings.Contains(text[:q], featureWarning) {
 			t.Fatalf("answer %q: the script did not ask with the warning stated first:\n%s", c.answer, text)
 		}

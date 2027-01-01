@@ -14,7 +14,7 @@
 # no shell profile, registers no service, and never trusts Codex's hooks for you: Codex leaves
 # that to you, in its /hooks command or the app's Settings, then Hooks. The one host setting it can
 # change is Codex's feature for asking, with Codex's own command, and only on your yes: with Codex
-# here it asks you first, stating the warning Codex then shows in every session, or takes your answer
+# here it asks you first, stating the warning marker Codex then shows in every session, or takes your answer
 # as --codex-feature=yes or --codex-feature=no (D-457, a Codex command asks Codex each time for the
 # access cogmer needs beyond the sandbox). Your no is the one thing it writes of its own, in cogmer's
 # state folder, so that running it again does not ask again.
@@ -208,9 +208,9 @@ feature_note="Codex is on this computer. Its feature for asking lets a cogmer co
 access alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, \"Ask
 for approval\", gives a cogmer command no way to ask, and cogmer runs only in a chat you switch to
 \"Approve for me\" or \"Full Access\". While the feature is on, Codex calls it under development and
-shows a warning about it at the start of every Codex session, with or without cogmer, until you set
-suppress_unstable_features_warning = true in Codex's config.toml, which hides that warning for every
-feature under development."
+shows a small warning marker, \"1 warning\", at the start of every Codex session, with or without
+cogmer, whose full text F2 shows. suppress_unstable_features_warning = true in Codex's config.toml
+hides it, for every feature under development."
 turn_on_later="To turn it on later, run $codex_bin features enable request_permissions_tool and start a new
 Codex session, or run this script again with --codex-feature=yes."
 turn_on_feature=
@@ -221,10 +221,10 @@ elif [ -n "$codex_bin" ] && [ "$(feature_state)" = false ]; then
     turn_on_feature=1
   elif said_no; then
     printf '%s\n%s\n\n' "You answered no before to Codex's feature for asking, which lets a cogmer command ask you for
-network access alone and makes Codex show a warning at the start of every session, so it stays off." "$turn_on_later"
+network access alone and makes Codex show a small warning marker at the start of every session, so it stays off." "$turn_on_later"
   elif can_ask; then
     printf '%s\n\n' "$feature_note"
-    printf '%s' "Turn on Codex's feature for asking, and see that warning in every Codex session? [y/N] "
+    printf '%s' "Turn on Codex's feature for asking, with that warning marker in every Codex session? [y/N] "
     answer=
     read -r answer < /dev/tty || answer=
     case "$answer" in
@@ -238,7 +238,7 @@ network access alone and makes Codex show a warning at the start of every sessio
   else
     printf '%s\n' "$feature_note"
     printf '%s\n\n' "Nobody was at a terminal to answer, so it is left off. If you are running this for somebody,
-ask them whether to turn it on, telling them of that warning, and on their yes run:
+ask them whether to turn it on, telling them of that warning marker, and on their yes run:
 $codex_bin features enable request_permissions_tool"
   fi
 fi
@@ -264,7 +264,7 @@ fi
 if [ -n "$turn_on_feature" ]; then
   rm -f "$answer_file"
   if "$codex_bin" features enable request_permissions_tool < /dev/null > /dev/null 2>&1; then
-    echo "Turned on Codex's feature for asking. Codex shows a warning about it at the start of every"
+    echo "Turned on Codex's feature for asking. Codex shows a small warning marker at the start of every"
     echo "session, which suppress_unstable_features_warning = true in Codex's config.toml hides, and"
     echo "$codex_bin features disable request_permissions_tool turns the feature off."
   else

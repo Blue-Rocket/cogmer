@@ -186,7 +186,7 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 const codexNoNetworkLine = "Codex ran this command inside its sandbox, which cuts the network, so cogmer could not reach its program on this computer and nothing was done. " +
 	"A cogmer command runs once Codex lets it reach the network: allow cogmer's request when Codex asks, or, where this chat refused it or never showed it, as Codex's \"Ask for approval\" mode does, " +
 	"switch the chat to \"Approve for me\" or \"Full Access\" with /permissions and send the command again, or turn on Codex's feature for asking with codex features enable request_permissions_tool and start a new session, " +
-	"after which Codex shows a warning about a feature under development at the start of every session until suppress_unstable_features_warning = true is set in its config.toml."
+	"after which Codex shows a small warning marker about a feature under development at the start of every session, with its text on F2, until suppress_unstable_features_warning = true is set in its config.toml."
 
 // runCodexRun is the program's side of a command Codex runs in its sandbox: it writes nothing, hands
 // the command to the daemon, and prints what the daemon's run of it printed.

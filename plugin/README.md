@@ -57,7 +57,8 @@ depending on the chat's permissions, Codex may approve it itself. The Codex comm
 access only with its `request_permissions_tool` feature on, which Codex leaves off, and its default
 mode, "Ask for approval", refuses the request to run outside the sandbox without showing it to you.
 The feature lets a command ask for the network alone, with the sandbox kept, and it has a cost:
-Codex calls it under development and shows a warning about it at the start of every session, which
+Codex calls it under development and shows a small warning marker at the start of every session, with
+its full text on F2, which
 `suppress_unstable_features_warning = true` in Codex's `config.toml` hides, for every feature under
 development. The install script asks whether to turn it on, turns it on only on your yes, and keeps
 a no, so that running it again does not ask again; `--codex-feature=yes` still turns it on. Without it, switch a

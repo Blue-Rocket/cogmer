@@ -78,8 +78,8 @@ Then choose whether to turn on Codex's feature for asking, with
 alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, "Ask for
 approval", gives a cogmer command no way to ask, and cogmer's commands run only in a chat you switch
 to "Approve for me" or "Full Access" with `/permissions`. It costs something: while it is on, Codex
-calls the feature under development and shows a warning about it at the start of every session,
-which `suppress_unstable_features_warning = true` in Codex's `config.toml` hides, for every feature
+calls the feature under development and shows a small warning marker at the start of every session,
+with its full text on F2, which `suppress_unstable_features_warning = true` in Codex's `config.toml` hides, for every feature
 under development.
 
 Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
@@ -111,7 +111,7 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 On a computer with Claude Code's `claude` or Codex's `codex` command on your PATH, this line takes
 the steps above in each of them, starts cogmer with one Claude Code session, which opens the page
 where your passkey makes your identity, and tells you how to trust cogmer's hooks in Codex. Where
-Codex is installed, it first asks whether to turn on Codex's feature for asking, stating the warning
+Codex is installed, it first asks whether to turn on Codex's feature for asking, stating the warning marker
 Codex then shows in every session, and turns it on only if you say yes. It keeps a no, so that
 running it again does not ask again, and tells you how to turn the feature on later. It ends
 by naming `/cogmer:room-create`, to send in a session in the folder you work in. With neither command and the ChatGPT or Codex app, it installs
