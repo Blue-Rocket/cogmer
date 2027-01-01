@@ -12,9 +12,11 @@
 # hook checks it against the hashes the plugin carries (D-392), so this script fetches and checks
 # no program of its own. It changes
 # no shell profile, registers no service, and never trusts Codex's hooks for you: Codex leaves
-# that to you, in its /hooks command or the app's Settings, then Hooks. It changes no host's
-# settings, and leaves Codex's feature for asking to your choice, since Codex warns about it in every
-# session (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox).
+# that to you, in its /hooks command or the app's Settings, then Hooks. The one host setting it can
+# change is Codex's feature for asking, with Codex's own command, and only on your yes: with Codex
+# here it asks you first, stating the warning Codex then shows in every session, or takes your answer
+# as --codex-feature=yes or --codex-feature=no (D-457, a Codex command asks Codex each time for the
+# access cogmer needs beyond the sandbox).
 #
 # Every host command reads /dev/null, since `curl ... | sh` gives sh the script itself as its
 # input, and a command that read it would swallow the rest of the script.
@@ -23,12 +25,20 @@ set -u
 # --install-only installs and does nothing more: no session is started and no page opened, for a user
 # whose invitation's page gives them the join command to paste into the session they want in the room,
 # which opens the page that makes their identity itself (D-466, a join sent before being let in).
+# --codex-feature=yes or --codex-feature=no is the user's answer to whether Codex's feature for asking
+# is turned on, for a run with nobody at a terminal to ask, such as one an agent makes for its user
+# after asking them. Without it, the script asks when it can, and otherwise leaves the feature off.
 install_only=
-case "${1:-}" in
-  --install-only) install_only=1 ;;
-  "") ;;
-  *) printf '%s\n' "usage: install.sh [--install-only]" >&2; exit 2 ;;
-esac
+codex_feature=
+usage="usage: install.sh [--install-only] [--codex-feature=yes|no]"
+for arg in "$@"; do
+  case "$arg" in
+    --install-only) install_only=1 ;;
+    --codex-feature=yes) codex_feature=yes ;;
+    --codex-feature=no) codex_feature=no ;;
+    *) printf '%s\n' "$usage" >&2; exit 2 ;;
+  esac
+done
 
 # scripts/publish.sh sets marketplace to the repository it publishes this script to, and start_page
 # to the start page of the domain the plugin there names, so the script installs the plugin
@@ -153,6 +163,56 @@ again, or have cogmer host a machine for you." >&2
   exit 1
 fi
 
+# feature_state prints how Codex lists its feature for asking, request_permissions_tool, as true or
+# false, or nothing when Codex does not list it. It uses only the shell's own commands, since the
+# last word of the feature's line is its state whatever the stage before it says.
+feature_state() {
+  "$codex_bin" features list < /dev/null 2> /dev/null | while read -r name rest; do
+    [ "$name" = request_permissions_tool ] || continue
+    state=
+    for word in $rest; do state=$word; done
+    printf '%s\n' "$state"
+    break
+  done
+}
+
+# can_ask says whether somebody is at a terminal to answer: the script's output goes to one, and the
+# terminal can be read, which `curl ... | sh` leaves possible, since only the script's input is the pipe.
+# An agent's shell has no terminal, so a run an agent makes never waits on a question.
+can_ask() {
+  [ -t 1 ] && (exec < /dev/tty) 2> /dev/null
+}
+
+# Codex offers a command the way to ask for the network alone only with its feature for asking on,
+# which it leaves off and warns about at the start of every session while it is on, so whether to turn
+# it on is the user's choice, asked before anything is installed and never assumed (D-457). A Codex
+# that lists the feature on, or not at all, is asked nothing.
+feature_note="Codex is on this computer. Its feature for asking lets a cogmer command ask you for network
+access alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, \"Ask
+for approval\", gives a cogmer command no way to ask, and cogmer runs only in a chat you switch to
+\"Approve for me\" or \"Full Access\". While the feature is on, Codex calls it under development and
+shows a warning about it at the start of every Codex session, with or without cogmer."
+turn_on_feature=
+if [ -n "$codex_bin" ] && [ "$codex_feature" != no ] && [ "$(feature_state)" = false ]; then
+  if [ "$codex_feature" = yes ]; then
+    turn_on_feature=1
+  elif can_ask; then
+    printf '%s\n\n' "$feature_note"
+    printf '%s' "Turn on Codex's feature for asking, and see that warning in every Codex session? [y/N] "
+    answer=
+    read -r answer < /dev/tty || answer=
+    case "$answer" in
+      [yY] | [yY][eE][sS]) turn_on_feature=1 ;;
+    esac
+    echo
+  else
+    printf '%s\n' "$feature_note"
+    printf '%s\n\n' "Nobody was at a terminal to answer, so it is left off. If you are running this for somebody,
+ask them whether to turn it on, telling them of that warning, and on their yes run:
+$codex_bin features enable request_permissions_tool"
+  fi
+fi
+
 # Adding a marketplace that is there, or a plugin that is installed, succeeds in both hosts,
 # so running this again changes nothing.
 if has claude; then
@@ -168,6 +228,17 @@ if has codex; then
     fail "Codex could not add the marketplace $marketplace. It said why above."
   codex plugin add "$plugin" < /dev/null ||
     fail "Codex could not install $plugin. It said why above."
+fi
+# The feature is turned on only once cogmer is installed in Codex, so a failed install leaves Codex's
+# settings as they were. A failure to turn it on is said and ends nothing, since cogmer runs without it.
+if [ -n "$turn_on_feature" ]; then
+  if "$codex_bin" features enable request_permissions_tool < /dev/null > /dev/null 2>&1; then
+    echo "Turned on Codex's feature for asking. Codex shows a warning about it at the start of every"
+    echo "session, and $codex_bin features disable request_permissions_tool turns it off."
+  else
+    echo "Codex could not turn on its feature for asking, so it is off. It said nothing more here, and"
+    echo "$codex_bin features enable request_permissions_tool tries again."
+  fi
 fi
 
 # The session's start unpacks cogmer's program and starts its daemon, and /cogmer:start opens

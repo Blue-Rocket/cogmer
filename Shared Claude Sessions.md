@@ -4529,13 +4529,19 @@ is allowed is up to the chat's permissions: Codex approves such a request itself
 refuses it. When Codex refuses both requests, the command runs once as it is, so that a chat that
 gives its commands the network already, as one with full access whose approval policy refuses every
 request does, runs it rather than stopping. Codex's command line offers the request for access only with a feature of its own turned on, which
-it leaves off by default. cogmer never turns that feature on or recommends it, since Codex then
-notes at the start of every session that a feature under development is on, and a session is never
-made noisier by cogmer without its user's choice. A command that can ask in neither way tells the
-user they may turn the feature on, and that Codex will then warn about it in every session, or give
-the chat permissions that let its commands reach the network. A command that Codex runs without the network anyway does
-nothing, and says in one line to allow the request, so that a user is never left with an error that
-says nothing they can act on. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
+it leaves off by default, and its default mode refuses the request to run outside the sandbox
+without showing it, so a new Codex user's commands have no way to ask. Codex notes at the start of
+every session that a feature under development is on while that feature is on, so cogmer turns it on
+only on its user's yes. The install asks before it installs anything, with that warning in the
+question. A run with nobody at a terminal takes an answer given in advance, and without one leaves
+the feature off and names the command that turns it on. A user for whom the feature is
+the only way in thus decides whether the noise is worth it, and no session is made noisier by cogmer
+without its user's choice. A command that Codex runs in its sandbox without the network anyway does
+nothing, and says in one line every way to give it the network: allowing the request, or, where the
+chat refused it or never showed it, switching the chat to a mode that lets a command leave the
+sandbox, or turning on the feature, with its cost, so that a user is never left with an error that says nothing they can act on. A command that
+Codex runs outside the sandbox once the user allows it runs, so that a user who has just allowed a
+request is never told to allow it. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
 sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
 outside it, and only when that fails too is it given as an address for the user to open in their own
 browser.

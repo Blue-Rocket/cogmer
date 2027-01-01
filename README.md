@@ -73,19 +73,19 @@ codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
 ```
 
-If Codex refuses every way a cogmer command asks for access, as its default approvals can, you can
-turn on the Codex feature that lets a command ask you for the network alone, with
-`codex features enable request_permissions_tool`, and start a new session. It costs something:
-Codex calls the feature under development and shows a warning about it at the start of every
-session. A chat whose permissions give its commands the network runs cogmer's commands without it.
+Then choose whether to turn on Codex's feature for asking, with
+`codex features enable request_permissions_tool`. It lets a cogmer command ask you for the network
+alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, "Ask for
+approval", gives a cogmer command no way to ask, and cogmer's commands run only in a chat you switch
+to "Approve for me" or "Full Access" with `/permissions`. It costs something: while it is on, Codex
+calls the feature under development and shows a warning about it at the start of every session.
 
 Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
 Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer room-create` there. Installing a plugin does not trust its hooks, and until you trust
 them nothing in a session is captured or shared. Codex asks you to trust them again after each update of
 cogmer, and `$cogmer self-status` and your computer's cogmer page say so until you do. `$cogmer room-create` opens the same page as
-`/cogmer:room-create` in Claude Code. Each cogmer command asks Codex for access to `~/.cogmer` and the
-network, or to run it outside its sandbox, since cogmer keeps its files there and talks to its
-program on your computer: allow it when Codex asks.
+`/cogmer:room-create` in Claude Code. Each cogmer command asks Codex for network access, or to run it
+outside its sandbox, since it talks to cogmer's program on your computer: allow it when Codex asks.
 
 With the ChatGPT or Codex app and no `codex` command, install from a terminal with the line in the
 next section. It finds the Codex the app carries, downloads the newest release from GitHub into
@@ -108,7 +108,9 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 
 On a computer with Claude Code's `claude` or Codex's `codex` command on your PATH, this line takes
 the steps above in each of them, starts cogmer with one Claude Code session, which opens the page
-where your passkey makes your identity, and tells you how to trust cogmer's hooks in Codex. It ends
+where your passkey makes your identity, and tells you how to trust cogmer's hooks in Codex. Where
+Codex is installed, it first asks whether to turn on Codex's feature for asking, stating the warning
+Codex then shows in every session, and turns it on only if you say yes. It ends
 by naming `/cogmer:room-create`, to send in a session in the folder you work in. With neither command and the ChatGPT or Codex app, it installs
 cogmer in the Codex the app carries. On Windows, run it in Git Bash.
 
@@ -116,10 +118,14 @@ cogmer in the Codex the app carries. On Windows, run it in Git Bash.
 curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh
 ```
 
+To answer that question in advance, as when Claude Code or Codex runs the line for you after asking
+you, end the line with `sh -s -- --codex-feature=yes` or `sh -s -- --codex-feature=no`. Run with
+nobody at a terminal and no answer, it leaves the feature off and says how to turn it on.
+
 The script is published with each release beside the plugin it installs. It installs cogmer only
 through the hosts' own commands, fetches no program of its own and trusts no hooks for you, and
-it changes no host's settings. You can read it at
-that address before running it.
+the one host setting it can change is that Codex feature, with Codex's own command, on your yes.
+You can read it at that address before running it.
 
 ## Use it from Claude Cowork
 

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -174,6 +175,19 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// codexNoNetworkLine is what a command says when Codex ran it in its sandbox with the network cut, so
+// that it could not reach the daemon (D-457, a Codex command asks Codex each time for the access cogmer
+// needs beyond the sandbox). A command Codex ran outside the sandbox, or with the network granted,
+// reaches the daemon or can write the state directory, so it never gives this line, and the line never
+// asks the user to allow a request they allowed. It names every way to give a command the network,
+// since Codex's default mode refuses the request to leave the sandbox without showing it, and it
+// states the cost of Codex's feature for asking beside it, since turning the feature on is the user's
+// choice. The modes are named as Codex's /permissions shows them.
+const codexNoNetworkLine = "Codex ran this command inside its sandbox, which cuts the network, so cogmer could not reach its program on this computer and nothing was done. " +
+	"A cogmer command runs once Codex lets it reach the network: allow cogmer's request when Codex asks, or, where this chat refused it or never showed it, as Codex's \"Ask for approval\" mode does, " +
+	"switch the chat to \"Approve for me\" or \"Full Access\" with /permissions, or turn on Codex's feature for asking with codex features enable request_permissions_tool and start a new session, " +
+	"after which Codex shows a warning about a feature under development at the start of every session."
+
 // runCodexRun is the program's side of a command Codex runs in its sandbox: it writes nothing, hands
 // the command to the daemon, and prints what the daemon's run of it printed.
 func runCodexRun(args []string) {
@@ -192,7 +206,14 @@ func runCodexRun(args []string) {
 	req := codexRunRequest{Thread: strings.TrimSpace(os.Getenv("CODEX_THREAD_ID")), Args: args, PluginRoot: root}
 	body, _ := json.Marshal(req)
 	resp, err := localPost(localClient(codexRunTimeout+10*time.Second), "http://"+addr()+"/codex/command", body)
+	// A refused connection reached this computer's network and found no daemon, so only a failure of
+	// another kind, such as a sandbox's refusal to open the connection, is worded as a cut network, and
+	// only when Codex marks the chat's network as cut (B38).
 	if err != nil {
+		if os.Getenv("CODEX_SANDBOX_NETWORK_DISABLED") == "1" && !errors.Is(err, syscall.ECONNREFUSED) {
+			fmt.Println(codexNoNetworkLine)
+			return
+		}
 		fmt.Println("cogmer's program is not running on this computer, and a command Codex runs inside its sandbox cannot start it. A new Codex session starts it, after which the command can run.")
 		return
 	}
