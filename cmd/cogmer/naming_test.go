@@ -347,6 +347,11 @@ func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 func TestANameWithTheEndOfAKeyResolvesAndAnAmbiguousOneIsRefused(t *testing.T) {
 	m := testMembership(t)
 	sam, b := testUserID(t), testUserID(t)
+	// A key whose shown end begins with - or _ is shown as a name that compares equal to its
+	// three-character form, which then names it as shown, so b's shown end begins otherwise.
+	for strings.ContainsAny(keyEnd(b, 4)[:1], "-_") {
+		b = testUserID(t)
+	}
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
