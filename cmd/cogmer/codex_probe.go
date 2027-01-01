@@ -163,15 +163,15 @@ var CodexBehaviors = []Behavior{
 			return nil
 		}},
 	{ID: "B40", Title: "Codex's command line lists its feature for asking the user for named access, and leaves it off by default",
-		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.", Tier: TierSession,
+		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the command the start page, the READMEs and the skill offer a user to turn it on fails, and a user whose chat refuses a request to leave the sandbox, as the Codex command line's default settings do, has no way left for a cogmer command to ask for the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: every chat can then ask for the network alone, and the text that offers the feature with the warning Codex prints while an under-development feature is on can go.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			switch p.CodexAskingFeature {
 			case "":
-				return fmt.Errorf("Codex's features list did not name request_permissions_tool, so the install cannot turn it on and Codex may refuse every request cogmer makes")
+				return fmt.Errorf("Codex's features list did not name request_permissions_tool, so the command cogmer offers a user to turn it on fails, and Codex may refuse every request cogmer makes")
 			case "under development false":
 				return nil
 			default:
-				return fmt.Errorf("Codex lists request_permissions_tool as %q by default rather than under development and off: if it is on by default, the install's step and its session-start warning can go (D-457)", p.CodexAskingFeature)
+				return fmt.Errorf("Codex lists request_permissions_tool as %q by default rather than under development and off: if it is on by default, the text that offers it, and the warning Codex prints about it, can go (D-457)", p.CodexAskingFeature)
 			}
 		}},
 }
@@ -480,7 +480,7 @@ func toolSessionLines(out string) (session, mark, rollout, workspace string) {
 // codexAskingFeatureDefault is how Codex's command line lists request_permissions_tool with
 // none of the user's settings, as its stage and its state ("under development false"), or ""
 // when the list does not name it (B40). The user's own Codex home would show the state the
-// install set, so the list is read from an empty one, outside the system's temporary folder,
+// user set, so the list is read from an empty one, outside the system's temporary folder,
 // where Codex declines to make its helpers.
 func codexAskingFeatureDefault() string {
 	home, err := os.MkdirTemp(homeDir(), "codex-features-")

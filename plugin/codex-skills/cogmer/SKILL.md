@@ -31,10 +31,13 @@ folder: cogmer's program makes every change itself.
    is never, runs it, and any other chat prints the line in step 4. Never stop at the two refusals
    without this run.
 4. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
-   is and stop. If the `request_permissions` tool was not available, also tell the user that this
-   Codex has its feature for asking turned off, and that running
-   `codex features enable request_permissions_tool` in a terminal, or the install line again, turns
-   it on, after which a new session can run the command.
+   is and stop. If the `request_permissions` tool was not available, also tell the user they have
+   two ways to let cogmer's commands run, and that the choice is theirs: give this chat permissions
+   that let its commands reach the network, or turn on Codex's feature for asking by running
+   `codex features enable request_permissions_tool` in a terminal and starting a new session. Say
+   what the feature gives and what it costs: it lets a command ask for the network alone, with the
+   sandbox kept, and Codex calls it under development and shows a warning about it at the start of
+   every session. Never recommend the feature, and never turn it on yourself.
 
 Never open a page the command prints yourself, in Codex's browser or a web preview. When the
 command says it opened the page, tell the user it is open in their browser. When it gives an

@@ -4528,10 +4528,12 @@ content that steers the model cannot use the model's shell to change those files
 is allowed is up to the chat's permissions: Codex approves such a request itself, asks the user, or
 refuses it. When Codex refuses both requests, the command runs once as it is, so that a chat that
 gives its commands the network already, as one with full access whose approval policy refuses every
-request does, runs it rather than stopping. Codex offers the request for access only with a feature of its own turned on, which it
-leaves off by default, so the install turns that feature on and says so. Codex then notes at the
-start of every session that a feature under development is on, and a command that can ask in neither
-way tells the user how to turn it on. A command that Codex runs without the network anyway does
+request does, runs it rather than stopping. Codex's command line offers the request for access only with a feature of its own turned on, which
+it leaves off by default. cogmer never turns that feature on or recommends it, since Codex then
+notes at the start of every session that a feature under development is on, and a session is never
+made noisier by cogmer without its user's choice. A command that can ask in neither way tells the
+user they may turn the feature on, and that Codex will then warn about it in every session, or give
+the chat permissions that let its commands reach the network. A command that Codex runs without the network anyway does
 nothing, and says in one line to allow the request, so that a user is never left with an error that
 says nothing they can act on. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
 sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
