@@ -375,7 +375,8 @@ func TestTheBlockIsKeptUnderWhatTheHostInjectsWholeWhateverTheTurnsHold(t *testi
 		"a few ordinary turns":                       {mk(3, 800, "x"), false},
 		"turns that JSON escapes heavily":            {mk(60, 3000, "\"\n\\"), true},
 		"one enormous turn":                          {mk(1, 40000, "x"), false},
-		"two turns at the limit of one":              {mk(2, defaultMaxInjectedChars, "x"), true},
+		// The older is shortened to fill the room the newer leaves, so none is left out.
+		"two turns at the limit of one": {mk(2, defaultMaxInjectedChars, "x"), false},
 	} {
 		out := FormatTeamContext(c.evs, fixedFacts{verified: true})
 		if len(out) >= 10000 || len(out) > defaultMaxInjectedBlock {

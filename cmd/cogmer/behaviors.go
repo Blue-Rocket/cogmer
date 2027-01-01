@@ -369,8 +369,8 @@ var Behaviors = []Behavior{
 	},
 	{
 		ID:       "B34",
-		Title:    "A hook's output as long as the daemon's block budget is recorded whole and not stored as a preview",
-		Reliance: "If this changes so that the host's limit falls below the budget, every block over it reaches the model as a preview of its first two thousand characters and a pointer to a file, so the newest turns, which are at the end of the block, are missing, and the recorded block is not the one offered, so it is never confirmed delivered and is offered again at every prompt and grows. It fails silently. This is what happened when the limit was 10,000 characters and the budget 60,000, and a room's offered turns grew from 21 to more than 180.",
+		Title:    "A hook's output as long as the daemon's cap on what a prompt is given is recorded whole and not stored as a preview",
+		Reliance: "If this changes so that the host's limit falls below the cap, every prompt given more than the limit is given a preview of its first two thousand characters and a pointer to a file, so the newest turns, which are at the end of the block, are missing, and the recorded block is not the one offered, so it is never confirmed delivered. It fails silently apart from the daemon's log, which says so, and each prompt of that session is then given three quarters of what the last was, until it fits. The cap counts cogmer's notices with the turns, since the host limits the whole output: a block at the budget with four notices above it reached 10,180 characters and was stored as a preview on 2027-01-01. With a limit of 10,000 characters and a budget of 60,000, a room's offered turns grew from 21 to more than 180.",
 		Tier:     TierSession,
 		Check: func(p *Probe) error {
 			if p.BudgetBlock == "" {

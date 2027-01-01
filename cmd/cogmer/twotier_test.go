@@ -1034,6 +1034,23 @@ func TestARefusedActSaysWhyTheMessageDidNotAskForIt(t *testing.T) {
 	}
 }
 
+// A message that does not hold the link a command was given is refused for that, and not as a message
+// that did not ask, since a bare "try again" after a join that failed asks again in its user's eyes
+// (usability run 27).
+func TestARefusedLinkSaysTheMessageDoesNotHoldTheLink(t *testing.T) {
+	link := "https://sign.cogmer.dev/sign/#j1.abcdef"
+	for _, text := range []string{"try again", "please try again now"} {
+		msg := userMessage{Text: text}
+		if askedFor(msg, actLink, link) {
+			t.Fatalf("%q was taken as asking to open the link", text)
+		}
+		got := whyNotAsked(msg, actLink, link)
+		if !strings.Contains(got, "does not hold the link") || strings.Contains(got, "did not ask") {
+			t.Errorf("%q was refused with %q, want it to say the message does not hold the link", text, got)
+		}
+	}
+}
+
 // A colleague let back in after a removal is not told to join: their sessions still in the room share
 // again by themselves, so the page says that (usability run 26).
 func TestThePageSaysALetBackInColleaguesSessionsShareAgainWithoutAJoin(t *testing.T) {

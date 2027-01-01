@@ -309,3 +309,28 @@ func TestTheHookContextRolesAreReadFromTheRollout(t *testing.T) {
 		t.Errorf("read the roles %v", got)
 	}
 }
+
+// B51 fails when Codex records a block at the cap shortened or not at all, and when the probe's block
+// was too short to show anything; it passes when the block at the cap is recorded whole.
+func TestB51DetectsACodexThatDoesNotTakeABlockAtTheCapWhole(t *testing.T) {
+	b := codexBehavior(t, "B51")
+	block := codexProbeBlock("SENTINEL-51")
+	if len(block) < defaultMaxInjectedBlock-1500 || len(block) > defaultMaxInjectedBlock {
+		t.Fatalf("the probe's block is %d characters, not near the cap of %d", len(block), defaultMaxInjectedBlock)
+	}
+	if !strings.Contains(block, "SENTINEL-51") {
+		t.Fatal("the probe's block does not hold the codeword")
+	}
+	if err := b.Check(&Probe{InjectedText: block, ObservedBlocks: []string{"other", block}}); err != nil {
+		t.Errorf("a block recorded whole failed the check: %v", err)
+	}
+	if b.Check(&Probe{InjectedText: block, ObservedBlocks: []string{block[:2000]}}) == nil {
+		t.Error("a block recorded as its first 2,000 characters passed")
+	}
+	if b.Check(&Probe{InjectedText: block}) == nil {
+		t.Error("a block never recorded passed")
+	}
+	if b.Check(&Probe{InjectedText: "short", ObservedBlocks: []string{"short"}}) == nil {
+		t.Error("a probe block far under the cap passed")
+	}
+}

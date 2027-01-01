@@ -3714,8 +3714,8 @@ Injection has limits, which can be configured:
 - on the number of events, which is how many turns a model has to keep apart;
 - on the characters in one turn, so that one enormous turn cannot crowd out the
   others;
-- on the characters in the whole block, the only one of the three that bounds what
-  reaches a context window.
+- on the characters of everything a prompt is given, cogmer's notices included, the only one
+  of the three that bounds what reaches a context window.
 
 A turn longer than its limit keeps its beginning and its end, and says in their place how
 much of its middle was left out and that the room's page in the browser shows it whole.
@@ -3723,9 +3723,16 @@ much of its middle was left out and that the room's page in the browser shows it
 The limits are a safety valve, not the ordinary path. Exceeding them means an unusually
 long or busy pairing.
 
-The whole block is kept below the length at which the host stops giving a hook's output to
-the model whole, since a longer one reaches the model as a preview of its first part, and
-the newest turns are at its end.
+Everything a prompt is given, notices and turns together, is kept below the length at which
+the host stops giving a hook's output to the model whole, since a longer one reaches the model
+as a preview of its first part, and the newest turns are at its end.
+
+When the host does store what a prompt was given as a preview, the next prompt is given less, so
+that colleagues' turns never wait behind the same output stored again at every prompt.
+
+A block fills the room the notices leave: after the newest turns that fit whole, the newest turn
+left out fills what is left, shortened as a long turn is, so that a backlog reaches the session in
+as few prompts as the limit allows.
 
 When a limit is exceeded, the newest portion that fits is injected, with a note
 saying that earlier conversation in the room exists and was left out.

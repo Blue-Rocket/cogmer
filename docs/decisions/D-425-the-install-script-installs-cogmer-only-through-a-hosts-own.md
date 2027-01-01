@@ -6,7 +6,7 @@
 
 **Why a decision.** It governs every change to the install script and to what the README and the start page tell a user the script does, and a user's trust in the one-line install rests on it. The promise spans the script and the pages that describe it, so no comment in the script could hold it.
 
-**The maintainer's words.** On 2026-12-09: "I think for someone looking to run their own machine, we can make having one of the CLIs a prerequisite", and "If the script doesn't find an installed CLI, it should take them to a page that explains their choices". Asked on 2026-12-21 whether the start page should offer a user of Claude's desktop app alone their own case: "add the case". On 2027-01-01, after usability run 26, the maintainer settled that the script keeps a user's no at install as data, so that a later run does not ask again, and that it says after a no how to turn the feature on later.
+**The maintainer's words.** On 2026-12-09: "I think for someone looking to run their own machine, we can make having one of the CLIs a prerequisite", and "If the script doesn't find an installed CLI, it should take them to a page that explains their choices". Asked on 2026-12-21 whether the start page should offer a user of Claude's desktop app alone their own case: "add the case".
 
 **Rejected.**
 - *A script that downloads cogmer's program and checks it itself.* The program and the hashes that authorize it reach the machine inside the plugin, and a script that fetched a program would be a second source of programs that nothing in the plugin vouches for.

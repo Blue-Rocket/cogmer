@@ -534,7 +534,7 @@ func askedFor(msg userMessage, act string, names ...string) bool {
 // that did not. A command the message holds after other words runs only from a message that begins
 // with it, and a phrase for an act is not taken from a message holding a question or a negation, since
 // such a message may mention the act without asking for it.
-func whyNotAsked(msg userMessage, act string) string {
+func whyNotAsked(msg userMessage, act string, names ...string) string {
 	for _, c := range actCommands[act] {
 		for _, prefix := range []string{"/cogmer:", "$cogmer "} {
 			if msg.Command != c && strings.Contains(strings.ToLower(msg.Text), prefix+c) {
@@ -546,6 +546,15 @@ func whyNotAsked(msg userMessage, act string) string {
 		for _, p := range actPhrases[act] {
 			if containsWords(msg.Text, p) {
 				return "the message you are answering asks a question or holds a negation, so cogmer cannot tell that it asks for this rather than mentions it; your user can ask for it in a message of its own"
+			}
+		}
+	}
+	// A message that does not hold the link a command was given is refused for that, as a bare "try
+	// again" after a join that failed is (usability run 27).
+	if act == actLink {
+		for _, n := range names {
+			if strings.TrimSpace(n) != "" && !containsWords(msg.Text, n) {
+				return "the message you are answering does not hold the link; your user can send the command with the link again, as a message of its own"
 			}
 		}
 	}
@@ -674,7 +683,7 @@ func checkAsked(m *Membership, act string, names ...string) askOutcome {
 	}
 	out := askOutcome{Message: msg.Text, Typed: msg.Command != "" && askedFor(msg, act, names...)}
 	if !askedFor(msg, act, names...) {
-		out.Why = whyNotAsked(msg, act)
+		out.Why = whyNotAsked(msg, act, names...)
 		return out
 	}
 	// Opening a link is not spent: the link's page takes the passkey's confirmation, and a command

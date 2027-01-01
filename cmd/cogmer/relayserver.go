@@ -100,7 +100,7 @@ type relayConfig struct {
 func defaultRelayConfig() relayConfig {
 	return relayConfig{
 		pingEvery: 30 * time.Second, pingWait: 15 * time.Second,
-		maxConns: 20000, maxPerIP: 64, maxPerKey: 256,
+		maxConns: 20000, maxPerIP: 1024, maxPerKey: 256,
 		newPerSecond: 5, newBurst: 40,
 		readLimit:      1 << 20,
 		bytesPerSecond: 256 << 10, bytesBurst: 8 << 20,

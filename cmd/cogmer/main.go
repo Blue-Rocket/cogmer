@@ -253,7 +253,7 @@ Environment:
   COGMER_SYNC_MS     poll interval in milliseconds (default 1000)
   COGMER_MAX_EVENTS       turns per injected block (default 40)
   COGMER_MAX_EVENT_CHARS  characters per turn (default 5000)
-  COGMER_MAX_BLOCK_CHARS  characters per block (default 9000)
+  COGMER_MAX_BLOCK_CHARS  characters a prompt is given, notices and turns together (default 9000)
 `)
 }
 

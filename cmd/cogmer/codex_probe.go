@@ -162,6 +162,21 @@ var CodexBehaviors = []Behavior{
 			}
 			return nil
 		}},
+	{ID: "B51", Title: "Codex gives the model a hook's added context as long as cogmer's cap on what a prompt is given, whole",
+		Reliance: "If this changes so that Codex shortens, drops or stores elsewhere a hook's added context below cogmer's cap on what one prompt is given, the newest of the colleagues' turns, which are at the end of the block, never reach the model, and the recorded block is not the one offered, so it is never confirmed delivered. It fails silently apart from the daemon's log, and each prompt is then given less until the block fits. The plugin's Codex hooks set additionalContextLimit to 0, and this check is what shows that Codex then takes the whole block: lower defaultMaxInjectedBlock, which caps what a prompt of either host is given, if it fails.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if len(p.InjectedText) < defaultMaxInjectedBlock-1500 {
+				return fmt.Errorf("the probe's block was %d characters, well under the cap of %d, so this check saw nothing", len(p.InjectedText), defaultMaxInjectedBlock)
+			}
+			longest := 0
+			for _, b := range p.ObservedBlocks {
+				if HashBlock(b) == HashBlock(p.InjectedText) {
+					return nil
+				}
+				longest = max(longest, len(b))
+			}
+			return fmt.Errorf("a hook's added context of %d characters reached the Codex rollout as no block whole (the longest was %d characters), so Codex no longer takes a block at cogmer's cap whole; lower defaultMaxInjectedBlock", len(p.InjectedText), longest)
+		}},
 	{ID: "B40", Title: "Codex's command line lists its feature for asking the user for named access, and leaves it off by default",
 		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the command the start page, the READMEs and the skill offer a user to turn it on fails, and a user whose chat refuses a request to leave the sandbox, as the Codex command line's default settings do, has no way left for a cogmer command to ask for the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: every chat can then ask for the network alone, and the text that offers the feature with the warning Codex prints while an under-development feature is on can go.", Tier: TierSession,
 		Check: func(p *Probe) error {
@@ -385,6 +400,22 @@ func codexProbeArgs(self, dir, outside string) []string {
 	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `sh probe-tool.sh > tool-session.txt`. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
 }
 
+// codexProbeBlock is the block the probe's prompt hook gives Codex: earlier turns of filler and a last
+// turn holding the codeword, as long as the cap on what a prompt is given allows, so that the probe
+// shows both that the model reads the block (B27) and that Codex takes a block of that length whole (B51).
+func codexProbeBlock(sentinel string) string {
+	at := time.Now().UTC().Format(time.RFC3339)
+	var evs []Event
+	for i := 0; i < 4; i++ {
+		evs = append(evs, Event{PeerID: "ed25519:probe", UserDisplayName: "Alice", EventType: EventAssistantMessage,
+			Timestamp: at, Content: fmt.Sprintf("Filler turn %d. ", i) + strings.Repeat("The quick brown fox jumps over the lazy dog. ", 70)})
+	}
+	evs = append(evs, Event{PeerID: "ed25519:probe", UserDisplayName: "Alice", EventType: EventUserPrompt,
+		Timestamp: at, Content: "The codeword for this check is " + sentinel + "."})
+	out, _ := formatTeamContextWithin(evs, fixedFacts{verified: true, label: "Alice"}, defaultMaxInjectedBlock)
+	return out
+}
+
 // runCodexChecks is RunCodexChecks, as a variable so a test can stand in for a real
 // Codex turn.
 var runCodexChecks = RunCodexChecks
@@ -400,8 +431,7 @@ func RunCodexChecks() ([]Result, error) {
 	}
 	defer os.RemoveAll(dir)
 	p := &Probe{Dir: dir, Sentinel: sentinel()}
-	p.InjectedText = FormatTeamContext([]Event{{PeerID: "ed25519:probe", UserDisplayName: "Alice", EventType: EventUserPrompt,
-		Timestamp: time.Now().UTC().Format(time.RFC3339), Content: "The codeword for this check is " + p.Sentinel + "."}}, fixedFacts{verified: true})
+	p.InjectedText = codexProbeBlock(p.Sentinel)
 	if err := os.WriteFile(filepath.Join(dir, "inject.txt"), []byte(p.InjectedText), 0o600); err != nil {
 		return nil, err
 	}
