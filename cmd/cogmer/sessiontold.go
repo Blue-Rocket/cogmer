@@ -79,11 +79,24 @@ func (d *Daemon) sharingNotice(session string, paused bool, prefix string) strin
 // it, and the events it tells of, which are recorded as offered with
 // the turns so that each is told until the session's transcript shows it was. A colleague is told of
 // once as let in, and once more when the first of their turns is among those offered, unless both
-// are told at the same prompt. The colleague is named by the name the user gave them, or by the name
-// derived from their key, and never by a name they claim; the room is not named, since its name may
+// are told at the same prompt. The colleague is named by the name the user gave them, by the name the
+// guest who verified them gave them, or by the name derived from their key, and never by a name they
+// claim; the room is not named, since its name may
 // have reached this machine from a colleague's.
 func (d *Daemon) admissionNotice(store *Store, room Room, session string, pending []Event) (string, []Event) {
 	self := d.id.Peer()
+	// A colleague the user accepts through a chain is named by the name the guest who verified them gave
+	// them, as the room's page and the room's status name them, so that the assistant reads one person
+	// under one name (D-467, a session is told at its next prompt what its user changed about its room
+	// outside it; D-471, a guest accepted through a chain is shown by the name the guest who verified them
+	// gave them).
+	vouched, _ := d.members.vouchNames(d.trustIn(room.RoomID))
+	named := func(u string) string {
+		if n := vouched[u]; n != "" && n != "you" && d.members.Label(u) == "" {
+			return quotedName(n)
+		}
+		return d.members.noticeText(u)
+	}
 	joined, ok := d.members.SessionJoinedAt(session)
 	if !ok {
 		return "", nil
@@ -117,7 +130,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		if err != nil || at.Before(joined) {
 			continue
 		}
-		name := d.members.noticeText(g.Subject)
+		name := named(g.Subject)
 		first, hasTurn := store.FirstTurnOf(room.RoomID, g.Subject)
 		told, err := store.DeliveredTo(session, e.ID())
 		if err != nil {
@@ -165,7 +178,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		if u == self {
 			return "Your user"
 		}
-		return d.members.noticeText(u)
+		return named(u)
 	}
 	// Each removal is told once, with who made it, whether the user, on a page or by a command, or a
 	// colleague, so that the assistant never says the colleague is still in the room, nor guesses who
@@ -197,7 +210,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		if told, err := store.DeliveredTo(session, e.ID()); err != nil || told {
 			continue
 		}
-		name := d.members.noticeText(g.Subject)
+		name := named(g.Subject)
 		line := fmt.Sprintf("%s removed %s from this session's room at %s.", nameOf(e.PeerID), name, at.Local().Format("15:04"))
 		if !back {
 			line += fmt.Sprintf(" %s is no longer in the room: their new turns no longer reach it, and its new turns no longer reach them. "+
@@ -230,9 +243,9 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		when := at.Local().Format("15:04")
 		if g.Subject == self {
 			lines = append(lines, toldLine{at, fmt.Sprintf("%s let your user back in to this session's room at %s, after a removal, so what your user wrote in it while removed reaches the room, and this session shares with the room again with no need to join.\n",
-				d.members.noticeText(e.PeerID), when)})
+				named(e.PeerID), when)})
 		} else {
-			name := d.members.noticeText(g.Subject)
+			name := named(g.Subject)
 			lines = append(lines, toldLine{at, fmt.Sprintf("%s let %s back in to this session's room at %s, after a removal, so what %s wrote in it while removed reaches the room.\n",
 				by, name, when, name)})
 		}
@@ -256,7 +269,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		if told, err := store.DeliveredTo(session, e.ID()); err != nil || told {
 			continue
 		}
-		name := d.members.noticeText(e.PeerID)
+		name := named(e.PeerID)
 		lines = append(lines, toldLine{at, fmt.Sprintf("A session of %s's left this session's room at %s, by the leave command. %s is still let in to the room: "+
 			"the turns of any other session of theirs in it still reach this session, and a session of theirs may join it again.\n",
 			name, at.Local().Format("15:04"), name)})

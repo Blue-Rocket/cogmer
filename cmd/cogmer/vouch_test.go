@@ -1172,3 +1172,47 @@ func TestAnInvitationBackNamesTheRemoverByTheNameTheRoomShowsThemBy(t *testing.T
 		t.Errorf("the invitation back names the remover as:\n%s", notes)
 	}
 }
+
+// A notice of a change to the room names a colleague the user accepts through a chain by the name the
+// room's page names them by, the name the guest who verified them gave them, and never by the name
+// derived from their key (D-471, a guest accepted through a chain is shown by the name the guest who
+// verified them gave them; D-467, a session is told at its next prompt what its user changed about its
+// room outside it).
+func TestANoticeNamesAGuestAcceptedThroughAChainByTheNameTheRoomShowsThemBy(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	if err := c.ben.d.members.BindSession("bens", c.room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id string) string {
+		t.Helper()
+		got, _ := hookPost(t, c.ben.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "bens", PromptID: id, Prompt: "prompt " + id, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	prompt("p0")
+	if err := c.tara.d.RevokeUser(c.room.RoomID, c.devU.id); err != nil {
+		t.Fatal(err)
+	}
+	c.syncLinks(t)
+	told := prompt("p1")
+	if !strings.Contains(told, "removed \"Dev\" from this session's room") || strings.Contains(told, PeerName(c.devU.id)) {
+		t.Errorf("the notice of Dev's removal names them as:\n%s", told)
+	}
+}
+
+// A guest let in by one colleague the user verified, and later vouched for by another the user verified,
+// who verified them in another room, is still described as let in by the first, whatever order the two
+// colleagues' identifiers sort in.
+func TestAGuestLetInByOneColleagueIsNotDescribedAsVouchedForByAnother(t *testing.T) {
+	verified := func(p string) bool { return p == "a-sami" || p == "r-rhea" }
+	rows := []vouchRow{
+		{Voucher: "r-rhea", Subject: "wyn", Name: "Wyn", LetIn: true},
+		{Voucher: "wyn", Subject: "r-rhea", Name: "Rhea"},
+		{Voucher: "a-sami", Subject: "wyn", Name: "Wyn"},
+		{Voucher: "wyn", Subject: "a-sami", Name: "Sami"},
+	}
+	if v, _ := trustFrom("vera", verified, rows).vouchFor("wyn"); v.By != "r-rhea" || v.How != vouchLetInBy {
+		t.Errorf("Wyn is reached as %+v, want let in by Rhea", v)
+	}
+}

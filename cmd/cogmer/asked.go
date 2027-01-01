@@ -529,6 +529,29 @@ func askedFor(msg userMessage, act string, names ...string) bool {
 	return true
 }
 
+// whyNotAsked is the true reason askedFor found that msg does not ask for act, in words for the model
+// and the user, so that a message that did ask, in a form cogmer does not take, is not reported as one
+// that did not. A command the message holds after other words runs only from a message that begins
+// with it, and a phrase for an act is not taken from a message holding a question or a negation, since
+// such a message may mention the act without asking for it.
+func whyNotAsked(msg userMessage, act string) string {
+	for _, c := range actCommands[act] {
+		for _, prefix := range []string{"/cogmer:", "$cogmer "} {
+			if msg.Command != c && strings.Contains(strings.ToLower(msg.Text), prefix+c) {
+				return fmt.Sprintf("a cogmer command runs only from a message that begins with it, and the message you are answering holds %s%s after other words; your user can send it as a message of its own", prefix, c)
+			}
+		}
+	}
+	if msg.Command == "" && (strings.Contains(msg.Text, "?") || negated(msg.Text)) {
+		for _, p := range actPhrases[act] {
+			if containsWords(msg.Text, p) {
+				return "the message you are answering asks a question or holds a negation, so cogmer cannot tell that it asks for this rather than mentions it; your user can ask for it in a message of its own"
+			}
+		}
+	}
+	return "the message you are answering did not ask for this"
+}
+
 // negated reports whether text holds a word that turns a phrase for an act into its refusal.
 func negated(text string) bool {
 	for _, w := range []string{"don't", "dont", "do not", "not", "never", "no", "won't", "shouldn't", "stop"} {
@@ -648,7 +671,7 @@ func checkAsked(m *Membership, act string, names ...string) askOutcome {
 	}
 	out := askOutcome{Message: msg.Text, Typed: msg.Command != "" && askedFor(msg, act, names...)}
 	if !askedFor(msg, act, names...) {
-		out.Why = "the message you are answering did not ask for this"
+		out.Why = whyNotAsked(msg, act)
 		return out
 	}
 	// Opening a link is not spent: the link's page takes the passkey's confirmation, and a command

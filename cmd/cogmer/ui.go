@@ -218,6 +218,10 @@ type uiState struct {
 	// Removed is this user's removal from the room, when the room's list expels them
 	// (D-241).
 	Removed *removalSummary `json:"removed,omitempty"`
+	// LetBackIn says who let this user back in to the room after a removal, and when, while no later
+	// removal stands, so that a user let back in from a colleague's page reads who did it, as one let
+	// back in by an invitation link is told on the link's page (D-241).
+	LetBackIn *letBackInView `json:"letBackIn,omitempty"`
 	// Lists is, in a cloud session, which of the user's machines its lists came from
 	// and how old they are (D-245, a cloud session shows the header's age in the view).
 	Lists *listsView `json:"lists,omitempty"`
@@ -334,6 +338,8 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Names = d.namesView()
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
+	} else {
+		st.LetBackIn = d.letBackInto(store, cur.RoomID)
 	}
 	labels, shown := d.members.Labels(), d.members.ShownNames()
 	// A key this machine does not know, such as a colleague the user forgot, is shown on their turns

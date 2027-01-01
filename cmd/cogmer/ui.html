@@ -138,6 +138,7 @@
   #update a.button{display:inline-block;margin:0 0 8px;padding:6px 14px;border-radius:8px;background:var(--primary);color:var(--on-primary);text-decoration:none}
   #update[hidden]{display:none}
   #removed p{margin:0;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
+  #removed p.back{border-left-color:var(--primary)}
   #removed[hidden]{display:none}
   #names{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
   #names>div{margin:0 0 8px;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
@@ -431,8 +432,15 @@ function read(path){
     return !a?n(m,'message'):!m?n(a,'answer'):n(m,'message')+' and '+n(a,'answer');
   };
   function showRemoved(state){
-    const s=state.removed;
-    removed.hidden=!s;
+    const s=state.removed, back=state.letBackIn;
+    removed.hidden=!s&&!back;
+    if(!s&&back){
+      // Who let the user back in after a removal, as the link's page says it for an invitation (D-241).
+      const p=document.createElement('p'); p.className='back';
+      p.append(back.by+' let you back in to this room'+(back.at?' at '+back.at:'')+', after a removal. What you wrote here while removed reaches the room, and each session of yours still in it shares again.');
+      removed.replaceChildren(p);
+      return;
+    }
     if(!s) return;
     const p=document.createElement('p');
     const b=document.createElement('b'); b.textContent='You were removed from this room';

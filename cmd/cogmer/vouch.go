@@ -170,8 +170,9 @@ func directTrust(self string, verified func(string) bool) *roomTrust {
 // trustFrom computes a roomTrust from a room's counted vouches. Two guests are neighbours when
 // each vouched for the other, and the guests accepted through vouches are those a chain of
 // neighbours reaches from the user or from a guest the user verified. Each is reached the shortest
-// way, and among ways of one length, through the neighbour whose identifier sorts first, so that
-// what the user is shown does not depend on the order the vouches arrived in.
+// way, and among ways of one length, the way that says most of how they came in, then through the
+// neighbour whose identifier sorts first, so that what the user is shown does not depend on the order
+// the vouches arrived in.
 func trustFrom(self string, verified func(string) bool, rows []vouchRow) *roomTrust {
 	t := directTrust(self, verified)
 	type edge struct{ from, to string }
@@ -209,25 +210,43 @@ func trustFrom(self string, verified func(string) bool, rows []vouchRow) *roomTr
 		seen[n] = true
 		queue = append(queue, n)
 	}
+	// The chain is walked a length at a time, so that each guest reached at one length is given the
+	// best of the ways of that length: through a neighbour who let them in, then one they let in, then
+	// one who only vouched for them, and among those the neighbour whose identifier sorts first. A
+	// guest let in by one colleague and later vouched for by another, who verified them in another
+	// room, is then still described as let in by the first.
 	for len(queue) > 0 {
-		n := queue[0]
-		queue = queue[1:]
-		for _, m := range neighbours[n] {
-			if seen[m] {
-				continue
+		best := map[string]vouched{}
+		var next []string
+		for _, n := range queue {
+			for _, m := range neighbours[n] {
+				if seen[m] {
+					continue
+				}
+				out, back := named[edge{n, m}], named[edge{m, n}]
+				how := vouchKnownTo
+				switch {
+				case out.LetIn:
+					how = vouchLetInBy
+				case back.LetIn:
+					how = vouchLetIn
+				}
+				v := vouched{By: n, Name: out.Name, How: how}
+				cur, ok := best[m]
+				if !ok {
+					next = append(next, m)
+				}
+				if !ok || v.How < cur.How || (v.How == cur.How && v.By < cur.By) {
+					best[m] = v
+				}
 			}
-			seen[m] = true
-			queue = append(queue, m)
-			out, back := named[edge{n, m}], named[edge{m, n}]
-			how := vouchKnownTo
-			switch {
-			case out.LetIn:
-				how = vouchLetInBy
-			case back.LetIn:
-				how = vouchLetIn
-			}
-			t.via[m] = vouched{By: n, Name: out.Name, How: how}
 		}
+		sort.Strings(next)
+		for _, m := range next {
+			seen[m] = true
+			t.via[m] = best[m]
+		}
+		queue = next
 	}
 	return t
 }

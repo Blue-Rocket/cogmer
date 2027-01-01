@@ -474,3 +474,32 @@ func TestNoEvidenceIsReportedOnlyForTheStopsOwnPrompt(t *testing.T) {
 		t.Errorf("a stop whose prompt's injection is missing said nothing: %q", logged.String())
 	}
 }
+
+// A turn the block's limits left out was never given to the session, so it is not counted delivered
+// with the block, and the session's next prompt brings it, as the block's note says (§21).
+func TestATurnTheLimitsLeftOutComesAtTheNextPrompt(t *testing.T) {
+	t.Setenv("COGMER_MAX_EVENTS", "3")
+	h := newStopHarness(t)
+	for _, w := range []string{"ONE", "TWO", "THREE", "FOUR", "FIVE"} {
+		h.colleague("turn " + w)
+	}
+	block := h.prompt("m1")
+	if !strings.Contains(block, "2 earlier room events were left out") || !strings.Contains(block, "turn FIVE") || strings.Contains(block, "turn ONE") {
+		t.Fatalf("the first block does not hold the newest three turns with a note about the two left out:\n%s", block)
+	}
+	if !strings.Contains(block, "at a later prompt") || !strings.Contains(block, "/cogmer:room-log") {
+		t.Errorf("the note does not say the turns left out come later, or how the user reads them now:\n%s", block)
+	}
+	h.appendTranscript(userLine("prompt m1") + attachmentLine(block) + assistantLine("reply m1"))
+	h.stop("m1", "reply m1")
+	if n := h.undelivered(); n != 2 {
+		t.Fatalf("%d turns are undelivered after the block was confirmed; the two left out should be", n)
+	}
+	next := h.prompt("m2")
+	if !strings.Contains(next, "turn ONE") || !strings.Contains(next, "turn TWO") || strings.Contains(next, "turn FIVE") {
+		t.Errorf("the next prompt did not bring the two turns left out, and only those:\n%s", next)
+	}
+	if strings.Contains(next, "left out because") {
+		t.Errorf("the next block says turns were left out although it holds them all:\n%s", next)
+	}
+}
