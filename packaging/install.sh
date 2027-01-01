@@ -221,7 +221,8 @@ elif [ -n "$codex_bin" ] && [ "$(feature_state)" = false ]; then
     turn_on_feature=1
   elif said_no; then
     printf '%s\n%s\n\n' "You answered no before to Codex's feature for asking, which lets a cogmer command ask you for
-network access alone and makes Codex show a small warning marker at the start of every session, so it stays off." "$turn_on_later"
+network access alone and makes Codex show a small warning marker at the start of every session, which
+suppress_unstable_features_warning = true in Codex's config.toml hides, so it stays off." "$turn_on_later"
   elif can_ask; then
     printf '%s\n\n' "$feature_note"
     printf '%s' "Turn on Codex's feature for asking, with that warning marker in every Codex session? [y/N] "

@@ -774,7 +774,7 @@ for approval"`, "ask them whether to turn it on", featureEnable} {
 	out0, _, err := r0.runWith(t)
 	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(install, "\n") ||
 		strings.Contains(out0, "Nobody was at a terminal") || !strings.Contains(out0, "You answered no") || !strings.Contains(out0, "--codex-feature=yes") ||
-		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning marker at the start of every session") {
+		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning marker at the start of every session") || !strings.Contains(out0, "suppress_unstable_features_warning") {
 		t.Errorf("a rerun after a no ran %v and said:\n%s", got, out0)
 	}
 	_ = os.Remove(filepath.Join(r0.log, "calls"))
