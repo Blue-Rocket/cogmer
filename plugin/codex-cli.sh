@@ -26,12 +26,9 @@ esac
 # the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that
 # the caller can write the state directory). A command that can write the state directory runs as
 # any command does, since nothing then stands between the model's shell and the directory in any case.
-# Codex marks a command whose sandbox cuts the network with CODEX_SANDBOX_NETWORK_DISABLED (B38, Codex
-# marks a command it runs in its sandbox in the command's environment).
-if [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
-  echo "Codex ran this command inside its sandbox without the network, where cogmer cannot reach its program on this computer, so nothing was done. Run it again and allow cogmer's request for network access when Codex asks."
-  exit 0
-fi
+# Whether the network is cut is left to the handed-over command to find out, by reaching the daemon or
+# failing to: Codex sets CODEX_SANDBOX_NETWORK_DISABLED from the chat's permissions, so a command it
+# runs outside the sandbox once the user approves carries it too, with the network open.
 state="${COGMER_HOME:-$HOME/.cogmer}"
 writable=""
 if (umask 077; mkdir -p "$state") 2>/dev/null && check="$(mktemp "$state/.write-check.XXXXXX" 2>/dev/null)"; then

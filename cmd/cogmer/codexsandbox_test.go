@@ -8,11 +8,6 @@ import (
 	"testing"
 )
 
-// noNetworkLine is the line a Codex command gives when Codex ran it in a sandbox that cuts the network,
-// from where it cannot reach cogmer's program (D-457, a Codex command asks Codex each time for the
-// access cogmer needs beyond the sandbox).
-const noNetworkLine = "Codex ran this command inside its sandbox without the network, where cogmer cannot reach its program on this computer, so nothing was done. Run it again and allow cogmer's request for network access when Codex asks."
-
 // A Codex command that cannot write the state directory, as in Codex's sandbox, writes nothing and
 // hands the command to the daemon, which runs it outside the sandbox (D-510, a Codex command in the
 // sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the
@@ -56,11 +51,19 @@ func TestACodexCommandThatCannotWriteTheStateDirectoryIsHandedToTheDaemon(t *tes
 		t.Errorf("a command in a sandbox that cannot make the state directory got %q", out)
 	}
 
-	// A sandbox with the network cut, as on Linux, where Codex sets no CODEX_SANDBOX.
+	// A sandbox with the network cut, as on Linux, where Codex sets no CODEX_SANDBOX: the command is
+	// handed over, and the handing over finds the network cut.
+	if out := codexCommandIn(t, readOnly, sid, []string{"CODEX_SANDBOX_NETWORK_DISABLED=1"}, "create"); strings.TrimSpace(out) != "RAN codex-run create" {
+		t.Errorf("a command in a sandbox with no network got %q", out)
+	}
+
+	// A command Codex runs outside its sandbox once the user approves it carries the chat's
+	// CODEX_SANDBOX_NETWORK_DISABLED=1 with the network open, and runs. Refusing it on the variable
+	// told a user who had just allowed the request to allow it.
 	home := filepath.Join(t.TempDir(), ".cogmer")
 	marked(home)
-	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX_NETWORK_DISABLED=1"}, "create"); strings.TrimSpace(out) != noNetworkLine {
-		t.Errorf("a command in a sandbox with no network got %q", out)
+	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX_NETWORK_DISABLED=1"}, "join", "--stdin"); strings.TrimSpace(out) != "RAN join --stdin" {
+		t.Errorf("a command Codex ran outside its sandbox, with the chat's mark of a cut network, got %q", out)
 	}
 
 	// A command that can write the state directory runs as any command does, since nothing then keeps
@@ -92,6 +95,35 @@ func TestTheCodexSkillAsksForTheNetworkAloneAndNeverForTheStateDirectory(t *test
 	}
 	if !strings.Contains(skill, `"network": {"enabled": true}`) {
 		t.Error("the Codex skill no longer asks for the network its commands need")
+	}
+}
+
+// A command handed over from a sandbox that cuts the network says so, names every way to give a
+// command the network, with the cost of Codex's feature for asking, and never asks the user to allow a
+// request as the only way, since a chat may have refused it or never shown it (D-457, a Codex command
+// asks Codex each time for the access cogmer needs beyond the sandbox). Where the network is open and
+// the daemon does not answer, the line says the daemon is not running instead.
+func TestACodexCommandInASandboxWithTheNetworkCutSaysSoAndNamesEveryWayOut(t *testing.T) {
+	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	t.Setenv("CODEX_THREAD_ID", "019b2c4e-7a1f-7d02-9c3e-1f2a3b4c5d6e")
+	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
+	out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) }))
+	if strings.TrimSpace(out) != codexNoNetworkLine {
+		t.Fatalf("a command whose sandbox cuts the network got %q", out)
+	}
+	for _, want := range []string{"nothing was done", "allow cogmer's request", "codex features enable request_permissions_tool",
+		"start a new session", "warning", "every session", `"Approve for me"`, `"Full Access"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the line lacks %q: %q", want, out)
+		}
+	}
+	if strings.Contains(out, "Run it again and allow") {
+		t.Errorf("the line gives allowing the request as the only way: %q", out)
+	}
+
+	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "")
+	if out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) })); !strings.Contains(out, "is not running on this computer") {
+		t.Errorf("a command with the network and no daemon got %q", out)
 	}
 }
 

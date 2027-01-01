@@ -4531,11 +4531,12 @@ gives its commands the network already, as one with full access whose approval p
 request does, runs it rather than stopping. Codex's command line offers the request for access only with a feature of its own turned on, which
 it leaves off by default. cogmer never turns that feature on or recommends it, since Codex then
 notes at the start of every session that a feature under development is on, and a session is never
-made noisier by cogmer without its user's choice. A command that can ask in neither way tells the
-user they may turn the feature on, and that Codex will then warn about it in every session, or give
-the chat permissions that let its commands reach the network. A command that Codex runs without the network anyway does
-nothing, and says in one line to allow the request, so that a user is never left with an error that
-says nothing they can act on. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
+made noisier by cogmer without its user's choice. A command that Codex runs in its sandbox without the network anyway does
+nothing, and says in one line every way to give it the network: allowing the request, or, where the
+chat refused it or never showed it, switching the chat to a mode that lets a command leave the
+sandbox, or turning on the feature, with its cost, so that a user is never left with an error that says nothing they can act on. A command that
+Codex runs outside the sandbox once the user allows it runs, so that a user who has just allowed a
+request is never told to allow it. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
 sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
 outside it, and only when that fails too is it given as an address for the user to open in their own
 browser.
