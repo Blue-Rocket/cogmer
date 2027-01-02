@@ -222,7 +222,7 @@ func TestChromeTheInvitingUsersPageSaysHowTheColleaguesSessionJoinsEitherWay(t *
 	for _, hosted := range []bool{false, true} {
 		a, b, _, pb, room := linkPair(t)
 		if hosted {
-			c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+			c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), b.d.id.private)
 			b.d.id.Chain.Custody = &c
 		}
 		now := time.Now()

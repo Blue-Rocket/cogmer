@@ -83,7 +83,7 @@ func TestChromeAHostedSignUpApprovesTheTaskItLeftWithNoFurtherTap(t *testing.T) 
 	// The new hosted machine's page sends the user to the signing page to make the passkey, with the
 	// custody record of the machine for the first run to sign.
 	h := newMachine(t)
-	templates, _ := json.Marshal([]any{NewCustody("", h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)})
+	templates, _ := json.Marshal([]any{NewCustody("", h.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted)})
 	machinePage := "https://abc." + testDomain + "/"
 	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "name": {"Ada"}, "return": {machinePage},
 		"templates": {base64.RawURLEncoding.EncodeToString(templates)}}.Encode())
@@ -166,7 +166,7 @@ func TestChromeAFirstRunsApprovalReachesATaskThatWasAsleepWithNoFurtherTap(t *te
 	b.click("the hosted machine's button", `//button[normalize-space()="Get a hosted machine"]`)
 	b.waitFor("the account service's sign-up", `location.origin === `+jsString("https://account."+testDomain))
 	h := newMachine(t)
-	templates, _ := json.Marshal([]any{NewCustody("", h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)})
+	templates, _ := json.Marshal([]any{NewCustody("", h.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted)})
 	machinePage := "https://abc." + testDomain + "/"
 	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "name": {"Ada"}, "return": {machinePage},
 		"templates": {base64.RawURLEncoding.EncodeToString(templates)}}.Encode())

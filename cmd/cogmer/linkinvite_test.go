@@ -499,7 +499,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 	// record their passkey signed saying the machine is hosted.
 	_, domain, _ := splitUserID(a.d.id.User)
 	hosted := mustParseLink(t, invitation)
-	held := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+	held := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), a.d.id.private)
 	hosted.Runs = &linkRuns{Custody: &held}
 	// The invitation the reply's confirmation adds, as the inviting machine makes it, with a challenge
 	// that commits to it and one that commits to the same colleague in another room (D-497, the user's

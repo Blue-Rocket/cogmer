@@ -28,6 +28,15 @@ const WAKE = location.origin + '/.cogmer/wake';
 const ACCOUNT = location.origin + '/.cogmer/account';
 // DOMAIN is the operator's domain, which the page's name is under.
 const DOMAIN = location.hostname.slice(location.hostname.indexOf('.') + 1);
+
+// hostedName is what a new hosted machine is called until its user renames it on this page: the
+// operator's domain that hosts it, so that the user and their colleagues can tell whose computer it
+// is, and "hosted" where that would pass the length a machine's name may have. The account service
+// names a hosted machine it adds to an identity the same way.
+function hostedName(domain) {
+  const name = 'hosted at ' + domain;
+  return name.length <= 32 ? name : 'hosted';
+}
 // signPage is the signing page of the domain user's identifier names, or of the operator's domain
 // for a user not made yet, whose passkey is made there (D-368, a user's identifier names the domain
 // their passkey belongs to).
@@ -699,7 +708,7 @@ async function claimMachineNow() {
       ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' comes with you: the second tap, which signs for your new identity, also accepts it.', 'sub carried')]
       : [];
     show(el('p', 'Asking your machine for what your passkey signs…', 'sub'), ...carried);
-    next(await claimStep('/identity/passkey/create', { displayName: '', machineName: 'hosted' }));
+    next(await claimStep('/identity/passkey/create', { displayName: '', machineName: hostedName(DOMAIN) }));
   }
   // join has the machine join the identity the user has, with the record the account service handed
   // this page, and is tried again with the same record when none of the user's machines answers.

@@ -17,11 +17,20 @@ import (
 // record): the account service hands the new machine's page the custody record the user's passkey
 // signed on the signing page, and the page sends it on the claim session.
 
+// hostedMachineName is what a new hosted machine of domain is called until its user renames it, as
+// hostedName in web/hosted/hosted.js and the account service's add name it.
+func hostedMachineName(domain string) string {
+	if n := "hosted at " + domain; len(n) <= 32 {
+		return n
+	}
+	return "hosted"
+}
+
 // hostedCustody is the custody record of machine that p signs, saying where, as the signing page
 // hands it back to the account service.
 func hostedCustody(t *testing.T, p *softPasskey, machine, where string) MachineCustody {
 	t.Helper()
-	c := NewCustody("", machine, hostedMachineName, 1, where)
+	c := NewCustody("", machine, hostedMachineName(testDomain), 1, where)
 	h := c.Hash()
 	a := p.assert(t, h[:])
 	c.Assertion = &a
@@ -74,7 +83,7 @@ func TestAHostedJoinRefusesARecordForAnotherKeyOrThatSaysControlled(t *testing.T
 	reachOnly(t, map[string]string{e.d.id.PeerID: e.addr})
 	k := newPageKey(t)
 
-	unsigned := NewCustody("", h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
+	unsigned := NewCustody("", h.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted)
 	other := newPasskeyUserKey(t)
 	for name, c := range map[string]MachineCustody{
 		"another key":  hostedCustody(t, p, other, CustodyHosted),
@@ -156,7 +165,7 @@ func TestAHostedJoinMakesTheMachineTheUsersAndEndsItsClaim(t *testing.T) {
 	found := false
 	for _, m := range e.d.machineViews() {
 		if m.Machine == h.d.id.PeerID {
-			found = m.Name == hostedMachineName
+			found = m.Name == hostedMachineName(testDomain)
 		}
 	}
 	if !found {

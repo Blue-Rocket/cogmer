@@ -305,7 +305,7 @@ func TestChromeTheRoomPageSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	// hosted and for which no operator's certificate ever arrives.
 	reply := mustParseLink(t, res.Reply)
 	box := stateKeyFrom("ben/hosted")
-	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName(testDomain), 1, CustodyHosted), box.priv)
 	reply.Runs = &linkRuns{Custody: &held}
 	a.use(t)
 	if _, err := a.d.actOnLink(reply, now); err != nil {

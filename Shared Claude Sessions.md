@@ -1202,6 +1202,11 @@ The new machine's page asks what the machine is to be called, offering the compu
 and saying that each of the user's machines needs a different one, so that the user can tell
 their machines apart.
 
+A new hosted machine is called after the operator's domain that hosts it, such as hosted at
+cogmer.ai, and its page renames it as any machine is renamed, so that the user and their colleagues
+can tell which machine it is and whose computer holds it, and a user getting one is asked for no
+name but their own before their passkey is made.
+
 The page listing the user's machines says how to add another computer: install cogmer there, start
 it, continue with the passkey, and keep a machine of theirs on until the new one is listed, with the
 line that installs cogmer from the place the user's domain publishes it to copy, so that a user adding
@@ -2240,8 +2245,8 @@ A user removed from a room is told so, in plain words, in the room's page, in th
 each of their sessions in the room: who removed them, who let them back in before, if anyone did, up
 to which turn of theirs what they wrote stays in the room, named by that turn's time, or that they
 wrote nothing there, that they can still read the room up to then, and that
-their new turns no longer reach the room and its new turns no longer reach them, so that a room they
-were taken out of never looks like a room that went quiet. Their room status says nothing of a
+the room's new turns no longer reach them, so that a room they were taken out of never looks like a
+room that went quiet. Their room status says nothing of a
 colleague's turns reaching them, of reaching a colleague's machine or of their session sharing its
 turns, since none of it holds while they are removed. The list of rooms says they were removed, and never that they were let in. The room
 up to their last counting turn stays readable on their machines.
@@ -2251,8 +2256,10 @@ user was removed, and marks their own turns from then on as written while they w
 if the removal was a mistake and they are invited back, nothing they wrote in the meantime is lost.
 
 Wherever a removed user learns of the removal, in the room's page, in the room status and in each
-of their sessions in the room, they are told that what they write in the room from then on stays on
-their machine unless a colleague lets them back in, and then reaches the room. An invitation that
+of their sessions in the room, they are told first that what they write in the room from then on is
+held on their machine until a colleague lets them back in, and then reaches the room without being
+sent again, and that nobody in the room sees it before that, so that neither they nor their assistant
+takes it to be private for good. An invitation that
 would let them back in says, before they accept it, that accepting shares what they wrote while
 removed, counted as the room's page shows it, in messages and answers, so that nothing a removed user
 took to be private reaches the room without their knowing.
@@ -4402,8 +4409,7 @@ waiting and shows each next step, so that a user who wants to set up without mak
 to.
 
 A user whom a colleague invited is told, wherever they can land, to make no room of their own:
-the start page says above every way in, and again in the steps of each, to start from the invitation
-link instead; the install script, the start command and the room command, typed with no identity yet,
+the start page says once, above every way in, to start from the invitation link instead; the install script, the start command and the room command, typed with no identity yet,
 say to paste the join command from the invitation's page, and the session where they paste it joins
 the room by itself once they are let in; and the start command names the invitation and never the
 room command when a session on the machine has sent the join command with one. An invited user's

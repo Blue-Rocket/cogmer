@@ -124,10 +124,6 @@ type hostedJoinRequest struct {
 	Default *bool `json:"default,omitempty"`
 }
 
-// hostedMachineName is the name a hosted machine carries among its user's machines, as when its
-// claim makes the user's first identity (D-360).
-const hostedMachineName = "hosted"
-
 // handleHostedJoin has one of the user's machines add this one, as D-398 (a machine is added with
 // the user's passkey alone) adds a machine whose page had the passkey sign its custody record. The
 // record must be the passkey's word that this machine's own key runs on a computer the user's

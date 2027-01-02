@@ -927,13 +927,15 @@ func heldSinceRemoval(store *Store, roomID, user string, cutoffs map[string]int6
 	return h
 }
 
-// stayOnMachine says that what the user writes in the room from now on stays on this machine, unless
-// a colleague lets them back in, when it reaches the room, so that a removed user never takes what
-// they write after the removal to be private for good, and that each session of theirs still in the
-// room then shares again with no join, so that a user let back in never takes a session already there
-// for one that is not sharing (D-241, an expelled user is told, through the refusal that carries the
-// revocation). ui.html's showRemoved says the same.
-const stayOnMachine = "What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room, and each session of yours still in the room shares again, with no need to join."
+// stayOnMachine says first what happens to what the user writes in the room from now on: it is held
+// on this machine until a colleague lets them back in, and then reaches the room with nothing sent
+// again, and nobody in the room sees it before that. It leads with that, in one sentence, so that
+// neither the user nor the model answering them takes what they write meanwhile to be private for
+// good. It then says that the room's turns no longer reach them, and that each session of theirs
+// still in the room shares again with no join, so that a user let back in never takes a session
+// already there for one that is not sharing (D-241, an expelled user is told, through the refusal
+// that carries the revocation). ui.html's showRemoved says the same.
+const stayOnMachine = "What you write in this room from now on is held on this machine until a colleague in it lets you back in, and then reaches the room without being sent again; nobody in the room sees it before that. The room's new turns no longer reach you meanwhile. Once you are let back in, each session of yours still in the room shares again, with no need to join."
 
 // resumingLine says that a colleague offered the room again, and how many of the user's turns reach
 // the room with the invitation that lets them back in.
@@ -968,8 +970,7 @@ func (s removalSummary) sentence() string {
 		}
 		again = ", after " + strings.Join(back, " and ") + " let you back in from an earlier removal"
 	}
-	return fmt.Sprintf("You were removed from this room by %s%s. %s Your new turns no longer reach the room, and its new turns no longer reach you.",
-		strings.Join(by, " and "), again, s.Stays)
+	return fmt.Sprintf("You were removed from this room by %s%s. %s", strings.Join(by, " and "), again, s.Stays)
 }
 
 // expulsionNotice is what the next prompt of a session in a room its user was removed

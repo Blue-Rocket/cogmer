@@ -60,7 +60,8 @@ import (
 // signed (D-375, in readelsewhere.go). A page that proves
 // nothing gets a refusal and the connection ends. A machine with no user yet takes only
 // "claim <json>", with the token its operator wrote the hash of, and serves that session nothing
-// but the making of an identity (D-360, in hostedclaim.go).
+// but the making of an identity (D-360, a new hosted machine makes its first identity only for the
+// page that holds its claim token).
 //
 // After the proof each line is a request, in the lines of D-301: a path is a read, and
 // "POST <path> <length>" followed by that many bytes of body is an action. The routes are the

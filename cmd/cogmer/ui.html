@@ -418,7 +418,7 @@ function read(path){
   const mdHtml=e=>e.notFetched?'':(e.html||'<p>'+esc(e.content)+'</p>');
 
   // This user's removal from the room, by whom and from which turns on, that what they write
-  // from now on stays on this machine unless they are let back in, and that the room is coming
+  // from now on is held on this machine until they are let back in and then reaches the room, and that the room is coming
   // back, with the turns they wrote while removed, when a guest has offered it again (D-241). Built from text
   // nodes, since a label is text this user typed.
   const removed=document.getElementById('removed');
@@ -444,8 +444,8 @@ function read(path){
     if(!s) return;
     const p=document.createElement('p');
     const b=document.createElement('b'); b.textContent='You were removed from this room';
-    p.append(b,' by '+(s.by||[]).join(' and ')+((s.letBackInBy||[]).length?', after '+s.letBackInBy.join(' and ')+' let you back in from an earlier removal':'')+'. '+(s.stays||'')+' You can still read the room up to then here. Your new turns no longer reach the room, and its new turns no longer reach you. '
-      +'What you write in this room from now on stays on this machine, unless a colleague in it lets you back in: then it reaches the room, and each session of yours still in the room shares again, with no need to join.'
+    p.append(b,' by '+(s.by||[]).join(' and ')+((s.letBackInBy||[]).length?', after '+s.letBackInBy.join(' and ')+' let you back in from an earlier removal':'')+'. '+(s.stays||'')+' You can still read the room up to then here. '
+      +"What you write in this room from now on is held on this machine until a colleague in it lets you back in, and then reaches the room without being sent again; nobody in the room sees it before that. The room's new turns no longer reach you meanwhile. Once you are let back in, each session of yours still in the room shares again, with no need to join."
       +(s.resuming?' A colleague in the room has offered it to you again, so it is coming back once their invitation arrives.'
         +(heldWords(s.held)?' The '+heldWords(s.held)+' you wrote here while removed then reach the room.':''):''));
     removed.replaceChildren(p);
