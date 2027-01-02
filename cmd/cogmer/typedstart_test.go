@@ -139,9 +139,11 @@ func TestOnlyASessionInARoomIsToldItsDaemonIsCatchingUp(t *testing.T) {
 func TestAPromptAnsweredBeforeTheDaemonHasCaughtUpSaysSo(t *testing.T) {
 	d, room, _ := promptRoom(t, false)
 	t.Setenv("COGMER_PEERS", "colleague.example:4783")
-	ask := func(id string) string {
+	var askWith func(id, prompt string) string
+	ask := func(id string) string { return askWith(id, "Did Kit say anything new?") }
+	askWith = func(id, prompt string) string {
 		t.Helper()
-		b, _ := json.Marshal(promptReq{Host: "claude", SessionID: "s", PromptID: id, Prompt: "Did Kit say anything new?"})
+		b, _ := json.Marshal(promptReq{Host: "claude", SessionID: "s", PromptID: id, Prompt: prompt})
 		r := httptest.NewRequest(http.MethodPost, "/hook/prompt", bytes.NewReader(b))
 		r.Header.Set(localGuardHeader, localGuardValue)
 		proveTestRequest(r)
@@ -159,6 +161,11 @@ func TestAPromptAnsweredBeforeTheDaemonHasCaughtUpSaysSo(t *testing.T) {
 	d.markSyncStarted(time.Now())
 	if !d.catchingUp(room.RoomID, time.Now()) || !strings.Contains(ask("p1"), catchingUpNotice) {
 		t.Error("a daemon that has heard from no address of the room did not say it was catching up")
+	}
+	// A command is no turn of the room and is offered no colleague's turn, so it is not told (D-209, a
+	// command in a session is no turn of the room).
+	if strings.Contains(askWith("p1c", "/cogmer:room-status"), catchingUpNotice) {
+		t.Error("a typed command was told the daemon is catching up")
 	}
 	if d.catchingUp(room.RoomID, time.Now().Add(catchUpWindow+time.Second)) {
 		t.Error("a daemon running past the window still counts as catching up")
