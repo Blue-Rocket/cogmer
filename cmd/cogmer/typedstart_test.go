@@ -197,3 +197,63 @@ func TestACloudSessionGivenAnInvitationSaysToTakeAHostedMachineAndHowItJoins(t *
 		}
 	}
 }
+
+// Usability run 34 (Cowork, staging 0.11.55): a Cowork cloud session in a room idled until its sandbox
+// stopped the daemon, and the user's next message, "did Kit say anything new?", found no daemon
+// listening and none being started. The hook kept nothing and said nothing, so the assistant said
+// nothing new had come, the prompt never reached the room though the answer did, and Kit's turn came
+// one message late. Such a prompt now starts a daemon, is kept for it and recorded once it starts, and
+// tells the session that cogmer is catching up; a session in no room starts nothing (D-523, a prompt
+// answered before the daemon has caught up with the room says so).
+func TestAPromptAfterASandboxSleptStartsTheDaemonIsKeptAndSaysItIsCatchingUp(t *testing.T) {
+	d, room, _ := promptRoom(t, false)
+	if err := os.MkdirAll(boundDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(boundDir(), "s"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(startingMarker())
+	started := 0
+	old := startTypedDaemon
+	t.Cleanup(func() { startTypedDaemon = old })
+	startTypedDaemon = func() error { started++; markDaemonStarting(); return nil }
+
+	nobody := keptPromptContext(map[string]any{"session_id": "elsewhere"}, promptBody(t, "elsewhere", "hello", "p0"), claudeHost{}, time.Now)
+	if nobody != "" || started != 0 || len(spoolFiles(t)) != 0 {
+		t.Fatalf("a session in no room was told %q, started %d daemons and kept %v", nobody, started, spoolFiles(t))
+	}
+
+	const back = "I'm back. Did Kit say anything new?"
+	got := keptPromptContext(map[string]any{"session_id": "s"}, promptBody(t, "s", back, "p1"), claudeHost{}, time.Now)
+	if got != catchingUpNotice {
+		t.Errorf("the prompt after the sandbox slept was told %q, want the catching-up notice", got)
+	}
+	if started != 1 {
+		t.Errorf("the prompt started %d daemons, want one", started)
+	}
+	// A second prompt while that daemon starts starts no other.
+	_ = keptPromptContext(map[string]any{"session_id": "s"}, promptBody(t, "s", "and again", "p2"), claudeHost{}, time.Now)
+	if started != 1 {
+		t.Errorf("a prompt while a daemon was starting started another (%d in all)", started)
+	}
+
+	d.replaySpool()
+	store, err := d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, err := store.ListRoom(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	for _, e := range evs {
+		if e.EventType == EventUserPrompt {
+			prompts = append(prompts, e.Content)
+		}
+	}
+	if len(prompts) != 2 || prompts[0] != back {
+		t.Errorf("the room holds the prompts %q, want the kept prompt first", prompts)
+	}
+}

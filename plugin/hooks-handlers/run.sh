@@ -40,6 +40,10 @@ if [ "$*" = "hook prompt" ] || [ "$*" = "hook --host codex prompt" ]; then
   case "$payload" in *'/cogmer:'*|*'$cogmer'*) unpack_program ;; esac
 fi
 
+# The plugin's folder, where a local Cowork session's prompt hook reads the lines of a command the
+# user typed, to carry it out on the computer (D-524, a local Cowork session's typed commands are
+# carried out by its prompt hook on the user's computer).
+export CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"
 bin="$(cogmer_binary)" || exit 0
 printf '%s' "$payload" | "$bin" "$@" || true
 exit 0

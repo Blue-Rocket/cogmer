@@ -509,6 +509,18 @@ var Behaviors = []Behavior{
 		},
 	},
 	{
+		ID:       "B52",
+		Title:    "Claude Desktop runs a local Cowork session's hooks on the user's computer, with Claude Code's folder under claude-hostloop-plugins, and its model's shell in a sandbox apart from it",
+		Reliance: "If this changes, a command a user types in a local Cowork session is carried out twice or not at all. If the folder's path stops holding claude-hostloop-plugins, the prompt hook no longer carries out a typed command, the host refuses the command's own line there, and the model's run of it reaches no cogmer: the user is told nothing was done and cannot join a room from that session. If the shell comes to run on the computer beside the hooks, with the command's own line allowed, the hook and the line both run the command, and the second is refused as not typed, which is loud and does nothing twice. It was seen in Claude Desktop with Claude Code 2.1.358 on 2027-01-02, in usability run 34. Nothing runs a Cowork session's checks, so this check fails only where cogmer doctor runs on the computer with that folder, as a shell beside the hooks would (D-524, a local Cowork session's typed commands are carried out by its prompt hook on the user's computer).",
+		Tier:     TierOffline,
+		Check: func(*Probe) error {
+			if !hostLoopSession(os.Getenv) || os.Getenv(hostLoopVar) != "" {
+				return nil
+			}
+			return fmt.Errorf("a shell with a local Cowork session's Claude Code folder (%.60q) runs cogmer doctor on the computer where the hooks run, so the prompt hook and the command's own line would both run a typed command", os.Getenv("CLAUDE_CONFIG_DIR"))
+		},
+	},
+	{
 		ID:       "B19",
 		Title:    "Injected teammate context survives compaction",
 		Reliance: "If this changes, a session counts a colleague's turns as delivered after a compaction has dropped them, so it never receives them again, and a later reference to them finds nothing. It fails silently. Delivery is therefore not reset at compaction. Only context that was the conversation's subject is checked here; that incidental context also survived is recorded in 84a0751:docs/phase0a-findings.md.",

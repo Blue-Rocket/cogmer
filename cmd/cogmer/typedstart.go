@@ -89,6 +89,30 @@ const catchingUpNotice = "<cogmer-notice>\ncogmer started again moments ago, as 
 	"so turns colleagues sent meanwhile may not be in this message. They arrive with a later message. If the user asks what is new, say that cogmer is still catching up, " +
 	"and do not say that nothing new has come.\n</cogmer-notice>\n"
 
+// keptPromptContext is what the prompt hook of an ordinary prompt that found no daemon listening
+// gives its session. A session in no room is given nothing and starts nothing (D-284). A session in a
+// room starts a daemon unless one is being started, since nothing else may start one: a Cowork cloud
+// sandbox that slept stopped its daemon, and the session's start, when the host runs it again at all,
+// may run after this prompt's hook. The prompt is then kept for that daemon, and the session is told
+// that colleagues' turns may not be in this message, so that its assistant does not say nothing new
+// came (D-523, a prompt answered before the daemon has caught up with the room says so). Nothing waits
+// for the daemon to listen (D-294, a prompt that finds no daemon listening just after one was started
+// is held for it).
+func keptPromptContext(payload map[string]any, body []byte, host Host, now func() time.Time) string {
+	if !hookSessionInRoom(payload, host) {
+		return ""
+	}
+	if !daemonStarting(now()) {
+		if err := startTypedDaemon(); err != nil {
+			return ""
+		}
+	}
+	if !spoolPrompt(body, now()) {
+		return ""
+	}
+	return catchingUpNotice
+}
+
 // typedNotHeard is what a typed command says when the daemon did not hear what the user typed. It
 // starts the daemon when none answers, and tells the user to send the command again only once a
 // daemon answers, since a command sent again to no daemon fails the same way.

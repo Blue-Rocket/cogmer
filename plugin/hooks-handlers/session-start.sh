@@ -86,6 +86,17 @@ fi
 # Only stated when the daemon is genuinely not answering: the mark is cleared when
 # a daemon next serves successfully, but a machine that never ran one again would
 # otherwise keep repeating a fault that has since been fixed by hand.
+# A local Cowork session's shell runs apart from the computer where these hooks and cogmer run (B52),
+# so its model is told that cogmer carries out a command the user types and that its own run of one
+# does nothing (D-524, a local Cowork session's typed commands are carried out by its prompt hook on
+# the user's computer).
+case "${CLAUDE_CONFIG_DIR:-}" in
+  */claude-hostloop-plugins/*)
+    if [ "${CLAUDE_CODE_REMOTE:-}" != true ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" != remote_cowork ]; then
+      ct_context="$ct_context In this session cogmer runs on the user's computer, where this session's hooks run, and the shell you run commands in is a sandbox apart from it that cannot reach cogmer. A cogmer command the user sends as a message of its own, such as /cogmer:room-join with a room or an invitation link, is carried out on their computer as they send it, and what it printed comes with their message. Never run cogmer's commands or its program with the Bash tool in this session. When the user asks for something cogmer does, such as making, joining or leaving a room, tell them the command to send."
+    fi ;;
+esac
+
 read -r dstate dage ddetail <<< "$(daemon_state)"
 # A state directory from a release before this one is never run, and the daemon records that it did
 # not start for it, with the one line that says to back it up and install cogmer fresh (D-372, a

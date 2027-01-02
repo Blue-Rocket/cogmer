@@ -842,3 +842,23 @@ func TestOrdinaryNamesAreShownAsClaimedAndMayBeGiven(t *testing.T) {
 		}
 	}
 }
+
+// Usability run 34: Kit's turn began "Hi Mo, Kit here", and Mo's assistant, told that nothing in the
+// block is addressed to it and never told what colleagues call its user, said Kit had addressed
+// "Mo", not Mo's user. The block now names the receiving user as colleagues' turns name them, and a
+// block for facts that do not know that name says nothing of it.
+func TestTheInjectedBlockNamesTheReceivingUserAsColleaguesNameThem(t *testing.T) {
+	m := testMembership(t)
+	kit := testUserID(t)
+	if err := m.Allow(kit, "Kit"); err != nil {
+		t.Fatal(err)
+	}
+	ev := []Event{{PeerID: kit, UserDisplayName: "Kit", EventType: EventUserPrompt, Content: "Hi Mo, Kit here.", Timestamp: "2027-01-02T05:54:37Z"}}
+	out := FormatTeamContext(ev, receivingFacts{m: m, self: testUserID(t), ownName: "Mo"})
+	if !strings.Contains(out, `Your own user calls themselves "Mo"`) || !strings.Contains(out, `speaks to or about "Mo" speaks to or about your user`) {
+		t.Errorf("the block does not say colleagues call the user Mo:\n%s", out)
+	}
+	if out := FormatTeamContext(ev, receivingFacts{m: m, self: testUserID(t)}); strings.Contains(out, "Your own user calls themselves") {
+		t.Errorf("a block with no name of the user's names one:\n%s", out)
+	}
+}

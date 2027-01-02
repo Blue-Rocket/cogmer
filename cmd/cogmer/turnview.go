@@ -218,6 +218,18 @@ type receivingFacts struct {
 	session *sessionStanding
 	// founders is the users who made the room, as its events record them.
 	founders map[string]bool
+	// ownName is the name the receiving user gave themselves, which colleagues' machines are given
+	// for them, and so the name colleagues' turns use when they speak to or of them.
+	ownName string
+}
+
+// OwnName is the name the receiving user gave themselves.
+func (f receivingFacts) OwnName() string { return f.ownName }
+
+// ownNameFacts is the fact a PeerFacts may also know: the name the receiving user gave themselves.
+// Facts that do not know it, such as a probe's, say nothing of it.
+type ownNameFacts interface {
+	OwnName() string
 }
 
 // MadeRoom reports whether peer made the room.

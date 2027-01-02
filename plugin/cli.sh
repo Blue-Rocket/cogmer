@@ -33,6 +33,23 @@ export CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")" && pwd)}
 # (D-203).
 export COGMER_HOST="${COGMER_HOST:-claude}"
 
+# A local Cowork session's shell runs in a sandbox apart from the user's computer, where its hooks
+# and its cogmer run (B52). A cogmer started in that sandbox has no rooms, stops after the command and
+# registers a machine of no use with the relay, so a command run there does nothing and says where
+# cogmer runs: the prompt hook carries out a command the user types, on the computer (D-524, a local
+# Cowork session's typed commands are carried out by its prompt hook on the user's computer). The
+# sandbox gives the plugin's folder under one of two paths, and the hook's own run of a command says so.
+if [ -z "${COGMER_HOSTLOOP_HOOK:-}" ] && [ "${CLAUDE_CODE_REMOTE:-}" != true ] &&
+  [ "${CLAUDE_CODE_ENTRYPOINT:-}" != remote_cowork ]; then
+  case "$0 $(cd "$(dirname "$0")" 2>/dev/null && pwd -P)" in
+    */claude-hostloop-plugins/* | */.remote-plugins/*)
+      echo "Nothing was done here: this session's shell runs apart from the computer where cogmer runs for it, so cogmer's commands do nothing in it."
+      echo "cogmer carries out a command the user sends as a message of its own, such as /cogmer:room-join with a room or an invitation link, on that computer as they send it, and gives what it printed with their message."
+      echo "If no output from cogmer came with the message, the user sends the command again as a message of its own."
+      exit 0 ;;
+  esac
+fi
+
 # restart_daemon stops whichever cogmer daemon holds this installation's addresses
 # and starts one with the function the session-start hook uses, so the start is
 # detached and logged the same way on every platform (D-195). It waits a few

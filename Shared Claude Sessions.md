@@ -4586,14 +4586,19 @@ browser.
 
 ## Claude Cowork installation
 
-Every Claude Cowork session runs in a sandbox, whether Claude Desktop runs it on the user's computer or it
-runs in the cloud, and cogmer treats each as a cloud session, so that a Cowork user installs and shares
-the same way wherever their sessions run. A Cowork session loads plugins from the user's Claude account, so the
-user installs cogmer there from the same marketplace as in Claude Code, and approves each session that
-shares with their passkey. One plugin then serves every host, so a release reaches a Cowork user
-as it reaches a Claude Code user.
+A Cowork session loads plugins from the user's Claude account, whether Claude Desktop runs it on the
+user's computer or it runs in the cloud, so the user installs cogmer there from the same marketplace as in
+Claude Code, and a Cowork user installs the same way wherever their sessions run. One plugin then serves
+every host, so a release reaches a Cowork user as it reaches a Claude Code user.
 
-A Cowork session shares only once the user approves it with their passkey, so
+A Cowork session that Claude Desktop runs on the user's computer takes part as that computer, as a
+Claude Code session there does: it shares through the computer's cogmer, under the computer's place
+among the user's machines, and a command the user types in it is carried out on the computer and its
+output given with the user's message, although the session's own shell runs apart from the computer
+and cannot reach cogmer, so that a user who works in Cowork on their own computer joins and shares from
+the session itself.
+
+A Cowork session in the cloud shares only once the user approves it with their passkey, so
 a session with nobody there to approve it, such as a scheduled one, shares nothing, and nothing takes
 part in a room for the user that the user did not approve for that room.
 
@@ -4603,11 +4608,11 @@ account's copy of the plugin has not followed a release learns it from the sessi
 release's version is read from the user's domain, and only the user who asked, or who holds the
 page's link, is told.
 
-A command typed in a Cowork session does the same as in Claude Code, although the session does not
-run the shell lines a command holds, so that a cloud user can join and leave rooms and check status
-from the session itself.
+A command typed in a Cowork session in the cloud does the same as in Claude Code, although the session
+does not run the shell lines a command holds, so that a cloud user can join and leave rooms and check
+status from the session itself.
 
-A Cowork session's sandbox reaches only the domains the user's account or organization allows, so
+A Cowork cloud session's sandbox reaches only the domains the user's account or organization allows, so
 a daemon in the sandbox reaches cogmer only once the names under the domain of the user's service, `*.cogmer.ai`
 for cogmer's own, are among them. That one entry covers everything a session reaches, colleagues on
 other services cogmer's root certifies included, whom it reaches through the relay of the user's service, so that an owner
@@ -4727,11 +4732,14 @@ place, once, which takes under a second.
 
 A prompt sent in the first seconds after a daemon is started is kept for it when nothing is
 listening yet, and the daemon records it in the room once it is up, although that prompt is
-given nothing from the room. A command is never kept, and a prompt sent to a daemon that is not
-running and was not just started is not recorded.
+given nothing from the room. A prompt of a session in a room that finds no daemon running, as after
+a cloud session's sandbox slept, starts one and is kept for it the same way, so that the prompt
+reaches the room. A command is never kept, and a prompt of a session in no room starts nothing and
+is not recorded.
 
 A session in a room whose prompt reaches a daemon that started moments ago, and has not yet heard
-from every colleague's machine in the room, is told so with the prompt, so that its assistant never
+from every colleague's machine in the room, or is kept for a daemon that is starting, is told so with
+the prompt, so that its assistant never
 tells the user that nothing new came from a colleague when the colleague's turns have not arrived yet.
 
 A daemon already running is the ordinary case, not an error. Several sessions often

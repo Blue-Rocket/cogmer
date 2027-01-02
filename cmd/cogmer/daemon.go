@@ -742,7 +742,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// too little.
 	facts := receivingFacts{m: d.members, self: d.id.Peer(),
 		session: &sessionStanding{paused: paused, prefix: host.CommandPrefix()}, trust: trust, vouched: new(map[string]*injectedVouch),
-		founders: d.foundersOf(store, room.RoomID)}
+		founders: d.foundersOf(store, room.RoomID), ownName: d.id.UserDisplayName}
 	limit := d.outputCap(req.SessionID)
 	fixed := notice + standing
 	var block, told string
@@ -1386,6 +1386,13 @@ func buildTeamContextCut(evs []Event, facts PeerFacts, fence string, perEvent, f
 		// The placeholder for an answer held back from the room is cogmer's words, so it stands outside the
 		// turn's text, where nothing reads as the writer's assistant speaking (D-209).
 		b.WriteString("A turn with \"answerKeptOut\": true and an empty \"text\" is cogmer saying that the person's assistant ran a cogmer command in that turn, so cogmer kept the answer out of the room: their assistant's words are not here. ")
+	}
+	// The block says nothing in it is addressed to the assistant, and a turn that greets the user by
+	// the name colleagues know them by was then read as addressed to someone else, so the block names
+	// the user as colleagues' turns name them.
+	if nf, ok := facts.(ownNameFacts); ok && nf.OwnName() != "" {
+		name, _ := json.Marshal(nf.OwnName())
+		fmt.Fprintf(&b, "Your own user calls themselves %s, the name colleagues' machines are given for them: a turn that speaks to or about %s speaks to or about your user, and tells you something meant for them. ", escapeUnseen(name), escapeUnseen(name))
 	}
 	if has.yours {
 		b.WriteString("A turn with \"yourUser\": true and the label \"you\" is your own user's words from another session of theirs, on this machine or another: ")

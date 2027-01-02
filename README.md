@@ -16,7 +16,7 @@ does nothing, and Claude Code shows, at the start of each session and at each pr
 that says `bash` is not recognized (seen in Claude Code 2.1.312). Codex runs hooks through the Windows command prompt, so for Codex the `bin` folder
 of Git for Windows, which holds `bash.exe`, has to be on your PATH, and Git's installer puts only
 its `cmd` folder there in the choice it recommends. Recent versions of Claude Code find Git Bash
-themselves. A Claude Cowork session runs on Linux in its sandbox, so none of this applies to it.
+themselves. A Claude Cowork session in the cloud runs on Linux in its sandbox, so none of this applies to it.
 
 ## Install in Claude Code
 
@@ -132,8 +132,16 @@ You can read it at that address before running it.
 
 ## Use it from Claude Cowork
 
-Every Cowork session runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
-cloud, and cogmer works the same way in each. In a session, `/cogmer:room-create`,
+A Cowork session loads cogmer from your Claude account, whether it runs in the cloud or Claude Desktop
+runs it only on your computer.
+
+A Cowork session that Claude Desktop runs only on your computer takes part as that computer, as a
+Claude Code session there does: cogmer runs on the computer, the session joins and shares through it,
+and a command you send in the session, such as `/cogmer:room-join` or `/cogmer:start`, is carried out
+on the computer. The session's own shell runs in a sandbox apart from the computer, so its Claude
+cannot run cogmer's commands for you: send each command as a message of its own.
+
+A Cowork session in the cloud runs in a sandbox. In a session, `/cogmer:room-create`,
 `/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the session with your passkey,
 once for the session and its room. If you have no cogmer passkey yet, the page leads with
 a machine cogmer hosts for you, and offers a computer of your own beneath it, where your identity
@@ -143,7 +151,7 @@ https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in 
 your account's plugin settings. A session that nobody is there to approve, such as a
 scheduled one, shares nothing.
 
-cogmer runs inside the session's sandbox and speaks as you. A Cowork session loads plugins from your Claude
+In the cloud, cogmer runs inside the session's sandbox and speaks as you. A Cowork session loads plugins from your Claude
 account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
 `Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Nothing else is uploaded:
 your passkey approves each session, and no secret of yours is placed in the session. The sandbox reaches only the domains your account or organization

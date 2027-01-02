@@ -564,6 +564,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 - D-523 A prompt answered before the daemon has caught up with the room says so
+- D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
 
 ## view
 
@@ -736,6 +737,7 @@ Slash commands, the plugin manifest and the product name.
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-520 A session is told at its next prompt who removed a colleague from its room or let one back in, and which colleague's session left it
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
+- D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
 
 ## release
 
@@ -883,6 +885,7 @@ Hosts other than Claude Code.
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
+- D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
 
 ## trust
 

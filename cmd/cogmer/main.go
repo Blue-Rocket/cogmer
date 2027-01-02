@@ -879,16 +879,19 @@ func runHook(kind string, host Host) {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
-		// A daemon that was just started is not listening yet, and the prompt is kept for it
-		// (D-294). Only a request that found nothing listening is kept, since one that timed
-		// out may have been handled, and never a command, whose text can hold an invitation link
-		// or an invitation that should not sit on disk (D-209). A session in a room whose prompt is
-		// kept is told that colleagues' turns may not have arrived yet, so that its assistant does
+		// A prompt of a session in a room that found nothing listening starts a daemon unless one
+		// is being started, and is kept for it (D-294). Only a request that found nothing listening
+		// is kept, since one that timed out may have been handled, and never a command, whose text
+		// can hold an invitation link or an invitation that should not sit on disk (D-209). The
+		// session is told that colleagues' turns may not have arrived yet, so that its assistant does
 		// not say nothing new came (D-523, a prompt answered before the daemon has caught up with
 		// the room says so).
 		context := ""
-		if kind == "prompt" && !isCommand && isDialError(err) && spoolPrompt(body, time.Now()) && hookSessionInRoom(payload, host) {
-			context = catchingUpNotice
+		if kind == "prompt" && !isCommand && isDialError(err) {
+			context = keptPromptContext(payload, body, host, time.Now)
+		}
+		if kind == "prompt" && isCommand {
+			context += hostLoopCommand(payload, host, typed.name)
 		}
 		_, _ = os.Stdout.Write(promptHookOutput(host, notice, context))
 		os.Exit(0)
@@ -911,6 +914,9 @@ func runHook(kind string, host Host) {
 			notice += "\n"
 		}
 		notice += out.Notice
+	}
+	if kind == "prompt" && isCommand {
+		out.Context += hostLoopCommand(payload, host, typed.name)
 	}
 	// What a prompt hook writes to stdout is appended to the pending turn's
 	// context, in the form the host reads (verified against Claude Code 2.1.273 and

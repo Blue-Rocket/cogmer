@@ -21,6 +21,10 @@ If this changes, nobody sees a room: the daemon, started in the background by th
 
 If this changes, the link a cloud task's page gives back to the task once its room is ready opens a claude.ai page that is not the user's task, or the page gives no link and only says to go back. It fails silently. The pair was seen in a Claude Code on the web task on 2026-12-24. Nothing runs this check in a cloud session, where it would mean something, since cogmer doctor records nothing there (D-297, the behavior checks are not run in a cloud container), so a change shows first as a wrong link.
 
+### B52: Claude Desktop runs a local Cowork session's hooks on the user's computer, with Claude Code's folder under claude-hostloop-plugins, and its model's shell in a sandbox apart from it
+
+If this changes, a command a user types in a local Cowork session is carried out twice or not at all. If the folder's path stops holding claude-hostloop-plugins, the prompt hook no longer carries out a typed command, the host refuses the command's own line there, and the model's run of it reaches no cogmer: the user is told nothing was done and cannot join a room from that session. If the shell comes to run on the computer beside the hooks, with the command's own line allowed, the hook and the line both run the command, and the second is refused as not typed, which is loud and does nothing twice. It was seen in Claude Desktop with Claude Code 2.1.358 on 2027-01-02, in usability run 34. Nothing runs a Cowork session's checks, so this check fails only where cogmer doctor runs on the computer with that folder, as a shell beside the hooks would (D-524, a local Cowork session's typed commands are carried out by its prompt hook on the user's computer).
+
 ## Tier: session
 
 ### B01: UserPromptSubmit carries prompt, session_id, transcript_path, prompt_id
