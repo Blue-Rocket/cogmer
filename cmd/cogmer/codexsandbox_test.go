@@ -73,6 +73,14 @@ func TestTheCodexSkillRunsCommandsThroughTheToolAndAsksForNoAccess(t *testing.T)
 	if !strings.Contains(skill, "`cogmer` tool") {
 		t.Error("the Codex skill does not name cogmer's tool")
 	}
+	// A call Codex cannot ask about, in `codex exec` or a session whose approval policy is never, is
+	// cancelled, and the skill tells the user how one "Always allow" makes those run (B55, codex exec
+	// runs an MCP tool the configuration approves without asking).
+	for _, want := range []string{"`codex exec`", "approval policy is never", "\"Always allow\""} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the Codex skill does not say what to do when Codex cannot ask (%s)", want)
+		}
+	}
 }
 
 func codexBehavior(t *testing.T, id string) Behavior {

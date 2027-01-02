@@ -14,9 +14,10 @@ The first time, Codex asks the user whether to allow the cogmer MCP server to ru
 Run cogmer's commands only with that tool, never with a shell command or a script of yours. If this
 chat has no `cogmer` tool, tell the user that cogmer's tool is not available in this chat, that a
 new Codex session starts it, and that reinstalling cogmer puts it right if a new session does not;
-then stop. If Codex says the call was cancelled because `codex exec` cannot ask for approval, tell the
-user to run the command once in an interactive Codex session and choose "Always allow", after which
-`codex exec` runs cogmer's commands too. When the user asks for several commands in one message,
+then stop. If Codex says the call needs approval it cannot ask for, as in `codex exec` or a session
+whose approval policy is never, tell the user to run the command once in a Codex session that asks for
+approval and choose "Always allow", after which cogmer's commands run in every session, `codex exec`
+and sessions that never ask included. When the user asks for several commands in one message,
 run them one after another, each in a call of its own. A refusal of one command says nothing about
 any other: report which command was refused, in the words its output gives, and never report a
 command you did not run as failed or as not done.
