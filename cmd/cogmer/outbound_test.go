@@ -39,8 +39,9 @@ var outboundCalls = map[site]struct {
 	{"daemonstart.go", "exec.Command"}:                  {1, "starts a daemon of this binary, detached, as the plugin's shell function does"},
 	{"cloudtask.go", "exec.Command"}:                    {1, "runs this binary's own create or join for a cloud task's session once its user approves the task"},
 	{"codex_probe.go", "exec.Command"}:                  {2, "asks the user's own codex, on PATH or the one an app carries, for its version"},
-	{"codex_probe.go", "exec.CommandContext"}:           {4, "runs the user's own codex on a fixed behavior probe, asks it, in a Codex home made for the probe, how it lists its features, and runs fixed checks in its sandbox against the probe's own rollout and a folder of the state directory made for the probe"},
-	{"codexrun.go", "exec.CommandContext"}:              {1, "runs cogmer's own program for a command a Codex session ran in its sandbox, with that command's arguments, outside the sandbox; nothing leaves the machine"},
+	{"codex_probe.go", "exec.CommandContext"}:           {3, "runs the user's own codex on a fixed behavior probe, and runs fixed checks in its sandbox against the probe's own rollout and a folder of the state directory made for the probe"},
+	{"codex_mcpprobe.go", "exec.CommandContext"}:        {1, "runs the user's own codex, in a Codex home made for the probe, to install a probe plugin from a folder and read how it holds the plugin's MCP server; nothing leaves the machine"},
+	{"codexmcp.go", "exec.CommandContext"}:              {1, "runs the plugin's Codex command script for a call of cogmer's tool, with the call's arguments, for the session Codex named; nothing leaves the machine"},
 	{"hostloop.go", "exec.CommandContext"}:              {1, "runs the plugin's command script, with the words a command file gives it, for a command typed in a local Cowork session, on the computer where its hooks run; nothing leaves the machine"},
 	{"codex_skillprobe.go", "exec.CommandContext"}:      {2, "runs the user's own codex to add a probe plugin to a Codex home made for the probe and to ask its app server for the skills it offers"},
 	{"doctor.go", "exec.Command"}:                       {1, "asks the user's own claude for its version"},
@@ -215,6 +216,7 @@ var scriptFetches = map[string]struct {
 	goes  string
 }{
 	"plugin/cli.sh":                          {1, "the daemon's health address on loopback, to see whether a restart answers"},
+	"plugin/codex-cli.sh":                    {2, "the daemon's health address on loopback, to see whether one answers before a command cogmer's tool runs, and after starting one"},
 	"plugin/hooks-handlers/common.sh":        {1, "the daemon's health address on loopback"},
 	"plugin/hooks-handlers/session-start.sh": {1, "the daemon's health address on loopback"},
 }

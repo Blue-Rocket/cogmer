@@ -4093,12 +4093,12 @@ request, so that the easy answer stays the safe one.
 A message that asks for an act in words while it asks a question or says not to is refused with that
 reason, never with a claim that it did not ask, so that the user asks again in a message of its own.
 
-Where a host keeps the assistant's commands in a sandbox, as Codex does, a cogmer command asks the
-host only to let it reach cogmer's program, never to write cogmer's own files, and cogmer's program
-carries out the command outside the sandbox. The requests by which a hook puts the user's turn into a
-room or says that the user typed a command are answered only for a caller that can write cogmer's own
-files, which the sandboxed assistant cannot. A steered assistant in the sandbox therefore cannot change
-the user's rooms or sharing past these checks.
+Where a host keeps the assistant's commands in a sandbox, as Codex does, cogmer's commands run as a
+tool the host runs outside the sandbox, for the session the host names, never through the
+assistant's shell, and the host asks the user before the assistant first runs it. The requests by
+which a hook puts the user's turn into a room or says that the user typed a command are answered
+only for a caller that can write cogmer's own files, which the sandboxed assistant cannot. A steered
+assistant in the sandbox therefore cannot change the user's rooms or sharing past these checks.
 
 These checks hold against content that steers the assistant. An assistant whose host lets it run any
 program as the user without asking can make the same requests cogmer's own commands and pages make
@@ -4551,38 +4551,21 @@ trusted them, still runs, and first says in one line that nothing in the session
 shared and how to trust the hooks and start again with the start command, so that a user who skipped
 the trust step learns why nothing is shared.
 
-Each cogmer command in Codex asks Codex for access to the network, or to run it outside the sandbox
-Codex keeps the model's commands in, with a reason the user can read, since cogmer's program runs
-outside the sandbox and the command reaches it over this computer's network. A command never asks to
-write cogmer's own files: cogmer's program carries out a command from the sandbox itself, so that room
-content that steers the model cannot use the model's shell to change those files. Whether the access
-is allowed is up to the chat's permissions: Codex approves such a request itself, asks the user, or
-refuses it. When Codex refuses both requests, the command runs once as it is, so that a chat that
-gives its commands the network already, as one with full access whose approval policy refuses every
-request does, runs it rather than stopping. Codex's command line offers the request for access only with a feature of its own turned on, which
-it leaves off by default, and its default mode refuses the request to run outside the sandbox
-without showing it, so a new Codex user's commands have no way to ask. Codex marks the start of
-every session with a small warning that a feature under development is on while that feature is on,
-whose full text it shows on request, so cogmer turns it on
-only on its user's yes. The install asks before it installs anything, with that warning marker, as
-Codex shows it, in the question, and says that a setting of Codex's own hides the warning, for every feature under
-development, so that the cost the user weighs is the true one. It asks whenever somebody is at the
-terminal, even with its output piped on. A no is kept, so that running the install again, as a user
-of the Codex an app carries does to update, does not ask again, and the install says after a no how to
-turn the feature on later; an answer of yes given in advance still turns it on. A run with nobody at a
-terminal takes an answer given in advance, and without one leaves
-the feature off and names the command that turns it on. A user for whom the feature is
-the only way in thus decides whether the noise is worth it, and no session is made noisier by cogmer
-without its user's choice. A command that Codex runs in its sandbox without the network anyway does
-nothing, and says in one line every way to give it the network: allowing the request, or, where the
-chat refused it or never showed it, switching the chat to a mode that lets a command leave the
-sandbox and sending the command again, which then runs in the same chat, or turning on the feature,
-with its cost, so that a user is never left with an error that says nothing they can act on. A command that
-Codex runs outside the sandbox once the user allows it runs, so that a user who has just allowed a
-request is never told to allow it. Stopping and restarting cogmer run only outside the sandbox, and a command run in the
-sandbox while cogmer's program is not running says that a new session starts it. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
-outside it, and only when that fails too is it given as an address for the user to open in their own
-browser.
+cogmer's commands in Codex run as the one tool of an MCP server that cogmer's Codex plugin declares,
+which Codex starts with each session outside the sandbox it keeps the model's commands in, and which
+runs each command for the session Codex names in the call, so the model can neither choose the
+session nor reach cogmer's own files through its shell. Installing cogmer changes none of Codex's
+settings and adds nothing Codex warns about. The first time the model runs a command, Codex asks the
+user whether to allow cogmer's tool, and "Always allow" keeps the answer for every later command,
+`codex exec` included, which cannot ask; the install script and the READMEs say so, so that the
+question is expected. Since the tool then runs without asking, the whole behavior check, which takes
+turns from the user's subscription, and stopping or restarting cogmer run only when the user's own
+message in that turn asks for them. A command run while cogmer's program is not running starts it first, as a
+command the user types does. Where cogmer's program cannot be found or unpacked, the tool still
+starts, so that Codex shows no warning, and each command says in one line why nothing was done. A
+chat in which the tool is missing has its model say in one line that a new session starts it and that
+reinstalling cogmer puts it right, and a cogmer command run through the model's shell in the sandbox
+does nothing and says where cogmer's commands run.
 
 ## Claude Cowork installation
 

@@ -494,23 +494,27 @@ func TestB44DetectsACodexRolloutThatNoLongerMarksTheUsersText(t *testing.T) {
 	mustDetect(t, "B44", &Probe{Sentinel: "HERON-1", Hooks: hook, CodexUserMessages: []userMessage{{Text: "the probe's prompt, as Codex rewrote it"}}}, "the user's text changed on the way")
 }
 
-// writeCodexRollout writes, as Codex's rollout of thread tid under its state folder home, the user's
-// message text, marked as Codex marks the user's own text (B44, Codex marks the user's own text in a
-// rollout apart from the context it and a hook add).
+// writeCodexRollout writes, as Codex's rollout of thread tid under its state folder home, a running turn
+// begun by the user's message text, marked as Codex marks the user's own text (B44, Codex marks the
+// user's own text in a rollout apart from the context it and a hook add), with the model's call of
+// cogmer's tool running the command sub (B53, Codex names the session and turn of an MCP tool call,
+// and records the turn's user message before the call runs).
 func writeCodexRollout(t *testing.T, home, tid, text, sub string) {
 	t.Helper()
 	dir := filepath.Join(home, "sessions", "2026", "12", "29")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	started, _ := json.Marshal(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": "turn-" + tid}})
 	raw, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "id": "m-" + tid, "role": "user",
 		"content": []any{map[string]any{"type": "input_text", "text": text}},
 		"internal_chat_message_metadata_passthrough": map[string]any{"content_item_kinds": []string{"user.text"},
 			"content_item_metadata": []any{map[string]any{"provenance": map[string]any{"type": "user"}}}, "turn_id": "turn-" + tid}}})
-	call, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "function_call", "call_id": "call-" + tid,
-		"name": "exec_command", "arguments": `{"cmd":"bash /plugin/codex-cli.sh ` + sub + `"}`,
+	call, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call", "call_id": "call-" + tid,
+		"name": "exec", "input": `text(await tools.mcp__cogmer__cogmer({command:"` + sub + `"}))`,
 		"internal_chat_message_metadata_passthrough": map[string]any{"turn_id": "turn-" + tid}}})
-	if err := os.WriteFile(filepath.Join(dir, "rollout-2026-12-29T10-00-00-"+tid+".jsonl"), append(append(append(raw, '\n'), call...), '\n'), 0o600); err != nil {
+	body := strings.Join([]string{string(started), string(raw), string(call)}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "rollout-2026-12-29T10-00-00-"+tid+".jsonl"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -672,28 +676,45 @@ func TestTheMessageCheckTakesOnlyTheCommandsOwnTurnOfItsOwnSession(t *testing.T)
 	}
 }
 
-// In Codex the user's message must be of the same turn as the running call of the command.
-func TestCodexTakesOnlyTheMessageOfTheCallsTurn(t *testing.T) {
+// In Codex the user's message must be the latest of the turn Codex is running, and a turn that ended,
+// or a later turn that no message of the user's began, gives none (D-525, a Codex command runs as the
+// tool of an MCP server the plugin declares).
+func TestCodexTakesOnlyTheMessageOfTheRunningTurn(t *testing.T) {
 	home := t.TempDir()
-	writeCodexRollout(t, home, "th", "join launch-plan", "join")
 	getenv := func(k string) string {
 		if k == "CODEX_HOME" {
 			return home
 		}
 		return ""
 	}
+	writeCodexRollout(t, home, "th", "join launch-plan", "room-join")
 	if msg, err := turnMessage(codexHost{}, "codex:th", actSubcommands[actJoin], getenv); err != nil || !askedFor(msg, actJoin, "launch-plan") {
-		t.Fatalf("the call's own turn was refused: %+v %v", msg, err)
+		t.Fatalf("the running turn was refused: %+v %v", msg, err)
 	}
 	path, _ := codexRolloutOf("th", getenv)
 	raw, _ := os.ReadFile(path)
-	other := strings.Replace(string(raw), `"turn_id":"turn-th"`, `"turn_id":"an-earlier-turn"`, 1)
-	if other == string(raw) {
-		t.Fatal("the fixture's message names no turn")
+	line := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
+	// The model's script may already hold an answer of its own while cogmer's tool waits on the user's
+	// approval, and the turn still runs.
+	yielded := string(raw) + line(map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call_output", "call_id": "call-th"}}) + "\n"
+	_ = os.WriteFile(path, []byte(yielded), 0o600)
+	if _, err := turnMessage(codexHost{}, "codex:th", actSubcommands[actJoin], getenv); err != nil {
+		t.Fatalf("a running turn whose script had answered was refused: %v", err)
 	}
-	_ = os.WriteFile(path, []byte(other), 0o600)
-	if _, err := turnMessage(codexHost{}, "codex:th", actSubcommands[actJoin], getenv); err == nil {
-		t.Fatal("a message of another turn was taken")
+	for name, body := range map[string]string{
+		"a message of another turn": strings.Replace(string(raw), `"turn_id":"turn-th"},"role"`, `"turn_id":"an-earlier-turn"},"role"`, 1),
+		"a turn that ended":         string(raw) + line(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": "turn-th"}}) + "\n",
+		"a turn that was aborted":   string(raw) + line(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "turn_aborted", "turn_id": "turn-th"}}) + "\n",
+		"a later turn no message began": string(raw) + line(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": "turn-th"}}) + "\n" +
+			line(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": "turn-2"}}) + "\n",
+	} {
+		if body == string(raw) {
+			t.Fatalf("%s: the fixture did not change", name)
+		}
+		_ = os.WriteFile(path, []byte(body), 0o600)
+		if msg, err := turnMessage(codexHost{}, "codex:th", actSubcommands[actJoin], getenv); err == nil {
+			t.Errorf("%s gave the message %+v", name, msg)
+		}
 	}
 }
 
@@ -749,7 +770,6 @@ func TestOnlyACallOfTheCommandItselfBindsTheTurn(t *testing.T) {
 	for line, want := range map[string]bool{
 		`bash "/plugin/cli.sh" join launch-plan`:  true,
 		`~/.cogmer/bin/cogmer join x`:             true,
-		`{"cmd":"bash /p/codex-cli.sh resume"}`:   true,
 		`cd ~/code/cogmer && grep -rn join .`:     false,
 		`echo "cli.sh is how you join"`:           false,
 		`bash /plugin/cli.sh guests && echo join`: false,
@@ -797,36 +817,6 @@ func TestThePagesResumeWaitsForThePasskey(t *testing.T) {
 	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res.SignURL), &done)
 	if done.Status != "act" || m.d.members.SessionPaused("s1") {
 		t.Fatalf("the passkey's approval did not resume the session: %+v", done)
-	}
-}
-
-func TestB46DetectsACodexShellCallOutOfItsTurnOrOrder(t *testing.T) {
-	mustPass(t, "B46", &Probe{})
-	mustDetect(t, "B46", &Probe{CodexCallOrder: "the shell call names the turn \"a\" and the user's message the turn \"b\""}, "a call of another turn")
-	dir := t.TempDir()
-	line := func(v map[string]any) string { raw, _ := json.Marshal(v); return string(raw) }
-	msg := line(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "id": "m", "role": "user",
-		"content": []any{map[string]any{"type": "input_text", "text": "run it"}},
-		"internal_chat_message_metadata_passthrough": map[string]any{"content_item_kinds": []string{"user.text"}, "turn_id": "t1"}}})
-	call := func(turn string) string {
-		return line(map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call", "call_id": "c",
-			"input": "printf x > tool-session.txt", "internal_chat_message_metadata_passthrough": map[string]any{"turn_id": turn}}})
-	}
-	out := line(map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call_output", "call_id": "c"}})
-	for _, c := range []struct {
-		lines []string
-		ok    bool
-	}{
-		{[]string{msg, call("t1"), out}, true},
-		{[]string{msg, out, call("t1")}, false},
-		{[]string{msg, call("t2"), out}, false},
-		{[]string{msg}, false},
-	} {
-		p := filepath.Join(dir, "rollout.jsonl")
-		_ = os.WriteFile(p, []byte(strings.Join(c.lines, "\n")+"\n"), 0o600)
-		if got := codexCallOrderIn(p); (got == "") != c.ok {
-			t.Errorf("%v: %q", c.ok, got)
-		}
 	}
 }
 

@@ -18,9 +18,7 @@ const installScript = "../../packaging/install.sh"
 // installStub is a stand-in for a host's command line. It records where it ran and its
 // arguments, and whatever reached its standard input, using only the shell's builtins so that
 // PATH can hold the stubs alone. Adding a marketplace that is there succeeds, as Claude Code
-// 2.1.328 and Codex 0.163.0 both did on 2026-12-07. Codex lists its feature for asking off, as
-// codex-cli 0.179.0 did on 2027-01-01, until the feature is enabled, or lists it on when the log holds
-// feature-on, and not at all when it holds feature-absent.
+// 2.1.328 and Codex 0.163.0 both did on 2026-12-07.
 const installStub = `#!/bin/sh
 printf '%s\t%s\t%s\n' "$STUB_HOST" "$PWD" "$*" >> "$STUB_LOG/calls"
 if [ -n "${COGMER_KEEP_INSTALL_NOTICE:-}" ]; then printf '%s %s\n' "$STUB_HOST" "$*" >> "$STUB_LOG/kept"; fi
@@ -29,12 +27,6 @@ case "$*" in
   "plugin marketplace add "*)
     if [ -e "$STUB_LOG/$STUB_HOST-added" ]; then echo "already added"; else : > "$STUB_LOG/$STUB_HOST-added"; fi ;;
   "-p "*) echo "Opened the page in your browser: http://127.0.0.1:4782/identity" ;;
-  "features list")
-    [ -e "$STUB_LOG/feature-absent" ] && exit 0
-    state=false; [ -e "$STUB_LOG/feature-on" ] && state=true
-    printf 'apps                                     stable             true\n'
-    printf 'request_permissions_tool                 under development  %s\n' "$state" ;;
-  "features enable request_permissions_tool") : > "$STUB_LOG/feature-on" ;;
 esac
 exit 0
 `
@@ -162,11 +154,6 @@ func installNames(t *testing.T) (repo, plugin string) {
 func expectedInstallCalls(t *testing.T, hosts ...string) []string {
 	repo, plugin := installNames(t)
 	var want []string
-	for _, h := range hosts {
-		if h == "codex" {
-			want = append(want, "codex features list")
-		}
-	}
 	for _, h := range hosts {
 		switch h {
 		case "claude":
@@ -564,7 +551,6 @@ func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing
 			"curl -fsSL -o " + folder + ".new.tar.gz https://codeload.github.com/" + repo + "/tar.gz/refs/heads/main",
 			"app-ChatGPT plugin marketplace add " + folder,
 			"app-ChatGPT plugin add " + plugin,
-			"app-ChatGPT features list",
 		}
 		want := append(append([]string{}, once...), once...)
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -686,174 +672,24 @@ func (r installRun) runWith(t *testing.T, args ...string) (stdout, stderr string
 	return o.String(), e.String(), err
 }
 
-const featureEnable = "codex features enable request_permissions_tool"
-
-// featureWarning is how the script states the feature's cost, which it says before any answer.
-const featureWarning = "shows a small warning marker, \"1 warning\", at the start of every Codex session"
-
-// The script turns on Codex's feature for asking only on the user's yes, given as
-// --codex-feature=yes by whoever asked them, and only once cogmer is installed in Codex. Given no,
-// it does not even look. Given no answer with nobody at a terminal, as when an agent runs it, it
-// leaves the feature off and says what the feature gives and costs, and the command to turn it on,
-// so that the agent asks its user. A Codex that lists the feature on, or not at all, is asked nothing
-// (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox).
-func TestTheInstallScriptTurnsOnCodexsFeatureForAskingOnlyOnTheUsersYes(t *testing.T) {
-	install := expectedInstallCalls(t, "claude", "codex")
-	withEnable := func() []string {
-		var w []string
-		for _, c := range install {
-			w = append(w, c)
-			if strings.HasPrefix(c, "codex plugin add ") {
-				w = append(w, featureEnable)
-			}
-		}
-		return w
-	}()
-	withoutList := install[1:]
-	for _, c := range []struct {
-		name       string
-		args       []string
-		state      string // the file in the stub's log that sets how Codex lists the feature
-		want       []string
-		note, done bool
-	}{
-		{"yes", []string{"--codex-feature=yes"}, "", withEnable, false, true},
-		{"no", []string{"--codex-feature=no"}, "", withoutList, false, false},
-		{"no answer", nil, "", install, true, false},
-		{"yes with the feature on", []string{"--codex-feature=yes"}, "feature-on", install, false, false},
-		{"no answer with the feature on", nil, "feature-on", install, false, false},
-		{"yes with no such feature", []string{"--codex-feature=yes"}, "feature-absent", install, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newInstallRun(t, "claude", "codex")
-			if c.state != "" {
-				writeFile(t, filepath.Join(r.log, c.state), nil)
-			}
-			out, errOut, err := r.runWith(t, c.args...)
-			if err != nil {
-				t.Fatalf("the script failed: %v\n%s%s", err, out, errOut)
-			}
-			if got, _ := r.calls(t); strings.Join(got, "\n") != strings.Join(c.want, "\n") {
-				t.Fatalf("the script ran\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(c.want, "\n  "))
-			}
-			if note := strings.Contains(out, "Nobody was at a terminal to answer"); note != c.note {
-				t.Errorf("the note for a run nobody answered was printed %v, want %v:\n%s", note, c.note, out)
-			}
-			if c.note {
-				for _, s := range []string{featureWarning, "network\naccess alone", `"Ask
-for approval"`, "ask them whether to turn it on", featureEnable} {
-					if !strings.Contains(out, s) {
-						t.Errorf("the note lacks %q:\n%s", s, out)
-					}
-				}
-			}
-			if done := strings.Contains(out, "Turned on Codex's feature for asking"); done != c.done {
-				t.Errorf("the line saying the feature was turned on was printed %v, want %v:\n%s", done, c.done, out)
-			}
-			if c.name == "no" {
-				// The user's no is kept, and is the only thing the script writes.
-				if b, err := os.ReadFile(filepath.Join(r.home, ".cogmer", "codex-feature-answer")); err != nil || string(b) != "no\n" {
-					t.Fatalf("the user's no was not kept: %q %v", b, err)
-				}
-				if fi, err := os.Stat(filepath.Join(r.home, ".cogmer")); err != nil || fi.Mode().Perm() != 0o700 {
-					t.Errorf("the folder the no is kept in is not private to the account: %v", err)
-				}
-				_ = os.RemoveAll(filepath.Join(r.home, ".cogmer"))
-			}
-			r.leftNothing(t)
-		})
-	}
-
-	// A no given before is not asked again, and the script says how to turn the feature on; a later yes
-	// still turns it on and forgets the no (record a choice a user makes as data).
-	r0 := newInstallRun(t, "claude", "codex")
-	if _, _, err := r0.runWith(t, "--codex-feature=no"); err != nil {
+// The script changes no Codex setting and asks nothing about one: cogmer's commands run through the
+// tool its Codex plugin declares, which Codex asks the user to allow at the first command (D-525, a
+// Codex command runs as the tool of an MCP server the plugin declares). It says so where Codex is
+// installed, and refuses the flag that once answered a question about Codex's feature for asking.
+func TestTheInstallScriptChangesNoCodexSetting(t *testing.T) {
+	src, err := os.ReadFile(installScript)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(filepath.Join(r0.log, "calls"))
-	out0, _, err := r0.runWith(t)
-	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(install, "\n") ||
-		strings.Contains(out0, "Nobody was at a terminal") || !strings.Contains(out0, "You answered no") || !strings.Contains(out0, "--codex-feature=yes") ||
-		!strings.Contains(out0, "network access alone") || !strings.Contains(out0, "warning marker at the start of every session") || !strings.Contains(out0, "suppress_unstable_features_warning") {
-		t.Errorf("a rerun after a no ran %v and said:\n%s", got, out0)
+	if strings.Contains(string(src), "features ") || strings.Contains(string(src), "request_permissions") {
+		t.Error("the script runs or names a Codex features command")
 	}
-	_ = os.Remove(filepath.Join(r0.log, "calls"))
-	out0, _, err = r0.runWith(t, "--codex-feature=yes")
-	if got, _ := r0.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(withEnable, "\n") || !strings.Contains(out0, "Turned on") {
-		t.Errorf("a yes after a no ran %v and said:\n%s", got, out0)
+	r := newInstallRun(t, "codex")
+	out, _, err := r.runWith(t)
+	if err != nil || !strings.Contains(out, "\"Always allow\"") {
+		t.Errorf("the script did not say what the first Codex command asks: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(r0.home, ".cogmer", "codex-feature-answer")); !os.IsNotExist(err) {
-		t.Errorf("a yes after a no left the no kept: %v", err)
-	}
-
-	// Without Codex there is nothing to ask, whatever the answer.
-	r := newInstallRun(t, "claude")
-	out, _, err := r.runWith(t, "--codex-feature=yes")
-	if got, _ := r.calls(t); err != nil || strings.Join(got, "\n") != strings.Join(expectedInstallCalls(t, "claude"), "\n") || strings.Contains(out, "feature") {
-		t.Errorf("without Codex, a yes ran %v and said:\n%s", got, out)
-	}
-	if _, errOut, err := r.runWith(t, "--codex-feature=maybe"); err == nil || !strings.Contains(errOut, "usage") {
-		t.Errorf("an answer other than yes or no was taken: %v %s", err, errOut)
-	}
-}
-
-// Run at a terminal, as `curl ... | sh` is by hand, the script asks whether to turn on Codex's
-// feature for asking before installing anything, stating in the question the warning Codex then
-// shows in every session, reads the answer from the terminal, not from the pipe that holds the
-// script, and turns the feature on only for a yes. Pressing Enter leaves it off.
-func TestTheInstallScriptAtATerminalAsksBeforeTurningOnCodexsFeature(t *testing.T) {
-	scriptCmd, err := exec.LookPath("script")
-	if err != nil || runtime.GOOS != "linux" {
-		t.Skip("no util-linux script to give the install script a terminal")
-	}
-	abs, _ := filepath.Abs(installScript)
-	for _, c := range []struct {
-		answer string
-		on     bool
-	}{{"y", true}, {"yes", true}, {"", false}, {"n", false}} {
-		r := newInstallRun(t, "claude", "codex")
-		cmd := exec.Command(scriptCmd, "-qec", "PATH="+r.stubs+" /bin/sh -c '/bin/cat "+abs+" | /bin/sh'", "/dev/null")
-		cmd.Dir = r.cwd
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "SHELL=/bin/sh", "HOME=" + r.home, "TMPDIR=" + r.tmp, "STUB_LOG=" + r.log}
-		cmd.Stdin = strings.NewReader(c.answer + "\n")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("answer %q: the script failed: %v\n%s", c.answer, err, out)
-		}
-		text := strings.ReplaceAll(string(out), "\r", "")
-		q := strings.Index(text, "Turn on Codex's feature for asking, with that warning marker in every Codex session? [y/N]")
-		if q < 0 || !strings.Contains(text[:q], featureWarning) {
-			t.Fatalf("answer %q: the script did not ask with the warning stated first:\n%s", c.answer, text)
-		}
-		if i := strings.Index(text, "Installing cogmer"); i >= 0 && i < q {
-			t.Errorf("answer %q: the script installed before asking:\n%s", c.answer, text)
-		}
-		got, _ := r.calls(t)
-		if on := strings.Contains(strings.Join(got, "\n"), featureEnable); on != c.on {
-			t.Errorf("answer %q: the feature was turned on %v, want %v; the script ran\n  %s", c.answer, on, c.on, strings.Join(got, "\n  "))
-		}
-		if strings.Contains(text, "Nobody was at a terminal") {
-			t.Errorf("answer %q: the script said nobody was there to answer:\n%s", c.answer, text)
-		}
-		// After a no, the script says how to turn the feature on later, and keeps the no.
-		_, kept := os.Stat(filepath.Join(r.home, ".cogmer", "codex-feature-answer"))
-		if !c.on && (!strings.Contains(text, "To turn it on later") || kept != nil) {
-			t.Errorf("answer %q: after a no the script kept it %v and said:\n%s", c.answer, kept == nil, text)
-		}
-		if c.on && kept == nil {
-			t.Errorf("answer %q: a yes was kept as a no", c.answer)
-		}
-	}
-
-	// Its output piped on, as in `curl ... | sh | tee log`, with its errors still at the terminal, it
-	// still asks.
-	r := newInstallRun(t, "claude", "codex")
-	cmd := exec.Command(scriptCmd, "-qec", "PATH="+r.stubs+" /bin/sh -c '/bin/cat "+abs+" | /bin/sh | /bin/cat'", "/dev/null")
-	cmd.Dir = r.cwd
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "SHELL=/bin/sh", "HOME=" + r.home, "TMPDIR=" + r.tmp, "STUB_LOG=" + r.log}
-	cmd.Stdin = strings.NewReader("y\n")
-	out, err := cmd.CombinedOutput()
-	if got, _ := r.calls(t); err != nil || !strings.Contains(strings.Join(got, "\n"), featureEnable) {
-		t.Errorf("with its output piped on, the script did not ask: %v\n%s", err, out)
+	if _, errOut, err := r.runWith(t, "--codex-feature=yes"); err == nil || !strings.Contains(errOut, "usage") {
+		t.Errorf("the script took --codex-feature: %v %s", err, errOut)
 	}
 }

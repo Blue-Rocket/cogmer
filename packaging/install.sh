@@ -11,13 +11,8 @@
 # that fits this computer. The program cogmer runs comes inside the plugin, and the plugin's first
 # hook checks it against the hashes the plugin carries (D-392), so this script fetches and checks
 # no program of its own. It changes
-# no shell profile, registers no service, and never trusts Codex's hooks for you: Codex leaves
-# that to you, in its /hooks command or the app's Settings, then Hooks. The one host setting it can
-# change is Codex's feature for asking, with Codex's own command, and only on your yes: with Codex
-# here it asks you first, stating the warning marker Codex then shows in every session, or takes your answer
-# as --codex-feature=yes or --codex-feature=no (D-457, a Codex command asks Codex each time for the
-# access cogmer needs beyond the sandbox). Your no is the one thing it writes of its own, in cogmer's
-# state folder, so that running it again does not ask again.
+# no shell profile, registers no service, changes no host setting, and never trusts Codex's hooks
+# for you: Codex leaves that to you, in its /hooks command or the app's Settings, then Hooks.
 #
 # Every host command reads /dev/null, since `curl ... | sh` gives sh the script itself as its
 # input, and a command that read it would swallow the rest of the script.
@@ -26,17 +21,11 @@ set -u
 # --install-only installs and does nothing more: no session is started and no page opened, for a user
 # whose invitation's page gives them the join command to paste into the session they want in the room,
 # which opens the page that makes their identity itself (D-466, a join sent before being let in).
-# --codex-feature=yes or --codex-feature=no is the user's answer to whether Codex's feature for asking
-# is turned on, for a run with nobody at a terminal to ask, such as one an agent makes for its user
-# after asking them. Without it, the script asks when it can, and otherwise leaves the feature off.
 install_only=
-codex_feature=
-usage="usage: install.sh [--install-only] [--codex-feature=yes|no]"
+usage="usage: install.sh [--install-only]"
 for arg in "$@"; do
   case "$arg" in
     --install-only) install_only=1 ;;
-    --codex-feature=yes) codex_feature=yes ;;
-    --codex-feature=no) codex_feature=no ;;
     *) printf '%s\n' "$usage" >&2; exit 2 ;;
   esac
 done
@@ -164,86 +153,6 @@ again, or have cogmer host a machine for you." >&2
   exit 1
 fi
 
-# feature_state prints how Codex lists its feature for asking, request_permissions_tool, as true or
-# false, or nothing when Codex does not list it. It uses only the shell's own commands, since the
-# last word of the feature's line is its state whatever the stage before it says.
-feature_state() {
-  "$codex_bin" features list < /dev/null 2> /dev/null | while read -r name rest; do
-    [ "$name" = request_permissions_tool ] || continue
-    state=
-    for word in $rest; do state=$word; done
-    printf '%s\n' "$state"
-    break
-  done
-}
-
-# can_ask says whether somebody is at a terminal to answer: the script's output or its errors go to
-# one, and the terminal can be read, which `curl ... | sh` leaves possible, since only the script's
-# input is the pipe. Its errors count as well as its output, so that `curl ... | sh | tee log` still
-# asks. An agent's shell captures both, so a run an agent makes never waits on a question, even where
-# the agent itself runs in a terminal.
-can_ask() {
-  { [ -t 1 ] || [ -t 2 ]; } && (exec < /dev/tty) 2> /dev/null
-}
-
-# A user's no is kept in cogmer's state folder, so that running this script again, as a user of the
-# Codex an app carries does to update cogmer, does not ask again. --codex-feature=yes still turns the
-# feature on, and forgets the no.
-answer_dir="${COGMER_HOME:-${HOME:?}/.cogmer}"
-answer_file="$answer_dir/codex-feature-answer"
-record_no() {
-  (umask 077 && mkdir -p "$answer_dir" && chmod 700 "$answer_dir" && printf 'no\n' > "$answer_file") 2> /dev/null || true
-}
-said_no() {
-  kept=
-  [ -f "$answer_file" ] && read -r kept < "$answer_file" 2> /dev/null
-  [ "$kept" = no ]
-}
-
-# Codex offers a command the way to ask for the network alone only with its feature for asking on,
-# which it leaves off and warns about at the start of every session while it is on, so whether to turn
-# it on is the user's choice, asked before anything is installed and never assumed (D-457). A Codex
-# that lists the feature on, or not at all, is asked nothing.
-feature_note="Codex is on this computer. Its feature for asking lets a cogmer command ask you for network
-access alone, with Codex's sandbox kept for everything else. Without it, Codex's default mode, \"Ask
-for approval\", gives a cogmer command no way to ask, and cogmer runs only in a chat you switch to
-\"Approve for me\" or \"Full Access\". While the feature is on, Codex calls it under development and
-shows a small warning marker, \"1 warning\", at the start of every Codex session, with or without
-cogmer, whose full text F2 shows. suppress_unstable_features_warning = true in Codex's config.toml
-hides it, for every feature under development."
-turn_on_later="To turn it on later, run $codex_bin features enable request_permissions_tool and start a new
-Codex session, or run this script again with --codex-feature=yes."
-turn_on_feature=
-if [ -n "$codex_bin" ] && [ "$codex_feature" = no ]; then
-  record_no
-elif [ -n "$codex_bin" ] && [ "$(feature_state)" = false ]; then
-  if [ "$codex_feature" = yes ]; then
-    turn_on_feature=1
-  elif said_no; then
-    printf '%s\n%s\n\n' "You answered no before to Codex's feature for asking, which lets a cogmer command ask you for
-network access alone and makes Codex show a small warning marker at the start of every session, which
-suppress_unstable_features_warning = true in Codex's config.toml hides, so it stays off." "$turn_on_later"
-  elif can_ask; then
-    printf '%s\n\n' "$feature_note"
-    printf '%s' "Turn on Codex's feature for asking, with that warning marker in every Codex session? [y/N] "
-    answer=
-    read -r answer < /dev/tty || answer=
-    case "$answer" in
-      [yY] | [yY][eE][sS]) turn_on_feature=1 ;;
-      *)
-        record_no
-        printf '\n%s\n%s\n' "Left off, and this script will not ask again." "$turn_on_later"
-        ;;
-    esac
-    echo
-  else
-    printf '%s\n' "$feature_note"
-    printf '%s\n\n' "Nobody was at a terminal to answer, so it is left off. If you are running this for somebody,
-ask them whether to turn it on, telling them of that warning marker, and on their yes run:
-$codex_bin features enable request_permissions_tool"
-  fi
-fi
-
 # Adding a marketplace that is there, or a plugin that is installed, succeeds in both hosts,
 # so running this again changes nothing.
 if has claude; then
@@ -260,20 +169,6 @@ if has codex; then
   codex plugin add "$plugin" < /dev/null ||
     fail "Codex could not install $plugin. It said why above."
 fi
-# The feature is turned on only once cogmer is installed in Codex, so a failed install leaves Codex's
-# settings as they were. A failure to turn it on is said and ends nothing, since cogmer runs without it.
-if [ -n "$turn_on_feature" ]; then
-  rm -f "$answer_file"
-  if "$codex_bin" features enable request_permissions_tool < /dev/null > /dev/null 2>&1; then
-    echo "Turned on Codex's feature for asking. Codex shows a small warning marker at the start of every"
-    echo "session, which suppress_unstable_features_warning = true in Codex's config.toml hides, and"
-    echo "$codex_bin features disable request_permissions_tool turns the feature off."
-  else
-    echo "Codex could not turn on its feature for asking, so it is off. It said nothing more here, and"
-    echo "$codex_bin features enable request_permissions_tool tries again."
-  fi
-fi
-
 # The session's start unpacks cogmer's program and starts its daemon, and /cogmer:start opens
 # the page where your passkey makes your identity, which then names /cogmer:room-create, the first
 # command the start page gives a new user. The session runs in your home folder, so that no
@@ -311,7 +206,9 @@ if [ "$codex_bin" = codex ]; then
   else
     echo "session in the folder you work in, run \$cogmer room-create."
   fi
-  echo "Codex asks you to trust them again after each update of cogmer, with /hooks."
+  echo "Codex asks you to trust them again after each update of cogmer, with /hooks. The first"
+  echo "cogmer command in Codex asks whether to allow cogmer's tool, and \"Always allow\" keeps"
+  echo "the answer for every later command."
 elif [ -n "$codex_bin" ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
@@ -323,5 +220,7 @@ elif [ -n "$codex_bin" ]; then
     echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer room-create there."
   fi
   echo "A ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
-  echo "Codex asks you to trust them again after each update of cogmer, in the same place."
+  echo "Codex asks you to trust them again after each update of cogmer, in the same place. The"
+  echo "first cogmer command in Codex asks whether to allow cogmer's tool, and \"Always allow\""
+  echo "keeps the answer for every later command."
 fi

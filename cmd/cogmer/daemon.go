@@ -335,8 +335,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// Guarded: it writes into the room that a session of this machine left it (D-521).
 	mux.HandleFunc("/room/session/left", guardLocal(d.handleSessionLeft))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
-	// A command Codex ran in its sandbox, which the daemon runs as a process of its own (D-510).
-	mux.HandleFunc("/codex/command", guardLocal(d.handleCodexRun))
 	// The newest release's version, which the status compares with its plugin's, and the prompt that
 	// updates a plugin installed from a folder (D-455).
 	mux.HandleFunc("/release", guardLocal(d.handleRelease))

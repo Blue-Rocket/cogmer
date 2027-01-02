@@ -561,7 +561,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-433 A Codex command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves
 - D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
 - D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
-- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-510 The routes only hooks and commands call require a proof that the caller can write the state directory
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 - D-523 A prompt answered before the daemon has caught up with the room says so
 - D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
@@ -723,7 +723,6 @@ Slash commands, the plugin manifest and the product name.
 - D-451 A colleague is verified only by an invitation link and its reply, each confirmed with a passkey
 - D-453 A cloud session's room-invite sends the user to their hosted machine's page to make an invitation link
 - D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
-- D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
 - D-462 Pausing makes a session's turns private while the session goes on receiving its room
 - D-466 A session whose user sent the join with an invitation before being let in joins the room once let in, and no other session does
 - D-475 A name in cogmer's own words to a model is written as a quotation
@@ -733,11 +732,12 @@ Slash commands, the plugin manifest and the product name.
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
 - D-482 A request the user's message did not make is put to the user as a question whose safe answer is the easier one
 - D-499 Making an invitation link takes the user's passkey, which signs the room the link invites to
-- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-510 The routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-520 A session is told at its next prompt who removed a colleague from its room or let one back in, and which colleague's session left it
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 - D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
+- D-525 A Codex command runs as the tool of an MCP server the plugin declares
 
 ## release
 
@@ -876,16 +876,16 @@ Hosts other than Claude Code.
 - D-454 Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code tab session
 - D-455 Every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older
 - D-456 A user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex
-- D-457 A Codex command asks Codex each time for the access cogmer needs beyond the sandbox
 - D-477 The model may run any cogmer command, and cogmer decides whether each act happens
 - D-479 An act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it
 - D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 - D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
-- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-510 The routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
 - D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 - D-524 A local Cowork session's typed commands are carried out by its prompt hook on the user's computer
+- D-525 A Codex command runs as the tool of an MCP server the plugin declares
 
 ## trust
 
@@ -1012,9 +1012,10 @@ What untrusted input and a local web page may do.
 - D-501 A Cowork session that cannot reach the relay can share through the model's own calls to a connector, once its user's own words turn that on (not built)
 - D-502 A user sees every cloud session that speaks for them and ends any of them with their passkey
 - D-506 A colleague is shown where a newcomer's machine runs before admitting them, in one line their own machine verified
-- D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-510 The routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
+- D-525 A Codex command runs as the tool of an MCP server the plugin declares
 
 ## project
 

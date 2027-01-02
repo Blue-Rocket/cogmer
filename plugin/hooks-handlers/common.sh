@@ -107,7 +107,8 @@ hook_for_session_in_no_room() {
 # tells a session whose cogmer hooks have not run by a mark its prompt hook leaves). The file holds the
 # version of the plugin the hook ran from, which the status and the daemon's page compare with the
 # version a Codex command last ran from, since Codex drops its trust at every update. The
-# session's identifier is the one CODEX_THREAD_ID holds in a command (B28). A payload with no
+# session's identifier is the one Codex names in a call of cogmer's tool, which the tool gives its
+# command as CODEX_THREAD_ID (B53, Codex names the session and turn of an MCP tool call). A payload with no
 # identifier of letters, digits, `-` and `_` leaves no mark. It runs no program but mkdir, once.
 codex_hook_mark() {
   local re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"' dir v=""

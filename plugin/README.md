@@ -41,32 +41,20 @@ below apply to both hosts; Codex uses the skill in place of the `/cogmer:` prefi
 
 Codex also uses the skill when you ask in your own words, such as "add David to this room",
 without naming a command, and the same checks apply as in Claude Code (see "Asking your
-assistant" below). It obtains this session's identity from the tool
-process environment, so running a command from a terminal cannot choose a session
-on your behalf. Review the hooks when Codex says they need trust; until trusted,
+assistant" below). Codex tells cogmer which session called its tool, so neither the model nor
+a command run from a terminal can choose a session on your behalf. Review the hooks when Codex says they need trust; until trusted,
 no prompts or responses are captured and no colleague's turns reach the model, and each
 command says so in one line before its output. Codex asks you to trust the hooks again after each update
 of cogmer, and `$cogmer self-status` and this computer's cogmer page say so until a session runs
 them.
 
-Each command first asks Codex for access to the network, and asks to run outside the sandbox only if
-that request is unavailable or refused, because a command reaches cogmer's program on this computer
-over the network, which the sandbox does not allow. A command never asks to write `~/.cogmer`:
-cogmer's program carries out a command from the sandbox itself. Allow the request when Codex asks;
-depending on the chat's permissions, Codex may approve it itself. The Codex command line offers the request for
-access only with its `request_permissions_tool` feature on, which Codex leaves off, and its default
-mode, "Ask for approval", refuses the request to run outside the sandbox without showing it to you.
-The feature lets a command ask for the network alone, with the sandbox kept, and it has a cost:
-Codex calls it under development and shows a small warning marker at the start of every session, with
-its full text on F2, which
-`suppress_unstable_features_warning = true` in Codex's `config.toml` hides, for every feature under
-development. The install script asks whether to turn it on, turns it on only on your yes, and keeps
-a no, so that running it again does not ask again; `--codex-feature=yes` still turns it on. Without it, switch a
-chat to "Approve for me" or "Full Access" with `/permissions` to run cogmer's commands there, or run
-`codex features enable request_permissions_tool` and start a new session. A command
-Codex runs inside the sandbox without the network does nothing and says so. `$cogmer self-stop` and
-`$cogmer self-restart` run only outside the sandbox. Open each Codex chat in a project's folder,
-never your home folder, since a chat lets its model write everything under its folder.
+Codex runs cogmer's commands through the `cogmer` tool that the plugin adds to Codex, which runs
+outside Codex's sandbox. The first time, Codex asks whether to allow the cogmer MCP server to run
+its tool; "Always allow" keeps the answer, so later commands, `codex exec` included, run without
+asking. Allow it once in an interactive session before using cogmer from `codex exec`, which cannot
+ask. Installing cogmer changes no Codex setting. If a chat has no `cogmer` tool, start a new Codex
+session; if it is still missing, reinstall cogmer. Open each Codex chat in a project's folder, never
+your home folder, since a chat lets its model write everything under its folder.
 
 The first room command on a Codex version runs one isolated behavior-check turn.
 Run `cogmer doctor --host codex` to repeat it. This checks the local Codex runtime, not

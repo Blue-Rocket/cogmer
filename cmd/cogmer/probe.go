@@ -46,10 +46,6 @@ type Probe struct {
 	// which says nothing about what Codex exports; an empty file means it ran and the
 	// variable was empty.
 	ToolRan bool
-	// ToolSandboxMark is what the Codex probe's shell tool found of Codex's sandbox in its
-	// environment: CODEX_SANDBOX, then "network-disabled" when CODEX_SANDBOX_NETWORK_DISABLED
-	// was 1. Empty means neither was set (B38).
-	ToolSandboxMark string
 	// HookWroteOutside is whether the Codex probe's prompt hook could write a file in a folder
 	// outside the sandbox its model's commands run in (B39).
 	HookWroteOutside bool
@@ -60,7 +56,7 @@ type Probe struct {
 	CodexRolloutAppend   string
 	CodexWorkspaceAppend string
 	// CodexGrantedRolloutAppend and CodexGrantedWorkspaceAppend are the same two, for a command Codex
-	// runs in its workspace sandbox with the network allowed, as cogmer's request for access asks (B48).
+	// runs in its workspace sandbox with the network allowed (B48).
 	CodexGrantedRolloutAppend   string
 	CodexGrantedWorkspaceAppend string
 
@@ -90,16 +86,15 @@ type Probe struct {
 	// CodexPluginSkills is the skills Codex offered when it loaded a plugin whose manifest names
 	// a skills folder of its own (B36).
 	CodexPluginSkills []string
-	// CodexAskingFeature is how Codex's command line lists request_permissions_tool with none of
-	// the user's settings: its stage and its state, such as "under development false", or empty
-	// when the list does not name it (B40).
-	CodexAskingFeature string
+	// CodexMCPCall is what the Codex probe's MCP server recorded of the call of its tool that Codex
+	// made under codex exec, or nil when no call reached it (B53, B54, B55).
+	CodexMCPCall *codexProbeMCPCall
+	// CodexPluginMCP is how Codex holds an MCP server that a plugin's manifest declares, read with
+	// codex mcp get, or nil when the probe could not read it (B56).
+	CodexPluginMCP *codexPluginMCPServer
 	// CodexUserMessages are the messages of the Codex probe's rollout that the message check reads as
 	// the user's own (B44).
 	CodexUserMessages []userMessage
-	// CodexCallOrder is why the Codex probe's shell call does not show what the message check needs, or
-	// "" when it does (B46).
-	CodexCallOrder string
 	// CodexGrantedStateWrite is whether a command in Codex's workspace sandbox with the network allowed
 	// could create a file in cogmer's state directory: "writable", "closed", or why it is unknown (B49).
 	CodexGrantedStateWrite string

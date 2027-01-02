@@ -24,7 +24,7 @@ version="${2:-$(npm view "$package" dist-tags.latest)}"
 [ -n "$version" ] || { echo "check-host: npm named no version of $package" >&2; exit 2; }
 
 # Not under /tmp, which Codex's sandbox may write and where Codex declines to make its
-# helpers: B39 and B40 would then pass or fail for the wrong reason.
+# helpers: B39 and B54 would then pass or fail for the wrong reason.
 work=$(mktemp -d "$HOME/cogmer-check-host.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/host" "$work/state" || exit 2

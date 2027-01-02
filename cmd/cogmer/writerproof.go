@@ -29,8 +29,7 @@ import (
 // that starts or widens the user's own sharing, or changes a name they give, completes only when their
 // own message in its turn names it). Each therefore requires a proof that its caller can write the
 // state directory, which a hook and a command running as the user can give and a sandboxed shell
-// cannot (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and
-// commands call require a proof that the caller can write the state directory).
+// cannot (D-510, the routes only hooks and commands call require a proof that the caller can write the state directory).
 //
 // The proof is a file the caller writes in the state directory's proofs folder, named by a random
 // value it sends in a header, holding the hash of the request's route and body. The daemon reads it,

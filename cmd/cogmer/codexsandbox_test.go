@@ -8,67 +8,44 @@ import (
 	"testing"
 )
 
-// A Codex command that cannot write the state directory, as in Codex's sandbox, writes nothing and
-// hands the command to the daemon, which runs it outside the sandbox (D-510, a Codex command in the
-// sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the
-// caller can write the state directory). Before, such a command needed the sandbox opened to the state
-// directory, which let room content that steers the model write the membership database itself.
-func TestACodexCommandThatCannotWriteTheStateDirectoryIsHandedToTheDaemon(t *testing.T) {
+// A command the model's shell runs in Codex's sandbox, which cannot write the state directory, runs
+// nothing and says where cogmer's commands run, and a command that can write it runs as any command does
+// (D-525, a Codex command runs as the tool of an MCP server the plugin declares).
+func TestACodexCommandThatCannotWriteTheStateDirectoryRunsNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes a directory whatever its mode")
 	}
 	sid := "019b2c4e-7a1f-7d02-9c3e-1f2a3b4c5d6e"
-	marked := func(home string) {
-		if err := os.MkdirAll(filepath.Join(home, "codex-hooks"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, filepath.Join(home, "codex-hooks", sid), nil)
-	}
-
 	// A state directory the sandbox lets the command read but not write, as on a Mac.
 	readOnly := filepath.Join(t.TempDir(), ".cogmer")
-	marked(readOnly)
+	if err := os.MkdirAll(filepath.Join(readOnly, "codex-hooks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(readOnly, "codex-hooks", sid), nil)
 	if err := os.Chmod(readOnly, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(readOnly, 0o700) })
-	if out := codexCommandIn(t, readOnly, sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"); strings.TrimSpace(out) != "RAN codex-run start" {
-		t.Errorf("a command in a sandbox that cannot write the state directory got %q", out)
+	for _, out := range []string{
+		codexCommandIn(t, readOnly, sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"),
+		codexCommandIn(t, readOnly, sid, nil, "join", "https://sign.example.test/i#abc"),
+	} {
+		if strings.Contains(out, "RAN") || !strings.Contains(out, "Nothing was done") || !strings.Contains(out, "cogmer tool") {
+			t.Errorf("a command that cannot write the state directory got %q", out)
+		}
 	}
-	// Linux's sandbox marks nothing once the network is allowed, and the state directory's mode is
-	// what tells it.
-	if out := codexCommandIn(t, readOnly, sid, nil, "join", "--stdin"); strings.TrimSpace(out) != "RAN codex-run join --stdin" {
-		t.Errorf("an unmarked command that cannot write the state directory got %q", out)
-	}
-
 	// A state directory that does not exist yet and cannot be made.
 	parent := t.TempDir()
 	if err := os.Chmod(parent, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(parent, 0o700) })
-	if out := codexCommandIn(t, filepath.Join(parent, ".cogmer"), sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"); !strings.Contains(out, "RAN codex-run start") {
-		t.Errorf("a command in a sandbox that cannot make the state directory got %q", out)
+	if out := codexCommandIn(t, filepath.Join(parent, ".cogmer"), sid, nil, "start"); strings.Contains(out, "RAN") {
+		t.Errorf("a command that cannot make the state directory got %q", out)
 	}
 
-	// A sandbox with the network cut, as on Linux, where Codex sets no CODEX_SANDBOX: the command is
-	// handed over, and the handing over finds the network cut.
-	if out := codexCommandIn(t, readOnly, sid, []string{"CODEX_SANDBOX_NETWORK_DISABLED=1"}, "create"); strings.TrimSpace(out) != "RAN codex-run create" {
-		t.Errorf("a command in a sandbox with no network got %q", out)
-	}
-
-	// A command Codex runs outside its sandbox once the user approves it carries the chat's
-	// CODEX_SANDBOX_NETWORK_DISABLED=1 with the network open, and runs. Refusing it on the variable
-	// told a user who had just allowed the request to allow it.
 	home := filepath.Join(t.TempDir(), ".cogmer")
-	marked(home)
-	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX_NETWORK_DISABLED=1"}, "join", "--stdin"); strings.TrimSpace(out) != "RAN join --stdin" {
-		t.Errorf("a command Codex ran outside its sandbox, with the chat's mark of a cut network, got %q", out)
-	}
-
-	// A command that can write the state directory runs as any command does, since nothing then keeps
-	// the model's shell from the directory in any case.
-	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"); !strings.Contains(out, "RAN start") || strings.Contains(out, "codex-run") {
+	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"); !strings.Contains(out, "RAN start") {
 		t.Errorf("a command that can write the state directory got %q", out)
 	}
 	entries, _ := os.ReadDir(home)
@@ -79,59 +56,22 @@ func TestACodexCommandThatCannotWriteTheStateDirectoryIsHandedToTheDaemon(t *tes
 	}
 }
 
-// The Codex skill never asks Codex to open cogmer's state directory to the model's shell, only the
-// network: a shell that could write the directory could change the membership database past every
-// check cogmer makes, as a sandbox check on 2026-12-29 saw it end a pause.
-func TestTheCodexSkillAsksForTheNetworkAloneAndNeverForTheStateDirectory(t *testing.T) {
+// The Codex skill runs commands through cogmer's tool and never asks Codex to open the sandbox to the
+// network or to cogmer's state directory: a shell that could write the directory could change the
+// membership database past every check cogmer makes, as a sandbox check on 2026-12-29 saw it end a pause.
+func TestTheCodexSkillRunsCommandsThroughTheToolAndAsksForNoAccess(t *testing.T) {
 	b, err := os.ReadFile("../../plugin/codex-skills/cogmer/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	skill := string(b)
-	for _, grant := range []string{"file_system", `"write"`, "COGMER_HOME"} {
+	for _, grant := range []string{"file_system", `"write"`, "COGMER_HOME", "request_permissions", "require_escalated", "network"} {
 		if strings.Contains(skill, grant) {
-			t.Errorf("the Codex skill asks for access to cogmer's state directory (%s)", grant)
+			t.Errorf("the Codex skill asks for access beyond the sandbox (%s)", grant)
 		}
 	}
-	if !strings.Contains(skill, `"network": {"enabled": true}`) {
-		t.Error("the Codex skill no longer asks for the network its commands need")
-	}
-}
-
-// A command handed over from a sandbox that cuts the network says so, names every way to give a
-// command the network, with the cost of Codex's feature for asking, and never asks the user to allow a
-// request as the only way, since a chat may have refused it or never shown it (D-457, a Codex command
-// asks Codex each time for the access cogmer needs beyond the sandbox). Where the network is open and
-// the daemon does not answer, the line says the daemon is not running instead.
-func TestACodexCommandInASandboxWithTheNetworkCutSaysSoAndNamesEveryWayOut(t *testing.T) {
-	// A sandbox refuses to open the connection, where a stopped daemon refuses it at the port; an
-	// address no connection can be opened to stands in for the sandbox.
-	t.Setenv("COGMER_ADDR", "127.0.0.1:99999")
-	t.Setenv("CODEX_THREAD_ID", "019b2c4e-7a1f-7d02-9c3e-1f2a3b4c5d6e")
-	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
-	out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) }))
-	if strings.TrimSpace(out) != codexNoNetworkLine {
-		t.Fatalf("a command whose sandbox cuts the network got %q", out)
-	}
-	for _, want := range []string{"nothing was done", "allow cogmer's request", "codex features enable request_permissions_tool",
-		"start a new session", "warning", "every session", `"Approve for me"`, `"Full Access"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the line lacks %q: %q", want, out)
-		}
-	}
-	if strings.Contains(out, "Run it again and allow") {
-		t.Errorf("the line gives allowing the request as the only way: %q", out)
-	}
-
-	// A connection refused at the port found the network open and no daemon, whatever Codex's mark
-	// says, as after the user allowed the network alone and no daemon was running.
-	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
-	if out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) })); !strings.Contains(out, "is not running on this computer") {
-		t.Errorf("a command whose connection the port refused got %q", out)
-	}
-	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "")
-	if out := string(captureStdout(t, func() { runCodexRun([]string{"create"}) })); !strings.Contains(out, "is not running on this computer") {
-		t.Errorf("a command with the network and no daemon got %q", out)
+	if !strings.Contains(skill, "`cogmer` tool") {
+		t.Error("the Codex skill does not name cogmer's tool")
 	}
 }
 
@@ -146,21 +86,6 @@ func codexBehavior(t *testing.T, id string) Behavior {
 	return Behavior{}
 }
 
-func TestB38DetectsACodexThatDoesNotMarkASandboxedCommand(t *testing.T) {
-	b := codexBehavior(t, "B38")
-	for _, mark := range []string{"seatbelt", "seatbelt network-disabled", "network-disabled"} {
-		if err := b.Check(&Probe{ToolRan: true, ToolSandboxMark: mark}); err != nil {
-			t.Errorf("a command marked %q failed the check: %v", mark, err)
-		}
-	}
-	if b.Check(&Probe{ToolRan: true}) == nil {
-		t.Error("a sandboxed command with no mark passed")
-	}
-	if b.Check(&Probe{}) == nil {
-		t.Error("a probe whose tool never ran passed")
-	}
-}
-
 func TestB39DetectsACodexThatSandboxesItsHooks(t *testing.T) {
 	b := codexBehavior(t, "B39")
 	if err := b.Check(&Probe{HookWroteOutside: true}); err != nil {
@@ -168,23 +93,6 @@ func TestB39DetectsACodexThatSandboxesItsHooks(t *testing.T) {
 	}
 	if b.Check(&Probe{}) == nil {
 		t.Error("a hook that could not write outside the sandbox passed")
-	}
-}
-
-func TestB40DetectsACodexThatDropsOrTurnsOnItsFeatureForAsking(t *testing.T) {
-	b := codexBehavior(t, "B40")
-	list := "agent_message_board                      under development  false\nrequest_permissions_tool                 under development  false\n"
-	if err := b.Check(&Probe{CodexAskingFeature: askingFeatureIn(list)}); err != nil {
-		t.Errorf("a Codex that lists the feature under development and off failed the check: %v", err)
-	}
-	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("agent_message_board  under development  false\n")}) == nil {
-		t.Error("a Codex whose list does not name the feature passed")
-	}
-	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("request_permissions_tool   stable   true\n")}) == nil {
-		t.Error("a Codex that turns the feature on by default passed")
-	}
-	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("request_permissions_tool   under development   true\n")}) == nil {
-		t.Error("a Codex that lists the feature on with no settings passed")
 	}
 }
 
@@ -207,7 +115,7 @@ func TestB47DetectsACodexWhoseSandboxLetsItsShellWriteTheRollout(t *testing.T) {
 	}
 }
 
-// B48 is the same check for a sandbox with the network allowed, as cogmer's request asks.
+// B48 is the same check for a sandbox with the network allowed.
 func TestB48DetectsACodexWhoseGrantedSandboxLetsItsShellWriteTheRollout(t *testing.T) {
 	b := codexBehavior(t, "B48")
 	if err := b.Check(&Probe{CodexGrantedRolloutAppend: "closed", CodexGrantedWorkspaceAppend: "writable"}); err != nil {

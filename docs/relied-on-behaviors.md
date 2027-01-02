@@ -160,17 +160,9 @@ If this changes so that Codex offers only a fixed folder of the plugin, or none,
 
 If this changes, cogmer cannot read the message a Codex user last submitted, so every act on the user's own sharing or names that the user asks for in words goes to their page instead, which is loud and loses nothing; or a hook's context, which carries colleagues' turns, reads as the user's message, and text a colleague wrote could name an act the user never asked for, which fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
 
-### B46: Codex records a shell call with its turn before the call's output, in the turn of the user's message
-
-If this changes, a cogmer command the Codex model runs cannot find, in its session's rollout, its own running call and the user's message of the same turn, so every act the user asks for in words goes to their page instead, which is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
-
 ### B28: CODEX_THREAD_ID in a shell tool equals the hook session identifier
 
-If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.
-
-### B38: Codex marks a command it runs in its sandbox in the command's environment
-
-If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, says cogmer's program is not running instead of naming the ways to give it the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), and a page a command could not open is given with an exit status instead of saying the sandbox kept the browser closed. Nothing breaks that worked; the user is told less. Codex sets the mark from the chat's permissions, so a command it runs outside the sandbox on the user's approval carries it too (f010c3c8), and cogmer reads it only to word a failure, never to refuse a command.
+If this changes, a cogmer command run through the model's shell, in a chat whose shell can write ~/.cogmer, cannot identify the session that invoked it, and refuses rather than choosing another session's room. Commands run through cogmer's tool take their session from Codex's call instead (B53, Codex names the session and turn of an MCP tool call, and records the turn's user message before the call runs).
 
 ### B39: Codex runs a plugin's hooks outside the sandbox its model's commands run in
 
@@ -180,13 +172,13 @@ If this changes, cogmer's hooks can no longer write ~/.cogmer or start and reach
 
 If this changes, room content that steers the model in a sandboxed Codex session can have its shell append a forged message of the user's to the session's rollout and then run a cogmer command that the forged message asks for, so the check of the user's own message holds no better in Codex than where the shell runs unsandboxed (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it: the act completes as one the user asked for.
 
-### B48: With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox still keeps its shell from writing a session's rollout
+### B48: With the network allowed, Codex's workspace sandbox still keeps its shell from writing a session's rollout
 
-If this changes, a Codex user who allows cogmer's request for access also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.
+If this changes, a Codex user whose chats allow the network also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.
 
-### B49: With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox keeps its shell from writing cogmer's state directory
+### B49: With the network allowed, Codex's workspace sandbox keeps its shell from writing cogmer's state directory
 
-If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since a command run in the sandbox is trusted to write nothing and the routes only hooks and commands call take a file in the state directory as proof that a hook sent the request (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.
+If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since the routes only hooks and commands call take a file in the state directory as proof that a hook or command sent the request (D-510, the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.
 
 ### B50: Codex gives the model a hook's added context only as a developer message
 
@@ -196,7 +188,19 @@ If this changes so that Codex gives a hook's added context in another role, the 
 
 If this changes so that Codex shortens, drops or stores elsewhere a hook's added context below cogmer's cap on what one prompt is given, the newest of the colleagues' turns, which are at the end of the block, never reach the model, and the recorded block is not the one offered, so it is never confirmed delivered. It fails silently apart from the daemon's log, and each prompt is then given less until the block fits. The plugin's Codex hooks set additionalContextLimit to 0, and this check is what shows that Codex then takes the whole block: lower defaultMaxInjectedBlock, which caps what a prompt of either host is given, if it fails.
 
-### B40: Codex's command line lists its feature for asking the user for named access, and leaves it off by default
+### B53: Codex names the session and turn of an MCP tool call, and records the turn's user message before the call runs
 
-If this changes so that Codex drops or renames request_permissions_tool, the command the start page, the READMEs and the skill offer a user to turn it on fails, and a user whose chat refuses a request to leave the sandbox, as the Codex command line's default settings do, has no way left for a cogmer command to ask for the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: every chat can then ask for the network alone, and the text that offers the feature with the warning Codex prints while an under-development feature is on can go.
+If this changes, cogmer's tool in Codex cannot tell which session called it, and every command says Codex did not name the session and does nothing, which is loud; or, if Codex names another session or turn than the one the call runs in, a command acts for the wrong session, or reads another turn's message as the one that asks for an act, which fails silently (D-525, a Codex command runs as the tool of an MCP server the plugin declares; D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+
+### B54: Codex runs an MCP server outside the sandbox its model's commands run in, with the variables the server's configuration names
+
+If this changes so that Codex sandboxes an MCP server, cogmer's tool can neither write ~/.cogmer nor reach the daemon, so every cogmer command in Codex fails; if Codex stops passing the variables a server names, a cogmer whose state directory or address is set by a variable reads the default ones instead, which only a test or a second installation does (D-525, a Codex command runs as the tool of an MCP server the plugin declares).
+
+### B55: codex exec runs an MCP tool the configuration approves without asking
+
+If this changes, a user who chose "Always allow" for cogmer's tool, or whose Codex approves tools by its own settings, still cannot run a cogmer command under codex exec, which refuses every question it would ask, and the command fails with Codex's own line (D-525, a Codex command runs as the tool of an MCP server the plugin declares).
+
+### B56: Codex takes an MCP server a plugin's manifest declares, run from the plugin's folder with the variables it names
+
+If this changes, the cogmer tool the plugin declares is missing from every Codex session, or starts from a folder where it finds no program, and Codex warns that the server failed to start at the start of every session; every cogmer command in Codex then fails (D-525, a Codex command runs as the tool of an MCP server the plugin declares).
 

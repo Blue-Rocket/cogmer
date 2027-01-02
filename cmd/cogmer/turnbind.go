@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -19,7 +18,10 @@ import (
 // call before the command runs (B43), so the session's record holds that call, still waiting for its
 // result, after the message that began the turn. A session identifier the model sets for its command
 // names a session whose record holds no such call, and a message from an earlier turn is separated
-// from the call by the end of that turn. When the user types a command, its shell lines run before
+// from the call by the end of that turn. In Codex a command runs as a call of cogmer's tool, for the
+// session Codex names in the call, and takes the user's message from the turn Codex is running (B53,
+// Codex names the session and turn of an MCP tool call, and records the turn's user message before
+// the call runs). When the user types a command, its shell lines run before
 // the host writes the turn to its record, and after the prompt hook hands the daemon the command
 // (B45), so the daemon's word that the session just typed it stands for the record.
 
@@ -198,159 +200,57 @@ func claudeTurnMessage(lines [][]byte, subs []string) (msg userMessage, done boo
 	return userMessage{}, false, nil
 }
 
-// codexTurnMessage reads lines, the end of a Codex rollout in order, for the turn message: the latest
-// shell call naming this command that has no output yet, and the user's message of the same turn.
+// codexTurnMessage reads lines, the end of a Codex rollout in order, for the turn message: the user's
+// latest message in the turn Codex is running, the one that began last and has not ended. A command
+// runs while Codex runs its call, so its turn is the running one, and a message of an earlier turn is
+// separated from it by that turn's end. Which call runs the command is not looked for, since a call of
+// cogmer's tool runs inside the model's script, whose record may already hold an answer of its own
+// once the user has taken time over Codex's question whether to allow the call (D-525, a Codex command
+// runs as the tool of an MCP server the plugin declares).
 func codexTurnMessage(lines [][]byte, subs []string) (msg userMessage, done bool, err error) {
 	type rec struct {
 		Type    string `json:"type"`
 		Payload struct {
-			Type      string `json:"type"`
-			CallID    string `json:"call_id"`
-			Arguments string `json:"arguments"`
-			Input     string `json:"input"`
-			TurnID    string `json:"turn_id"`
-			Metadata  struct {
+			Type     string `json:"type"`
+			TurnID   string `json:"turn_id"`
+			Metadata struct {
 				TurnID string `json:"turn_id"`
 			} `json:"internal_chat_message_metadata_passthrough"`
 		} `json:"payload"`
 	}
-	answered := map[string]bool{}
-	turn, latestTurn := "", ""
-	// Codex's code mode can keep the command line in a value with store() and run it from a later call
-	// with load(), so the running call may name only the value, and Codex keeps the value from one turn
-	// of the session to the next. Such a call is this command's when the latest store before it of a
-	// value it loads, in its own turn or an earlier one, keeps a line of this command. What identifies
-	// the call does not decide whose message counts: that is the message that began the running call's
-	// own turn, as for any other call.
-	var loads map[string]bool
-	loadTurn := ""
-	var loadMsg *userMessage
+	ended := map[string]bool{}
+	var latest *userMessage
+	latestTurn := ""
 	for i := len(lines) - 1; i >= 0; i-- {
-		if turn == "" && loads == nil && len(lines)-i > recentRecords {
-			return userMessage{}, true, errNoPendingCall
-		}
 		var r rec
 		if json.Unmarshal(lines[i], &r) != nil {
 			continue
 		}
 		p := r.Payload
-		if turn == "" {
-			if r.Type == "event_msg" && p.Type == "task_started" && latestTurn == "" {
-				latestTurn = p.TurnID
+		if r.Type == "event_msg" && (p.Type == "task_complete" || p.Type == "turn_aborted") {
+			if p.TurnID == "" {
+				return userMessage{}, true, errNoPendingCall
 			}
-			if loads != nil {
-				// The running call's turn began here, with or without a message of the user's.
-				if m, ok := codexMessageOf(lines[i]); ok && p.Metadata.TurnID == loadTurn && loadMsg == nil {
-					loadMsg = &m
-				}
-				if r.Type == "event_msg" && p.Type == "task_started" && p.TurnID == loadTurn && loadMsg == nil {
-					return userMessage{}, true, errors.New("the call's turn holds no message of the user's")
-				}
-			}
-			if r.Type == "response_item" && (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") {
-				answered[p.CallID] = true
-			}
-			isCall := r.Type == "response_item" && (p.Type == "function_call" || p.Type == "custom_tool_call")
-			if isCall && loads != nil && storesCommand(p.Arguments+" "+p.Input, loads, subs) {
-				if loadMsg != nil {
-					return *loadMsg, true, nil
-				}
-				turn = loadTurn
-				continue
-			}
-			if isCall && loads != nil {
-				// The latest store of a loaded value decides what it holds, so one that holds no line of
-				// this command takes the value out of the search.
-				for name := range storedValues(p.Arguments + " " + p.Input) {
-					delete(loads, name)
-				}
-				if len(loads) == 0 {
-					return userMessage{}, true, errNoPendingCall
-				}
-			}
-			if isCall && !answered[p.CallID] && loads == nil && !runsCommand(p.Arguments+" "+p.Input, subs) {
-				if vs := loadedValues(p.Arguments + " " + p.Input); len(vs) > 0 && p.Metadata.TurnID != "" {
-					loads, loadTurn = vs, p.Metadata.TurnID
-					if latestTurn != "" && latestTurn != loadTurn {
-						return userMessage{}, true, errNoPendingCall
-					}
-				}
-			}
-			if isCall && !answered[p.CallID] && loads == nil && runsCommand(p.Arguments+" "+p.Input, subs) {
-				turn = p.Metadata.TurnID
-				if turn == "" {
-					return userMessage{}, true, errors.New("the call names no turn")
-				}
-				if latestTurn != "" && latestTurn != turn {
-					return userMessage{}, true, errNoPendingCall
-				}
-			}
+			ended[p.TurnID] = true
 			continue
 		}
-		if r.Type == "event_msg" && p.Type == "task_started" && p.TurnID != "" && p.TurnID != turn {
-			return userMessage{}, true, errors.New("the call's turn holds no message of the user's")
+		if m, ok := codexMessageOf(lines[i]); ok && latest == nil {
+			latest, latestTurn = &m, p.Metadata.TurnID
+			continue
 		}
-		if m, ok := codexMessageOf(lines[i]); ok {
-			if p.Metadata.TurnID != turn {
+		if r.Type == "event_msg" && p.Type == "task_started" {
+			switch {
+			case p.TurnID == "" || ended[p.TurnID]:
+				return userMessage{}, true, errNoPendingCall
+			case latest == nil:
+				return userMessage{}, true, errors.New("the running turn holds no message of the user's")
+			case latestTurn != p.TurnID:
 				return userMessage{}, true, errors.New("the user's message is of another turn")
 			}
-			return m, true, nil
+			return *latest, true, nil
 		}
 	}
 	return userMessage{}, false, nil
-}
-
-// loadedValuePattern and storedValuePattern find the values a script of Codex's code mode reads with
-// load(), by name, and keeps with store(), by name and the literal string it keeps. storedNamePattern
-// finds a value kept from a variable, as in store('cmd',cmd), and assignedPattern the literal string a
-// variable of the same script was given, as in let cmd=`...`.
-var (
-	loadedValuePattern = regexp.MustCompile(`(?:^|[^.\w])load\(\s*['"\x60]([^'"\x60]+)['"\x60]\s*\)`)
-	storedValuePattern = regexp.MustCompile(`(?:^|[^.\w])store\(\s*['"\x60]([^'"\x60]+)['"\x60]\s*,\s*(\x60[^\x60]*\x60|'[^']*'|"[^"]*")`)
-	storedNamePattern  = regexp.MustCompile(`(?:^|[^.\w])store\(\s*['"\x60]([^'"\x60]+)['"\x60]\s*,\s*([A-Za-z_$][\w$]*)\s*\)`)
-	assignedPattern    = regexp.MustCompile(`(?:^|[^.\w$])(?:let|const|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(\x60[^\x60]*\x60|'[^']*'|"[^"]*")`)
-)
-
-// loadedValues is the names of the values script reads with load().
-func loadedValues(script string) map[string]bool {
-	var out map[string]bool
-	for _, m := range loadedValuePattern.FindAllStringSubmatch(script, -1) {
-		if out == nil {
-			out = map[string]bool{}
-		}
-		out[m[1]] = true
-	}
-	return out
-}
-
-// storedValues is each value script keeps with store(), by name: a literal string, or the literal string
-// the script gave the variable it keeps, the last kept under a name counting.
-func storedValues(script string) map[string]string {
-	out := map[string]string{}
-	assigned := map[string]string{}
-	for _, m := range assignedPattern.FindAllStringSubmatch(script, -1) {
-		assigned[m[1]] = m[2]
-	}
-	for _, m := range storedNamePattern.FindAllStringSubmatch(script, -1) {
-		// A variable given no literal string in this script keeps something cogmer cannot read, which
-		// holds no line of a command as far as the search goes.
-		out[m[1]] = assigned[m[2]]
-	}
-	for _, m := range storedValuePattern.FindAllStringSubmatch(script, -1) {
-		out[m[1]] = m[2]
-	}
-	return out
-}
-
-// storesCommand reports whether script keeps, under one of names, a literal string that holds a line
-// of one of subs.
-func storesCommand(script string, names map[string]bool, subs []string) bool {
-	for name, v := range storedValues(script) {
-		if names[name] && runsCommand(v, subs) {
-			return true
-		}
-	}
-	return false
 }
 
 // --- a command the user typed, as the daemon heard it ---

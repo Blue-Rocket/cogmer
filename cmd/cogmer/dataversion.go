@@ -156,11 +156,11 @@ func writeDataVersion(v int) error {
 // name, or say that the Cowork bridge is gone.
 var noDataEntryPoints = map[string]bool{
 	"version": true, "behaviors": true, "relay": true, "relay-certify": true,
-	"probe-hook": true, "codex-probe-hook": true, "probe-bighook": true,
+	"probe-hook": true, "codex-probe-hook": true, "codex-probe-mcp": true, "probe-bighook": true,
 	"bridge": true, "cowork-setup": true,
-	// It writes nothing, since it runs in Codex's sandbox, and the daemon's run of the command makes
-	// these checks (D-510).
-	"codex-run": true,
+	// Codex's MCP server writes nothing itself: each command it runs is a process of its own, which
+	// makes these checks (D-525, a Codex command runs as the tool of an MCP server the plugin declares).
+	"mcp": true,
 }
 
 // guardStateDirectory is what every entry point does before anything else, and it

@@ -74,8 +74,8 @@ func main() {
 	switch os.Args[1] {
 	case "daemon":
 		runDaemon()
-	case "codex-run":
-		runCodexRun(os.Args[2:])
+	case "mcp":
+		runCodexMCP(os.Stdin, os.Stdout)
 	case "hook":
 		if len(os.Args) < 3 {
 			usage()
@@ -160,6 +160,10 @@ func main() {
 		runHealth(os.Args[2:])
 	case "probe-bighook":
 		runProbeBigHook(os.Args[2:])
+	case "codex-probe-mcp":
+		if len(os.Args) == 4 {
+			runCodexProbeMCP(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		}
 	case "codex-probe-hook":
 		switch len(os.Args) {
 		case 4:
@@ -2750,7 +2754,7 @@ func runWhoami() {
 // daemon, the hooks and a run from a terminal record nothing.
 func recordCommandsCopy(command string) {
 	switch command {
-	case "daemon", "hook", "version", "codex-run":
+	case "daemon", "hook", "version", "mcp":
 		return
 	}
 	h, err := currentHost()

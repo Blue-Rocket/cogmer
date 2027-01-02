@@ -73,7 +73,7 @@ var runHostLoopScript = func(ctx context.Context, root, sid string, args []strin
 	cmd := exec.CommandContext(ctx, "bash", append([]string{filepath.Join(root, "cli.sh")}, args...)...)
 	cmd.Env = append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+sid, "COGMER_HOST=claude", "CLAUDE_PLUGIN_ROOT="+root, hostLoopVar+"=1")
 	var out bytes.Buffer
-	cmd.Stdout = &limitedWriter{w: &out, n: maxCodexRunOutput}
+	cmd.Stdout = &limitedWriter{w: &out, n: maxCodexMCPOutput}
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Run(); err != nil && ctx.Err() != nil {
 		fmt.Fprintf(&out, "\nThe command did not finish within %s, so what it did is unknown; %s says where this session stands.\n",

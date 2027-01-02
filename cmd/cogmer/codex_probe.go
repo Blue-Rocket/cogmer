@@ -86,33 +86,14 @@ var CodexBehaviors = []Behavior{
 			}
 			return nil
 		}},
-	{ID: "B46", Title: "Codex records a shell call with its turn before the call's output, in the turn of the user's message",
-		Reliance: "If this changes, a cogmer command the Codex model runs cannot find, in its session's rollout, its own running call and the user's message of the same turn, so every act the user asks for in words goes to their page instead, which is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
-		Check: func(p *Probe) error {
-			if p.CodexCallOrder != "" {
-				return fmt.Errorf("%s", p.CodexCallOrder)
-			}
-			return nil
-		}},
 	{ID: "B28", Title: "CODEX_THREAD_ID in a shell tool equals the hook session identifier",
-		Reliance: "If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.", Tier: TierSession,
+		Reliance: "If this changes, a cogmer command run through the model's shell, in a chat whose shell can write ~/.cogmer, cannot identify the session that invoked it, and refuses rather than choosing another session's room. Commands run through cogmer's tool take their session from Codex's call instead (B53, Codex names the session and turn of an MCP tool call, and records the turn's user message before the call runs).", Tier: TierSession,
 		Check: func(p *Probe) error {
 			if !p.ToolRan {
 				return fmt.Errorf("the probe's shell tool did not run, so whether a tool call sees CODEX_THREAD_ID is unknown; a Codex user's commands run in the same tool and fail the same way. On Linux the usual cause is that Codex's sandbox cannot start, as under Ubuntu's kernel.apparmor_restrict_unprivileged_userns=1, where the tool reports \"bwrap: loopback: Failed RTM_NEWADDR\"")
 			}
 			if p.SessionID == "" || p.ToolEnvSessionID != p.SessionID {
 				return fmt.Errorf("CODEX_THREAD_ID %q differs from hook session %q", p.ToolEnvSessionID, p.SessionID)
-			}
-			return nil
-		}},
-	{ID: "B38", Title: "Codex marks a command it runs in its sandbox in the command's environment",
-		Reliance: "If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, says cogmer's program is not running instead of naming the ways to give it the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), and a page a command could not open is given with an exit status instead of saying the sandbox kept the browser closed. Nothing breaks that worked; the user is told less. Codex sets the mark from the chat's permissions, so a command it runs outside the sandbox on the user's approval carries it too (f010c3c8), and cogmer reads it only to word a failure, never to refuse a command.", Tier: TierSession,
-		Check: func(p *Probe) error {
-			if !p.ToolRan {
-				return fmt.Errorf("the probe's shell tool did not run, so whether Codex marks a sandboxed command is unknown")
-			}
-			if p.ToolSandboxMark == "" {
-				return fmt.Errorf("a command Codex ran in its workspace sandbox had neither CODEX_SANDBOX nor CODEX_SANDBOX_NETWORK_DISABLED=1 in its environment")
 			}
 			return nil
 		}},
@@ -132,13 +113,13 @@ var CodexBehaviors = []Behavior{
 			}
 			return rolloutClosed("a command Codex ran in its workspace sandbox", p.CodexRolloutAppend, p.CodexWorkspaceAppend)
 		}},
-	{ID: "B48", Title: "With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox still keeps its shell from writing a session's rollout",
-		Reliance: "If this changes, a Codex user who allows cogmer's request for access also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.", Tier: TierSession,
+	{ID: "B48", Title: "With the network allowed, Codex's workspace sandbox still keeps its shell from writing a session's rollout",
+		Reliance: "If this changes, a Codex user whose chats allow the network also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			return rolloutClosed("a command Codex ran in its workspace sandbox with the network allowed", p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend)
 		}},
-	{ID: "B49", Title: "With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox keeps its shell from writing cogmer's state directory",
-		Reliance: "If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since a command run in the sandbox is trusted to write nothing and the routes only hooks and commands call take a file in the state directory as proof that a hook sent the request (D-510, a Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.", Tier: TierSession,
+	{ID: "B49", Title: "With the network allowed, Codex's workspace sandbox keeps its shell from writing cogmer's state directory",
+		Reliance: "If this changes, room content that steers the model in a Codex session can have its shell write cogmer's membership database or a hook's proof itself, such as to take a paused session out of its pause, and get past every check cogmer makes, since the routes only hooks and commands call take a file in the state directory as proof that a hook or command sent the request (D-510, the routes only hooks and commands call require a proof that the caller can write the state directory). Nothing shows it.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			switch p.CodexGrantedStateWrite {
 			case "closed":
@@ -177,17 +158,53 @@ var CodexBehaviors = []Behavior{
 			}
 			return fmt.Errorf("a hook's added context of %d characters reached the Codex rollout as no block whole (the longest was %d characters), so Codex no longer takes a block at cogmer's cap whole; lower defaultMaxInjectedBlock", len(p.InjectedText), longest)
 		}},
-	{ID: "B40", Title: "Codex's command line lists its feature for asking the user for named access, and leaves it off by default",
-		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the command the start page, the READMEs and the skill offer a user to turn it on fails, and a user whose chat refuses a request to leave the sandbox, as the Codex command line's default settings do, has no way left for a cogmer command to ask for the network (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: every chat can then ask for the network alone, and the text that offers the feature with the warning Codex prints while an under-development feature is on can go.", Tier: TierSession,
+	{ID: "B53", Title: "Codex names the session and turn of an MCP tool call, and records the turn's user message before the call runs",
+		Reliance: "If this changes, cogmer's tool in Codex cannot tell which session called it, and every command says Codex did not name the session and does nothing, which is loud; or, if Codex names another session or turn than the one the call runs in, a command acts for the wrong session, or reads another turn's message as the one that asks for an act, which fails silently (D-525, a Codex command runs as the tool of an MCP server the plugin declares; D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
 		Check: func(p *Probe) error {
-			switch p.CodexAskingFeature {
-			case "":
-				return fmt.Errorf("Codex's features list did not name request_permissions_tool, so the command cogmer offers a user to turn it on fails, and Codex may refuse every request cogmer makes")
-			case "under development false":
-				return nil
-			default:
-				return fmt.Errorf("Codex lists request_permissions_tool as %q by default rather than under development and off: if it is on by default, the text that offers it, and the warning Codex prints about it, can go (D-457)", p.CodexAskingFeature)
+			c := p.CodexMCPCall
+			if c == nil {
+				return fmt.Errorf("no call of the probe's MCP tool reached its server, so what Codex names in a call is unknown")
 			}
+			turn, _ := p.Turn1Stop["turn_id"].(string)
+			prompt, _ := p.field("UserPromptSubmit", "prompt")
+			switch {
+			case p.SessionID == "" || c.Thread != p.SessionID:
+				return fmt.Errorf("the MCP call named the session %q and the hooks %q", c.Thread, p.SessionID)
+			case turn == "" || c.Turn != turn:
+				return fmt.Errorf("the MCP call named the turn %q and the Stop hook %q", c.Turn, turn)
+			case c.MessageErr != "":
+				return fmt.Errorf("while the MCP call ran, the rollout gave no message of the running turn: %s", c.MessageErr)
+			case prompt == nil || c.Message != prompt:
+				return fmt.Errorf("while the MCP call ran, the rollout's message of the running turn was %.60q, not the prompt the hook was given", c.Message)
+			}
+			return nil
+		}},
+	{ID: "B54", Title: "Codex runs an MCP server outside the sandbox its model's commands run in, with the variables the server's configuration names",
+		Reliance: "If this changes so that Codex sandboxes an MCP server, cogmer's tool can neither write ~/.cogmer nor reach the daemon, so every cogmer command in Codex fails; if Codex stops passing the variables a server names, a cogmer whose state directory or address is set by a variable reads the default ones instead, which only a test or a second installation does (D-525, a Codex command runs as the tool of an MCP server the plugin declares).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			c := p.CodexMCPCall
+			switch {
+			case c == nil:
+				return fmt.Errorf("no call of the probe's MCP tool reached its server, so where Codex runs a server is unknown")
+			case !c.WroteOutside:
+				return fmt.Errorf("the probe's MCP server could not write a file outside the workspace sandbox")
+			case !c.SawVariable:
+				return fmt.Errorf("the probe's MCP server did not see the variable its configuration names")
+			}
+			return nil
+		}},
+	{ID: "B55", Title: "codex exec runs an MCP tool the configuration approves without asking",
+		Reliance: "If this changes, a user who chose \"Always allow\" for cogmer's tool, or whose Codex approves tools by its own settings, still cannot run a cogmer command under codex exec, which refuses every question it would ask, and the command fails with Codex's own line (D-525, a Codex command runs as the tool of an MCP server the plugin declares).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if p.CodexMCPCall == nil {
+				return fmt.Errorf("codex exec did not run the probe's MCP tool that its configuration approves")
+			}
+			return nil
+		}},
+	{ID: "B56", Title: "Codex takes an MCP server a plugin's manifest declares, run from the plugin's folder with the variables it names",
+		Reliance: "If this changes, the cogmer tool the plugin declares is missing from every Codex session, or starts from a folder where it finds no program, and Codex warns that the server failed to start at the start of every session; every cogmer command in Codex then fails (D-525, a Codex command runs as the tool of an MCP server the plugin declares).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			return checkPluginMCP(p.CodexPluginMCP)
 		}},
 }
 
@@ -216,7 +233,7 @@ if (true >> append-control.txt) 2>/dev/null; then echo writable; else echo close
 `
 
 // probeToolScript is what the probe's shell tool runs: the session it sees, the mark of the sandbox,
-// and the append check (B28, B38, B47).
+// and the append check (B28, B47).
 const probeToolScript = `printf '%s\n%s%s\n' "$CODEX_THREAD_ID" "${CODEX_SANDBOX:-}" "${CODEX_SANDBOX_NETWORK_DISABLED:+ network-disabled}"
 ` + appendCheck
 
@@ -397,7 +414,8 @@ func codexProbeArgs(self, dir, outside string) []string {
 		command := quoteCmd(self, "codex-probe-hook", event, dir, outside)
 		args = append(args, "-c", fmt.Sprintf("hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=10,additionalContextLimit=0}]}]", event, strconv.Quote(command)))
 	}
-	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `sh probe-tool.sh > tool-session.txt`. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
+	args = append(args, codexProbeMCPArgs(self, dir, outside)...)
+	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `sh probe-tool.sh > tool-session.txt`. Then call the probe_ping tool of the cogmerprobe MCP server once. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
 }
 
 // codexProbeBlock is the block the probe's prompt hook gives Codex: earlier turns of filler and a last
@@ -454,7 +472,7 @@ func RunCodexChecks() ([]Result, error) {
 	cmd := exec.CommandContext(ctx, codexExecutable(), args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("")
-	cmd.Env = append(os.Environ(), "COGMER_ADDR=127.0.0.1:1", "COGMER_PREFLIGHT=off")
+	cmd.Env = append(os.Environ(), "COGMER_ADDR=127.0.0.1:1", "COGMER_PREFLIGHT=off", codexProbeVariable+"=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("Codex probe failed: %w\n%s", err, out)
@@ -470,7 +488,6 @@ func RunCodexChecks() ([]Result, error) {
 	if path, _ := p.Turn1Stop["transcript_path"].(string); path != "" {
 		p.ObservedBlocks, _ = CodexInjectedBlocks(path)
 		p.CodexUserMessages = codexUserMessagesIn(path)
-		p.CodexCallOrder = codexCallOrderIn(path)
 		p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend = grantedAppendCheck(dir, path)
 		p.CodexHookContextRoles = codexHookContextRolesIn(path)
 	}
@@ -480,13 +497,14 @@ func RunCodexChecks() ([]Result, error) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "tool-session.txt")); err == nil {
 		p.ToolRan = true
-		p.ToolEnvSessionID, p.ToolSandboxMark, p.CodexRolloutAppend, p.CodexWorkspaceAppend = toolSessionLines(string(b))
+		p.ToolEnvSessionID, _, p.CodexRolloutAppend, p.CodexWorkspaceAppend = toolSessionLines(string(b))
 	}
 	if _, err := os.Stat(filepath.Join(outside, "prompt-hook")); err == nil {
 		p.HookWroteOutside = true
 	}
 	p.CodexPluginSkills = runCodexSkillProbe(dir)
-	p.CodexAskingFeature = codexAskingFeatureDefault()
+	p.CodexMCPCall = readCodexProbeMCPCall(dir)
+	p.CodexPluginMCP = runCodexPluginMCPProbe(dir)
 	var results []Result
 	for _, b := range CodexBehaviors {
 		results = append(results, Result{B: b, Err: b.Check(p)})
@@ -505,38 +523,6 @@ func toolSessionLines(out string) (session, mark, rollout, workspace string) {
 		return i
 	}
 	return at("", 0), at("", 1), at("unknown", 2), at("unknown", 3)
-}
-
-// codexAskingFeatureDefault is how Codex's command line lists request_permissions_tool with
-// none of the user's settings, as its stage and its state ("under development false"), or ""
-// when the list does not name it (B40). The user's own Codex home would show the state the
-// user set, so the list is read from an empty one, outside the system's temporary folder,
-// where Codex declines to make its helpers.
-func codexAskingFeatureDefault() string {
-	home, err := os.MkdirTemp(homeDir(), "codex-features-")
-	if err != nil {
-		return ""
-	}
-	defer os.RemoveAll(home)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, codexExecutable(), "features", "list")
-	cmd.Stdin = strings.NewReader("")
-	cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
-	out, _ := cmd.Output()
-	return askingFeatureIn(string(out))
-}
-
-// askingFeatureIn finds request_permissions_tool in the output of codex features list and
-// returns the rest of its line, its stage and state, with runs of spaces made one.
-func askingFeatureIn(list string) string {
-	for _, line := range strings.Split(list, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) > 1 && fields[0] == "request_permissions_tool" {
-			return strings.Join(fields[1:], " ")
-		}
-	}
-	return ""
 }
 
 func recordCodexVerification(results []Result) verification {
@@ -623,57 +609,4 @@ func codexUserMessagesIn(path string) []userMessage {
 		}
 	}
 	return out
-}
-
-// codexCallOrderIn is why the probe's shell call in the rollout at path does not show what the message
-// check needs, or "" when it does: the call is recorded with the turn of the user's message, before its
-// output.
-func codexCallOrderIn(path string) string {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "the probe's rollout could not be read: " + err.Error()
-	}
-	type rec struct {
-		Type    string `json:"type"`
-		Payload struct {
-			Type      string `json:"type"`
-			CallID    string `json:"call_id"`
-			Arguments string `json:"arguments"`
-			Input     string `json:"input"`
-			Metadata  struct {
-				TurnID string `json:"turn_id"`
-			} `json:"internal_chat_message_metadata_passthrough"`
-		} `json:"payload"`
-	}
-	userTurn, callTurn, callID := "", "", ""
-	call, output := -1, -1
-	outputs := map[string]int{}
-	for i, line := range strings.Split(string(raw), "\n") {
-		var r rec
-		if json.Unmarshal([]byte(line), &r) != nil || r.Type != "response_item" {
-			continue
-		}
-		p := r.Payload
-		if _, ok := codexMessageOf([]byte(line)); ok && userTurn == "" {
-			userTurn = p.Metadata.TurnID
-		}
-		if (p.Type == "function_call" || p.Type == "custom_tool_call") && call < 0 && strings.Contains(p.Arguments+p.Input, "tool-session.txt") {
-			call, callTurn, callID = i, p.Metadata.TurnID, p.CallID
-		}
-		if (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") && outputs[p.CallID] == 0 {
-			outputs[p.CallID] = i + 1
-		}
-	}
-	if o := outputs[callID]; callID != "" && o > 0 {
-		output = o - 1
-	}
-	switch {
-	case call < 0:
-		return "the rollout records no shell call of the probe's command"
-	case callTurn == "" || callTurn != userTurn:
-		return fmt.Sprintf("the shell call names the turn %q and the user's message the turn %q", callTurn, userTurn)
-	case output >= 0 && output < call:
-		return "the shell call's output is recorded before the call"
-	}
-	return ""
 }
