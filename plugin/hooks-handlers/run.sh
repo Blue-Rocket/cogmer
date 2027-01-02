@@ -31,6 +31,15 @@ if hook_for_session_in_no_room "$payload" "$@"; then
   exit 0
 fi
 
+# A prompt that names a cogmer command may be one the user typed in a session whose session start
+# unpacked nothing, as in a Cowork cloud session in no room (D-286), so the program is unpacked for
+# it here, and the program starts the daemon for a typed command that finds none (D-522, a typed
+# command that finds no daemon starts one and waits for it to hear the command). A program already
+# unpacked costs one run that says its version.
+if [ "$*" = "hook prompt" ] || [ "$*" = "hook --host codex prompt" ]; then
+  case "$payload" in *'/cogmer:'*|*'$cogmer'*) unpack_program ;; esac
+fi
+
 bin="$(cogmer_binary)" || exit 0
 printf '%s' "$payload" | "$bin" "$@" || true
 exit 0

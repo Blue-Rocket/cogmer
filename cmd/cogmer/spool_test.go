@@ -161,7 +161,7 @@ func TestAPromptHookKeepsItsPromptForAStartingDaemon(t *testing.T) {
 	run := func(prompt string) (string, string) {
 		cmd := exec.Command(bin, "hook", "prompt")
 		cmd.Env = append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-			"COGMER_HOST=claude", "COGMER_PREFLIGHT=off", "CLAUDE_CODE_SESSION_ID=s-1")
+			"COGMER_HOST=claude", "COGMER_PREFLIGHT=off", "CLAUDE_CODE_SESSION_ID=s-1", typedStartWaitVar+"=0")
 		b, _ := json.Marshal(map[string]string{"session_id": "s-1", "prompt": prompt, "prompt_id": "p-1"})
 		cmd.Stdin = bytes.NewReader(b)
 		var out, errOut bytes.Buffer
@@ -200,6 +200,18 @@ func TestAPromptHookKeepsItsPromptForAStartingDaemon(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(home, "spool", entries[0].Name()))
 	if err != nil || !strings.Contains(string(b), "words to keep") {
 		t.Errorf("the kept prompt does not hold the words: %v %q", err, b)
+	}
+	// A session in a room whose prompt is kept is told that colleagues' turns may not have arrived
+	// yet, so that its assistant does not say nothing new came (D-523, a prompt answered before the
+	// daemon has caught up with the room says so).
+	if err := os.MkdirAll(filepath.Join(home, "bound-sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "bound-sessions", "s-1"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := run("Did Kit say anything new?"); !strings.Contains(out, "still catching up") {
+		t.Errorf("a session in a room whose prompt was kept was given %q", out)
 	}
 }
 

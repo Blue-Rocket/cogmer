@@ -34,7 +34,7 @@ func runStartIn(t *testing.T, extra ...string) (string, string) {
 
 // A Cowork cloud session none of whose sandbox's sessions is in a room unpacks nothing, starts
 // nothing and adds nothing to the session, since a daemon there would speak for nobody until a
-// command asks for it (D-286, a Cowork cloud session in no room fetches and starts nothing), whatever
+// command asks for it (D-286, a Cowork cloud session in no room starts nothing unless its user's approval is under way), whatever
 // its environment or its synced plugins hold. An unpack that ran would log to install.log, which the
 // harness's plugin, carrying no program, makes it do.
 func TestACoworkCloudSessionInNoRoomStartsNothing(t *testing.T) {
@@ -79,8 +79,7 @@ func TestASessionThatMayHaveAUserStartsTheDaemon(t *testing.T) {
 }
 
 // A Cowork cloud task in which a session is in a room, which its user approved with their passkey,
-// starts the daemon at its start, so that a woken task shares again (D-286, a Cowork cloud session in
-// no room fetches and starts nothing; D-386, a cloud task is certified by one passkey assertion that
+// starts the daemon at its start, so that a woken task shares again (D-286, a Cowork cloud session in no room starts nothing unless its user's approval is under way; D-386, a cloud task is certified by one passkey assertion that
 // also approves it for its first room).
 func TestACoworkTaskWithASessionInARoomStartsTheDaemon(t *testing.T) {
 	home := t.TempDir()
@@ -93,5 +92,31 @@ func TestACoworkTaskWithASessionInARoomStartsTheDaemon(t *testing.T) {
 	_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true", "COGMER_HOME="+home)
 	if _, err := os.Stat(filepath.Join(home, "install.log")); err != nil {
 		t.Error("the program was not unpacked in a task whose session is in a room")
+	}
+}
+
+// A Cowork cloud task in no room whose user asked, with a command, for an approval that has not yet
+// completed starts the daemon at its start, so that the sandbox woken by the user's message serves the
+// page where they approve it, and the page's word that a message wakes the session is true (D-286, a Cowork cloud session in no room starts nothing unless its user's approval is under way). A request that completed or failed
+// starts nothing.
+func TestACoworkTaskWaitingForItsUsersApprovalStartsTheDaemon(t *testing.T) {
+	for name, c := range map[string]struct {
+		task  string
+		start bool
+	}{
+		"an approval under way": {`{"intent":{"op":"join","args":["https://x.example/i#a"],"session":"s1"}}`, true},
+		"an approval done":      {`{"intent":{"op":"join","session":"s1","done":"joined"}}`, false},
+		"an approval failed":    {`{"intent":{"op":"join","session":"s1","failed":"refused"}}`, false},
+		"machines only":         {`{"machines":[{"peer":"x"}]}`, false},
+	} {
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, "task.json"), []byte(c.task), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true", "COGMER_HOME="+home)
+		_, err := os.Stat(filepath.Join(home, "install.log"))
+		if started := err == nil; started != c.start {
+			t.Errorf("%s: started %v, want %v", name, started, c.start)
+		}
 	}
 }

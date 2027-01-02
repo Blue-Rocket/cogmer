@@ -2418,6 +2418,10 @@ Somebody new to cogmer who opens an invitation is offered an identity first, and
 the passkey, which signs for the new identity once the first has made the passkey, also accepts the
 invitation, so that a colleague's first contact with cogmer can be the invitation itself.
 
+The invitation's page tells somebody new who uses Claude Cowork to take a hosted machine, and a cloud
+session given an invitation says the same and how that session joins once they are let in, so that a
+Cowork user, whose sessions keep none of their rooms, finds the way in that works for them.
+
 Every page between the invitation and that tap says that the invitation, named by who sent it and
 its room, comes with the user, and the tap's own page names it the same way, so that a colleague
 accepts an invitation knowing which one.
@@ -4698,8 +4702,14 @@ is the whole of setup. In a Cowork session in a sandbox where
 no session is in a room the hook unpacks and starts nothing, since a daemon there speaks
 for nobody until the user types a command, which starts it.
 
-A Cowork session in a sandbox where a session is in a room starts the daemon, so that a session
-the user approved shares its turns when the user returns to it.
+A Cowork session in a sandbox where a session is in a room, or where the user's approval of a
+session is under way, starts the daemon, so that a session the user approved shares its turns when
+the user returns to it, and a session waiting for its approval answers its page once a message wakes it.
+
+A command typed while no daemon is running starts one and is carried out by it, the first time it is
+sent, so that a user never sends a command twice because cogmer was stopped. A command that is still
+not carried out says so and tells the user to send it again only once cogmer is running, and
+otherwise names the command that starts cogmer and says why it could not.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
 and what to run next, the room command on a machine with no identity and the start command on one
@@ -4719,6 +4729,10 @@ A prompt sent in the first seconds after a daemon is started is kept for it when
 listening yet, and the daemon records it in the room once it is up, although that prompt is
 given nothing from the room. A command is never kept, and a prompt sent to a daemon that is not
 running and was not just started is not recorded.
+
+A session in a room whose prompt reaches a daemon that started moments ago, and has not yet heard
+from every colleague's machine in the room, is told so with the prompt, so that its assistant never
+tells the user that nothing new came from a colleague when the colleague's turns have not arrived yet.
 
 A daemon already running is the ordinary case, not an error. Several sessions often
 begin at once on one machine, each tries to start the daemon, at most one succeeds, and

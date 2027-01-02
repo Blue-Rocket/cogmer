@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -271,5 +272,50 @@ func TestTheFirstPromptAfterAFirstInstallShowsTheNoticeFromASessionInNoRoom(t *t
 	}
 	if out := prompt("hook", "prompt"); out != "" {
 		t.Errorf("the notice was shown again: %q", out)
+	}
+}
+
+// A command typed in a session whose session start unpacked nothing, as a Cowork cloud session in no
+// room's does (D-286, a Cowork cloud session in no room starts nothing unless its user's approval is under way), has its prompt
+// hook unpack the program and hand it the command, so that the program can start the daemon and the
+// command's line finds what the user typed (D-522, a typed command that finds no daemon starts one and
+// waits for it to hear the command). A prompt that names no command unpacks nothing.
+func TestACommandTypedWhereNothingWasUnpackedUnpacksTheProgramAndReachesIt(t *testing.T) {
+	root, _ := testPlugin(t, "9.9.9", "", "")
+	osName, arch := runtime.GOOS, runtime.GOARCH
+	program := []byte("#!/bin/sh\nif [ \"$1\" = version ]; then echo 9.9.9; exit 0; fi\ncat > \"$COGMER_HOME/ran\"\n")
+	gz := gzipped(t, program)
+	name := "cogmer_" + osName + "_" + arch
+	writeFile(t, filepath.Join(root, "builds", name+".gz"), gz)
+	writeFile(t, filepath.Join(root, "checksums.txt"), []byte(hexSum(gz)+"  "+name+".gz\n"+hexSum(program)+"  "+name+"\n"))
+	if err := os.MkdirAll(filepath.Join(root, "hooks-handlers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"hooks-handlers/run.sh", "hooks-handlers/common.sh"} {
+		src, err := os.ReadFile(filepath.Join("../../plugin", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeExecutable(filepath.Join(root, f), src, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "bound-sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := hookEnv
+	hookEnv = []string{"CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true"}
+	defer func() { hookEnv = old }()
+	if ran, _ := runHookScript(t, root, home, `{"session_id":"s1","prompt":"hello"}`, "hook", "prompt"); ran {
+		t.Error("a prompt that names no command reached the program in a session in no room")
+	}
+	if _, err := os.Stat(filepath.Join(home, "bin", "cogmer")); err == nil {
+		t.Error("a prompt that names no command unpacked the program")
+	}
+	payload := `{"session_id":"s1","prompt":"/cogmer:room-join https://x.example/i#a"}`
+	ran, got := runHookScript(t, root, home, payload, "hook", "prompt")
+	if !ran || got != payload {
+		t.Errorf("the typed command reached the program %v, with %q", ran, got)
 	}
 }

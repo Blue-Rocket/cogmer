@@ -627,6 +627,12 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// failure to read the room's list tells nothing and blocks nothing.
 	notice := joined + d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) +
 		d.cloudJoinNotice(req.SessionID, room) + d.waitingElsewhereNotice(req.SessionID, room, time.Now())
+	// A daemon that started moments ago, as after a sandbox slept, says so while an address of the
+	// room has not answered it, so that the assistant never says nothing new has come when the turns
+	// have not arrived (D-523, a prompt answered before the daemon has caught up with the room says so).
+	if d.catchingUp(room.RoomID, time.Now()) {
+		notice += catchingUpNotice
+	}
 
 	// A paused session's prompt is not stored, nor are its images, and its answer is withheld
 	// too, whenever it arrives; colleagues' turns are still offered below (D-462, pausing makes

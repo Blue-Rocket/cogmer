@@ -58,10 +58,11 @@ func TestATypedNameWithASpaceReachesTheCommandWholeThroughThePluginsScript(t *te
 
 // A typed command the daemon heard no message beginning with, as one the user wrote inside a longer
 // message, which the host hands the prompt hook as ordinary text, does nothing and says so, and never
-// that cogmer was not running; one run while no daemon answers says that cogmer was not running (D-511,
-// a typed command's arguments reach the program from what its prompt hook heard, and never through a
-// shell).
-func TestATypedCommandTheDaemonDidNotHearSaysWhyAndToSendItAgain(t *testing.T) {
+// that cogmer was not running; one run while no daemon answers, and none starts, says that cogmer was
+// not running and names the command that starts it, and never to send the command again (D-511, a
+// typed command's arguments reach the program from what its prompt hook heard, and never through a
+// shell; D-522, a typed command that finds no daemon starts one and waits for it to hear the command).
+func TestATypedCommandTheDaemonDidNotHearSaysWhy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the command script runs under bash")
 	}
@@ -78,8 +79,11 @@ func TestATypedCommandTheDaemonDidNotHearSaysWhyAndToSendItAgain(t *testing.T) {
 	if rooms, _ := d.members.Rooms(); len(rooms) != 1 {
 		t.Errorf("a command the daemon did not hear changed the rooms: %d", len(rooms))
 	}
-	down := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1", "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=inside"}
-	if out, _ := runCLIWith(t, root, homeDir(), down, "create", "--typed"); !strings.Contains(out, typedNotHeardLine) {
+	// The daemon this command starts cannot listen at the first port, which only the system may bind.
+	down := []string{"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1", "COGMER_PEER_ADDR=127.0.0.1:2", "COGMER_HOST=claude",
+		"CLAUDE_CODE_SESSION_ID=inside", typedStartWaitVar + "=1"}
+	if out, _ := runCLIWith(t, root, homeDir(), down, "create", "--typed"); !strings.Contains(out, typedNotHeardLine) ||
+		strings.Contains(out, "again") || !strings.Contains(out, "/cogmer:self-restart") {
 		t.Errorf("a command run while no daemon answers said %q", out)
 	}
 }

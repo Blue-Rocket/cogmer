@@ -121,17 +121,29 @@ codex_hook_mark() {
 
 # cowork_cloud_in_no_room succeeds in a Cowork cloud session none of whose sandbox's sessions is
 # in a room, where a daemon would speak for nobody until a command the user types asks for it, so
-# the session-start hook fetches and starts nothing (D-286, a Cowork cloud session in no room
-# fetches and starts nothing). Any doubt fails the check, which starts the daemon. A task one of
+# the session-start hook fetches and starts nothing (D-286, a Cowork cloud session in no room starts nothing unless its user's approval is under way). Any doubt fails the check, which starts the daemon. A task one of
 # whose sessions is in a room, which its user approved with their passkey (D-386, a cloud task is
 # certified by one passkey assertion that also approves it for its first room), starts the daemon,
 # so that a woken task shares again.
+#
+# A sandbox whose user asked, with a command, for an approval that has not yet completed starts the
+# daemon too, so that the session woken by the user's message serves the page where they approve it
+# (D-286). The daemon keeps that request in task.json as an intent with neither "done" nor "failed",
+# and any doubt here starts the daemon.
 cowork_cloud_in_no_room() {
-  local f
+  local f task text
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" = remote_cowork ] || return 1
   for f in "${COGMER_HOME:-$HOME/.cogmer}"/bound-sessions/*; do
     [ -e "$f" ] && return 1
   done
+  task="${COGMER_HOME:-$HOME/.cogmer}/task.json"
+  if [ -e "$task" ]; then
+    text="$(cat "$task" 2> /dev/null)" || return 1
+    case "$text" in
+      *'"intent":'*)
+        case "$text" in *'"done":'*|*'"failed":'*) ;; *) return 1 ;; esac ;;
+    esac
+  fi
   return 0
 }
 

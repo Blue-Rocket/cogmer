@@ -366,6 +366,7 @@ const syncBackoffCap = 15 * time.Second
 // also polled less often, up to syncBackoffCap, and at the usual interval again once it
 // answers.
 func (d *Daemon) RunSync(_ []string, every time.Duration) {
+	d.markSyncStarted(time.Now())
 	stops := map[string]chan struct{}{}
 	for {
 		want := map[string]bool{}

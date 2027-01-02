@@ -456,6 +456,9 @@ func (d *Daemon) waitingSessionState(roomID, inviter string, now time.Time) (str
 func runJoinByLink(link string) {
 	if inCloudContainer() {
 		runLinkCommand(link)
+		if p, _, err := parseLink(link); err == nil && p.Kind == linkKindInvitation {
+			fmt.Print(commandText(cloudInvitationWords(p.RoomName)))
+		}
 		return
 	}
 	p, _, err := parseLink(link)
@@ -536,4 +539,16 @@ func acceptedAndLetIn(m *Membership, p linkPayload, now time.Time) bool {
 	}
 	_, _, in := letInWith(m, waitingJoin{Room: p.Room, RoomName: p.RoomName, Inviter: inviter}, !a.Admitted.IsZero())
 	return in
+}
+
+// cloudInvitationWords is what a cloud session says after the invitation's address, so that a user
+// with no cogmer yet takes the way in that works from a cloud session, a hosted machine, and knows
+// how this session joins once they are let in. A cloud session keeps nothing of the user's past its
+// sandbox, so it cannot be the machine that keeps their rooms (D-390, the cloud task's page offers a
+// user with no passkey a hosted machine or a computer of their own; D-396, every Cowork task takes
+// the cloud task's path).
+func cloudInvitationWords(room string) string {
+	room = firstNonEmpty(room, "the room's name")
+	return "\nIf you are new to cogmer, choose Get a hosted machine on that page: a session in the cloud, as this one is, cannot keep your rooms itself.\n" +
+		"Once you are let in, send /cogmer:room-join " + room + " in this session, and it joins the room.\n"
 }

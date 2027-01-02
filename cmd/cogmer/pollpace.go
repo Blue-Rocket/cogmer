@@ -50,8 +50,13 @@ type pollPace struct {
 	nudgerOf  map[string]string // address → its machine's user
 	lastNudge map[string]string // user → the address of their last nudge
 	failing   map[string]bool   // address → its last poll failed
-	gen       uint64            // counts the wakes so far
-	changed   chan struct{}     // closed, and replaced, at each wake
+	// When the poll loops started, and each address that has answered a poll since, which say
+	// whether this daemon has caught up with a room (D-523, a prompt answered before the daemon has
+	// caught up with the room says so).
+	syncStarted time.Time
+	answered    map[string]bool
+	gen         uint64        // counts the wakes so far
+	changed     chan struct{} // closed, and replaced, at each wake
 
 	// The caps and the quiet time, which are the constants above and syncBackoffCap
 	// unless a test says otherwise. A cap below the poll interval keeps every poll at
@@ -171,8 +176,61 @@ func (d *Daemon) setAside(addr string) bool {
 // pollFailed and pollAnswered record whether addr's last poll failed, and wake the poll
 // loops when that changes, since a machine set aside is polled while its user's last
 // nudger fails.
-func (d *Daemon) pollFailed(addr string)   { d.setFailing(addr, true) }
-func (d *Daemon) pollAnswered(addr string) { d.setFailing(addr, false) }
+func (d *Daemon) pollFailed(addr string) { d.setFailing(addr, true) }
+func (d *Daemon) pollAnswered(addr string) {
+	d.noteAnswered(addr)
+	d.setFailing(addr, false)
+}
+
+// catchUpWindow is how long after its poll loops start a daemon counts as catching up with a room
+// whose addresses have not all answered. An address still silent after it is unreachable, which the
+// room's status says, rather than late.
+const catchUpWindow = 2 * time.Minute
+
+func (d *Daemon) noteAnswered(addr string) {
+	p := &d.pace
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.answered == nil {
+		p.answered = map[string]bool{}
+	}
+	p.answered[addr] = true
+}
+
+// markSyncStarted records that the poll loops started now.
+func (d *Daemon) markSyncStarted(now time.Time) {
+	p := &d.pace
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.syncStarted = now
+}
+
+// catchingUp says whether this daemon started its poll loops within catchUpWindow of now and some
+// address of the room has not answered a poll since, so that colleagues' turns written while the
+// daemon was stopped may not be here yet (D-523, a prompt answered before the daemon has caught up
+// with the room says so). A daemon whose loops never started, as in a test, is not catching up.
+func (d *Daemon) catchingUp(roomID string, now time.Time) bool {
+	p := &d.pace
+	p.mu.Lock()
+	started := p.syncStarted
+	p.mu.Unlock()
+	if started.IsZero() || now.Sub(started) > catchUpWindow {
+		return false
+	}
+	for _, a := range d.roomTargets(roomID) {
+		// An address set aside is not polled while another address of its user answers.
+		if d.setAside(a) {
+			continue
+		}
+		p.mu.Lock()
+		heard := p.answered[a]
+		p.mu.Unlock()
+		if !heard {
+			return true
+		}
+	}
+	return false
+}
 
 func (d *Daemon) setFailing(addr string, failing bool) {
 	p := &d.pace

@@ -128,9 +128,10 @@ func unquoted(s string) string {
 	return s
 }
 
-// typedNotHeardLine is what a typed command says when the daemon did not hear what the user typed,
-// as when cogmer was not running as they sent it (D-511).
-const typedNotHeardLine = "Nothing was done: cogmer was not running when you sent this command, so it did not hear what you typed. Send the command again once cogmer is running."
+// typedNotHeardLine opens what a typed command says when the daemon did not hear what the user typed,
+// as when cogmer was not running as they sent it, and typedNotHeard says what follows it (D-522, a
+// typed command that finds no daemon starts one and waits for it to hear the command).
+const typedNotHeardLine = "Nothing was done: cogmer was not running when you sent this command, so it did not hear what you typed."
 
 // typedArgsOrExit is typedArgsFor for this process's session, or it says why the command did nothing
 // and exits. A command run without the arguments the user gave could do something else, such as
@@ -143,7 +144,7 @@ func typedArgsOrExit(sub string) []string {
 	if answered {
 		fmt.Println(typedInsideLine)
 	} else {
-		fmt.Println(typedNotHeardLine)
+		fmt.Println(typedNotHeard())
 	}
 	os.Exit(0)
 	return nil

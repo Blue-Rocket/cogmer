@@ -309,6 +309,12 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if shown, _ := eval[string](br, `document.getElementById("new").innerText`); !strings.Contains(shown, "One tap makes your passkey, and the second, which signs for your new identity, also accepts this invitation.") {
 		t.Errorf("the choices for someone new say %q", shown)
 	}
+	// A Cowork user is sent to a hosted machine, since a Cowork session keeps none of their rooms
+	// (D-390, the cloud task's page offers a user with no passkey a hosted machine or a computer of
+	// their own; D-396, every Cowork task takes the cloud task's path).
+	if shown, _ := eval[string](br, `document.getElementById("cowork").offsetParent ? document.getElementById("cowork").innerText : ""`); !strings.Contains(shown, "Using Claude Cowork? Choose Get a hosted machine") {
+		t.Errorf("the choices for someone new show a Cowork user %q", shown)
+	}
 	// A computer of their own is set up from the session they want in the room: the page shows, in
 	// place, the line that installs cogmer and does nothing more, and the join command with this
 	// invitation for Claude Code and for Codex, each with a button that copies it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).

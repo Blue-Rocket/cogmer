@@ -53,6 +53,7 @@ var outboundCalls = map[site]struct {
 	{"peerconns.go", "http.Client"}:                     {2, "the peer client above, kept from one poll of an address to the next (D-303)"},
 	{"nudge.go", "http.NewRequestWithContext"}:          {1, "a nudge to a machine this machine polls, on the peer client above, carrying a room's identifier and this machine's signature (D-306, a machine nudges the machines it shares a room with when it writes an event)"},
 	{"localguard.go", "http.Client"}:                    {1, "the daemon on loopback, with the guard header attached in one place"},
+	{"typedstart.go", "http.Client"}:                    {1, "the daemon on loopback, the client a typed command's prompt hook hands the command with once the daemon it started listens (D-522, a typed command that finds no daemon starts one and waits for it to hear the command)"},
 	{"localguard.go", "http.NewRequest"}:                {1, "the same request"},
 	{"transport.go", "http.Transport"}:                  {1, "the same client"},
 	{"relay.go", "net.Dialer"}:                          {2, "a machine's public name, which a hosted machine's record carries, before its key through the relay (D-338), or the proxy the environment names for it (D-401), and the relay or the proxy that reaches it, for the relay client below, with a deadline on the dial (D-416, a daemon bounds the opening of each WebSocket to its relay at 20 seconds, shared among the relay name's addresses)"},

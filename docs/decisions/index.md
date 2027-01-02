@@ -374,6 +374,7 @@ Replicating events between peers: sequences, the wire format and recovery from l
 - D-498 A colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes
 - D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 - D-521 A session leaving its room is recorded in the room for every colleague
+- D-523 A prompt answered before the daemon has caught up with the room says so
 
 ## transport
 
@@ -495,6 +496,7 @@ Reading a session's transcript, delivery state, and injecting colleagues' turns.
 - D-513 An event of a type a machine does not know is kept and passed on, and never shown or given to an assistant
 - D-520 A session is told at its next prompt who removed a colleague from its room or let one back in, and which colleague's session left it
 - D-521 A session leaving its room is recorded in the room for every colleague
+- D-523 A prompt answered before the daemon has caught up with the room says so
 
 ## daemon
 
@@ -532,7 +534,7 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-282 The person is shown one line when the install finishes and when cogmer needs repair
 - D-283 A recorded behavior-check failure is also written to daemon.log by the process that ran the check
 - D-284 A session in no room reaches cogmer only through the commands its user types
-- D-286 A Cowork cloud session in no room fetches and starts nothing
+- D-286 A Cowork cloud session in no room starts nothing unless its user's approval is under way
 - D-294 A prompt that finds no daemon listening just after one was started is held for it
 - D-298 A slash command reports the daemon and the recorded behavior checks at once, and its argument starts the whole check in the background
 - D-322 Each connection to a store has a page cache of 256KiB
@@ -560,6 +562,8 @@ The local daemon and its hooks: starting, finding, stopping and failing open.
 - D-440 A machine whose operator's file says its user's address is unconfirmed holds no images, and pauses after the file's date
 - D-504 A program or a domain names the oldest plugin it serves, and a session whose plugin is older says so when it starts
 - D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
+- D-522 A typed command that finds no daemon starts one and waits for it to hear the command
+- D-523 A prompt answered before the daemon has caught up with the room says so
 
 ## view
 
@@ -731,6 +735,7 @@ Slash commands, the plugin manifest and the product name.
 - D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-520 A session is told at its next prompt who removed a colleague from its room or let one back in, and which colleague's session left it
+- D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 
 ## release
 
@@ -844,7 +849,7 @@ Hosts other than Claude Code.
 - D-209 A command in a session is no turn of the room
 - D-277 Claude Code and Codex on Windows run cogmer through Git for Windows
 - D-285 A user with no computer of their own has a machine hosted for them (not built)
-- D-286 A Cowork cloud session in no room fetches and starts nothing
+- D-286 A Cowork cloud session in no room starts nothing unless its user's approval is under way
 - D-287 A user with a computer of their own can also have a machine hosted (not built)
 - D-290 cogmer reaches a Cowork cloud session as the marketplace plugin installed on the user's Claude account
 - D-291 A command gives the model its shell lines to run when the host did not run them
@@ -877,6 +882,7 @@ Hosts other than Claude Code.
 - D-510 A Codex command in the sandbox is run by the daemon, and the routes only hooks and commands call require a proof that the caller can write the state directory
 - D-511 A typed command's arguments reach the program from what its prompt hook heard, and never through a shell
 - D-512 Codex receives colleagues' turns as a hook's added context, the only channel it offers a hook
+- D-522 A typed command that finds no daemon starts one and waits for it to hear the command
 
 ## trust
 

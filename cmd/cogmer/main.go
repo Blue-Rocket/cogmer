@@ -867,18 +867,30 @@ func runHook(kind string, host Host) {
 	body, _ := json.Marshal(payload)
 	client := localClient(3 * time.Second)
 	resp, err := localPost(client, "http://"+addr()+endpoint, body)
+	text, _ := payload["prompt"].(string)
+	typed, isCommand := parseTypedCommand(text, host.CommandPrefix())
+	// A command the user typed while no daemon listens starts one and is handed to it once it
+	// listens, since the command's own line, which the host runs after this hook, takes what the
+	// user typed from the daemon (D-522, a typed command that finds no daemon starts one and waits
+	// for it to hear the command).
+	// The command that stops cogmer starts nothing.
+	if err != nil && kind == "prompt" && isCommand && typed.name != "self-stop" && isDialError(err) {
+		resp, err = postOnceStarted(client, "http://"+addr()+endpoint, body, typedStartWait(), time.Now)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
 		// A daemon that was just started is not listening yet, and the prompt is kept for it
 		// (D-294). Only a request that found nothing listening is kept, since one that timed
 		// out may have been handled, and never a command, whose text can hold an invitation link
-		// or an invitation that should not sit on disk (D-209).
-		if text, _ := payload["prompt"].(string); kind == "prompt" && isDialError(err) {
-			if _, isCommand := parseTypedCommand(text, host.CommandPrefix()); !isCommand {
-				_ = spoolPrompt(body, time.Now())
-			}
+		// or an invitation that should not sit on disk (D-209). A session in a room whose prompt is
+		// kept is told that colleagues' turns may not have arrived yet, so that its assistant does
+		// not say nothing new came (D-523, a prompt answered before the daemon has caught up with
+		// the room says so).
+		context := ""
+		if kind == "prompt" && !isCommand && isDialError(err) && spoolPrompt(body, time.Now()) && hookSessionInRoom(payload, host) {
+			context = catchingUpNotice
 		}
-		_, _ = os.Stdout.Write(promptHookOutput(host, notice, ""))
+		_, _ = os.Stdout.Write(promptHookOutput(host, notice, context))
 		os.Exit(0)
 	}
 	defer resp.Body.Close()
