@@ -100,6 +100,9 @@ const catchingUpNotice = "<cogmer-notice>\ncogmer started again moments ago, as 
 // is held for it).
 func keptPromptContext(payload map[string]any, body []byte, host Host, now func() time.Time) string {
 	if !hookSessionInRoom(payload, host) {
+		// Kept only for a daemon already being started, whose replay drops a prompt of a session in
+		// no room, since the session's file may be written a moment after the daemon binds it.
+		spoolPrompt(body, now())
 		return ""
 	}
 	if !daemonStarting(now()) {
