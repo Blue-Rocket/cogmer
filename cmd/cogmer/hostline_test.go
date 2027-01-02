@@ -112,7 +112,7 @@ func TestEveryRouteToAdmissionByLinkShowsTheLine(t *testing.T) {
 				if hostedInviter {
 					// The inviting machine is hosted: its user's passkey says so, and it runs under its
 					// operator's hosting file, as a machine whose page is the hosted page does.
-					c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+					c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), a.d.id.private)
 					a.d.id.Chain.Custody = &c
 					if err := os.WriteFile(filepath.Join(a.d.homeDirectory(), hostingFile), []byte("{}"), 0o600); err != nil {
 						t.Fatal(err)
@@ -204,7 +204,7 @@ func TestInvitingAKnownColleagueShowsTheLine(t *testing.T) {
 	// is shown as unknown, since every colleague's daemon refuses that machine (D-412).
 	h := newPasskeyUser(t, "uncertified")
 	hbox := stateKeyFrom("uncertified/box")
-	hcust := signedTestCustody(t, h.key, NewCustody(h.id(t), hbox.id, hostedMachineName, 1, CustodyHosted), hbox.priv)
+	hcust := signedTestCustody(t, h.key, NewCustody(h.id(t), hbox.id, hostedMachineName(testDomain), 1, CustodyHosted), hbox.priv)
 	if err := a.d.members.StoreChain(Chain{Stamp: testStamp(t, h.id(t)), Custody: &hcust}); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestAnInvitationApprovedWhileTheColleaguesHostLineChangesCompletes(t *testi
 func hostNewcomer(t *testing.T, b *machine, pb *softPasskey) (certify func()) {
 	t.Helper()
 	op := newTestOperator(t)
-	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), b.d.id.private)
 	b.d.id.Chain.Custody = &c
 	return func() {
 		pub, err := PublicFromPeerID(b.d.id.PeerID)

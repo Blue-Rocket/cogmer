@@ -59,7 +59,7 @@ func TestContainerAHostedMachineJoinsAnIdentityMadeOnAComputer(t *testing.T) {
 	hosted.end("stop")
 	hosted.extraEnv = []string{noWake, "COGMER_SOCKET=/h/.cogmer/daemon.sock"}
 	hosted.runServingItsSocket(img)
-	cust := NewCustody("", st.Machine, hostedMachineName, 1, CustodyHosted)
+	cust := NewCustody("", st.Machine, hostedMachineName(testDomain), 1, CustodyHosted)
 	h := cust.Hash()
 	a := alice.passkey.assert(t, h[:])
 	cust.Assertion = &a

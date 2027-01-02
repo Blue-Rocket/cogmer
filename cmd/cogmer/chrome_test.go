@@ -42,6 +42,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -496,8 +497,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.do("typing a name", chromedp.SendKeys(chromedp.CSS(`#name`), "Ada"))
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
 	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`+
-		// The card names the machine on one line.
-		` && /(^|\n)Name: \S/.test(document.body.innerText)`)
+		// The card names the machine on one line, by the operator's domain that hosts it, since the
+		// user named it nothing.
+		` && /(^|\n)Name: `+regexp.QuoteMeta(hostedMachineName(testDomain))+`(\n|$)/.test(document.body.innerText)`)
 	// One tap signs the first run's records together (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))

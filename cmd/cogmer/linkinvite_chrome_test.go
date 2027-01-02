@@ -56,9 +56,9 @@ func TestChromeTheInvitingUserCanDeclineAReplyAndNothingIsSignedOrSent(t *testin
 func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	a, b, pa, pb, room := linkPair(t)
 	if hosted {
-		c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+		c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), b.d.id.private)
 		b.d.id.Chain.Custody = &c
-		ca := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+		ca := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), a.d.id.private)
 		a.d.id.Chain.Custody = &ca
 	}
 	_, _, base := useTestRelay(t)
@@ -607,7 +607,7 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 		}
 	}
 	var page passkeyPage
-	call(h.d.handlePasskeyCreate, createRequest{DisplayName: "Ben", MachineName: hostedMachineName}, &page)
+	call(h.d.handlePasskeyCreate, createRequest{DisplayName: "Ben", MachineName: hostedMachineName(testDomain)}, &page)
 	if page.Error != "" || page.Create == "" {
 		t.Fatalf("the machine answered %+v", page)
 	}

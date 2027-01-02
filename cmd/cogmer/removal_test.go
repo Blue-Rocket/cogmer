@@ -648,7 +648,7 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 
 	got := promptOn(t, a, "in-first", "p1", "STILL HERE ONE")
 	for _, want := range []string{`You were removed from this room by "ben"`, "This session cannot join another room; a new session can",
-		"Your new turns no longer reach the room, and its new turns no longer reach you"} {
+		"What you write in this room from now on is held on this machine until a colleague in it lets you back in, and then reaches the room without being sent again"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the first prompt lacks %q: %s", want, got)
 		}
@@ -701,7 +701,7 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 		t.Errorf("the room status says:\n%s", out.String())
 	}
 	// Wherever the user learns of the removal, they are told that what they write in the room from
-	// now on stays on this machine unless they are let back in, and then reaches the room.
+	// now on is held on this machine until they are let back in, and then reaches the room.
 	if !strings.Contains(got, stayOnMachine) || !strings.Contains(out.String(), stayOnMachine) {
 		t.Errorf("the prompt or the room status does not say what happens to what the user writes now:\n%s\n%s", got, out.String())
 	}

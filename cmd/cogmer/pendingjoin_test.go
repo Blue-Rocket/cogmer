@@ -641,7 +641,7 @@ func TestBeingLetInIsAnnouncedUntilASessionOfTheColleaguesIsInTheRoom(t *testing
 func TestAHostedMachineIsSaidToBeHostedBeforeItsOperatorsCertificatesArrive(t *testing.T) {
 	a, b, _, pb, room := linkPair(t)
 	now := time.Now()
-	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), b.d.id.private)
 	b.d.id.Chain.Custody = &c
 	b.d.id.Chain.Hosting = nil
 	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
@@ -668,7 +668,7 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
 			a, b, _, pb, room := linkPair(t)
 			if hosted {
-				c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+				c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), b.d.id.private)
 				b.d.id.Chain.Custody = &c
 			}
 			now := time.Now()
@@ -727,7 +727,7 @@ func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 			reply := mustParseLink(t, res.Reply)
 			if claims {
 				box := stateKeyFrom("ben/hosted")
-				held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+				held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName(testDomain), 1, CustodyHosted), box.priv)
 				reply.Runs = &linkRuns{Custody: &held}
 			}
 			a.use(t)
@@ -780,7 +780,7 @@ func TestAnInvitationCarriesWhereItsMachineRunsAndTheColleagueIsShownTheLine(t *
 		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
 			a, b, pa, _, room := linkPair(t)
 			if hosted {
-				c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+				c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName(testDomain), 1, CustodyHosted), a.d.id.private)
 				a.d.id.Chain.Custody = &c
 			}
 			now := time.Now()
@@ -851,7 +851,7 @@ func TestALinkNamingAHostOfItsOwnIsRefused(t *testing.T) {
 func TestAReplyFromAComputerNamesTheHostOfTheUsersHostedDefault(t *testing.T) {
 	a, b, _, pb, room := linkPair(t)
 	box := stateKeyFrom("ben/hosted")
-	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName(testDomain), 1, CustodyHosted), box.priv)
 	if err := b.d.members.StoreChain(Chain{Stamp: b.d.id.Chain.Stamp, Custody: &held}); err != nil {
 		t.Fatal(err)
 	}
